@@ -1,4 +1,4 @@
-Using the design document, the Implementation Digest and the build constraints, produce the **build plan**: an ordered list of milestones that, completed in order, yields the Pulse reference implementation in this container. Submit it by calling `submit_plan` exactly once.
+Using the design document, the Implementation Digest and the build constraints, produce the **build plan**: an ordered list of milestones that, completed in order, yields the Pulse reference implementation in this container. 
 
 Requirements for the plan:
 - 15–30 milestones. Each must be completable by one engineer-agent in roughly 30–70 tool calls (read, write, run). Split anything larger.

@@ -91,33 +91,54 @@ def validate(plan):
     return errors
 
 
+def _extract_json(text):
+    """The plan arrives as a ```json block in streamed text (tool inputs are not streamed by this API,
+    so a large tool call sits silent until the connection drops)."""
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("no JSON object found")
+    return json.loads(text[start:end + 1])
+
+
 def ensure_plan(state):
     plan = load_plan()
     if plan:
         return plan
     digest = ensure_digest(state)
-    state.event("planning: writing the milestone plan")
     system = [{"type": "text", "text": prompt("constraints.md"), "cache_control": {"type": "ephemeral"}}]
-    content = [{"type": "text", "text": _design_block(), "cache_control": {"type": "ephemeral"}},
-               {"type": "text", "text": f"<implementation_digest>\n{digest}\n</implementation_digest>\n\n" + prompt("plan_task.md")}]
-    feedback = None
-    for attempt in range(3):
-        msgs = [{"role": "user", "content": content + ([{"type": "text", "text": feedback}] if feedback else [])}]
-        m = llm.call(state, "planner", model=config.MODELS["planner"], system=system, messages=msgs, tools=[PLAN_TOOL],
-                     tool_choice={"type": "tool", "name": "submit_plan"}, thinking=0, max_tokens=32_000)
-        use = next((b for b in m.content if b.type == "tool_use" and b.name == "submit_plan"), None)
-        if m.stop_reason == "max_tokens" or not use:
-            feedback = ("Your plan was cut off by the output length limit. Submit it again, complete, keeping every "
-                        "milestone's fields brief (one line per criterion, at most 6 criteria and 3 verify commands each).")
-            state.event("planning: plan was cut off, retrying more concisely")
+    schema = json.dumps(PLAN_TOOL["input_schema"], indent=1)
+    base = [{"type": "text", "text": _design_block(), "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": f"<implementation_digest>\n{digest}\n</implementation_digest>\n\n" + prompt("plan_task.md")
+             + "\n\nOutput format: instead of calling a tool, output ONLY one JSON object matching this JSON Schema, inside a ```json code block, "
+               "with no other text. Keep each field brief: one line per criterion, at most 6 acceptance criteria and 3 verify commands per milestone.\n"
+             + schema}]
+    feedback, text = None, ""
+    for attempt in range(6):
+        content = list(base)
+        if text:
+            content.append({"type": "text", "text": "Your previous output was cut off by the length limit. Here it is:\n<draft>\n" + text
+                            + "\n</draft>\nContinue EXACTLY from the last character of the draft, without repeating anything. Output only the continuation."})
+        elif feedback:
+            content.append({"type": "text", "text": feedback})
+        state.event("planning: " + ("continuing" if text else "writing") + " the milestone plan")
+        m = llm.call(state, "planner", model=config.MODELS["planner"], system=system,
+                     messages=[{"role": "user", "content": content}], max_tokens=32_000, thinking=0)
+        text += "".join(b.text for b in m.content if b.type == "text")
+        if m.stop_reason == "max_tokens":
             continue
-        plan = use.input
+        try:
+            plan = _extract_json(text)
+        except ValueError as e:
+            feedback, text = f"Your previous plan was not valid JSON ({e}). Output the complete plan again as one valid JSON object.", ""
+            state.event(f"planning: plan was not valid JSON ({e}), retrying")
+            continue
         errors = validate(plan)
         if not errors:
             save_plan(plan)
             state.data["phase"] = "building"
             state.event(f"planning: plan saved with {len(plan['milestones'])} milestones")
             return plan
-        feedback = "The plan was rejected: " + "; ".join(errors) + ". Submit a corrected complete plan."
+        feedback, text = "The plan was rejected: " + "; ".join(errors) + ". Output a corrected complete plan.", ""
         state.event("planning: plan invalid, retrying: " + "; ".join(errors)[:300])
     raise RuntimeError("could not obtain a valid plan: " + str(feedback))

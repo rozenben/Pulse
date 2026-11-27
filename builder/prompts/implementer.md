@@ -13,4 +13,5 @@ Rules:
 - Do not edit `builder/`, `buildstate/` or `docs/DESIGN.md`. Do not run git commands that change history or remotes; the pipeline commits for you.
 - Start long-running processes in the background with output redirected to a log file, and stop what you started when you are done.
 - Installing packages from npm, PyPI, crates.io or the Go proxy is fine. Other hosts are blocked.
+- Keep every `write_file` under about 300 lines; build larger files with several `edit_file` appends. Tool-call arguments are not streamed, so very large ones stall the connection.
 - Be economical: avoid re-reading large files you have already seen; read line ranges.
