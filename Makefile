@@ -18,7 +18,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web \
-        test-sim test-scripts test-platform test-bav test-bav-attest test-auth build-bav clean
+        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway build-bav clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -90,6 +90,13 @@ test-auth: dev-up ## Auth/Device service: OTP onboarding, FIRST enrollment, devi
 	cd services && go vet ./internal/auth/... ./internal/bavtest/ ./internal/server/ ./cmd/... && \
 		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
 		go test -count=1 ./internal/auth/... ./internal/server/ ./migrations/
+test-gateway: dev-up ## API/WS gateway, challenge endpoint, gated write path, rate limits, fail-closed chaos tests
+	scripts/gen-dev-keys.sh
+	cargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet
+	cd services && go vet ./internal/gateway/... ./internal/gated/... ./internal/ratelimit/ ./internal/chaos/ \
+		./internal/stacktest/ ./internal/bavtest/ ./internal/server/ ./cmd/... && \
+		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
+		go test -count=1 ./internal/gateway/... ./internal/gated/... ./internal/ratelimit/ ./internal/server/ ./migrations/
 test-bav-attest: ## BAV: enrollment attestation, trust profiles and WebAuthn verification
 	scripts/gen-dev-keys.sh
 	cargo test -p pulse-bav --quiet --test attest --test webauthn

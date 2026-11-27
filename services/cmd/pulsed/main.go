@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"errors"
 	"fmt"
 	"log"
@@ -22,8 +23,11 @@ import (
 	"pulse/services/internal/config"
 	"pulse/services/internal/db"
 	"pulse/services/internal/events"
+	"pulse/services/internal/gated"
+	"pulse/services/internal/gateway"
 	"pulse/services/internal/keystore"
 	"pulse/services/internal/outbox"
+	"pulse/services/internal/ratelimit"
 	"pulse/services/internal/redisx"
 	"pulse/services/internal/server"
 	"pulse/services/internal/session"
@@ -98,6 +102,9 @@ func run(args []string) error {
 		return err
 	}
 	var enroller auth.Enroller // nil: enrollment fails closed (503)
+	var issuer gateway.ChallengeIssuer
+	var verifier gated.Verifier
+	var vtokenKey *ecdsa.PublicKey
 	if cfg.BAVURL != "" {
 		callerKey, err := ks.Secret("bav-caller-" + cfg.BAVCaller)
 		if err != nil {
@@ -112,7 +119,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		enroller = bc
+		enroller, issuer, verifier, vtokenKey = bc, bc, bc, vt
 	} else {
 		log.Printf("pulsed: PULSE_BAV_URL unset; all enrollments and gated writes fail closed")
 	}
@@ -123,8 +130,18 @@ func run(args []string) error {
 	}
 	go authSvc.Run(ctx, 30*time.Second)
 
+	limiter := ratelimit.New(rdb, clk, "")
+	gw := gateway.New(gateway.Deps{
+		Sessions: sessions, HTTP: &session.HTTP{M: sessions, PublicURL: cfg.PublicURL},
+		Issuer: issuer, Limiter: limiter, Redis: rdb, Clock: clk,
+	})
+	// The single §8.4 write-path executor shared by every domain service.
+	exec := &gated.Executor{Pool: pool, BAV: verifier, VToken: vtokenKey, Caller: cfg.BAVCaller,
+		Clock: clk, Limiter: limiter, Bus: bus}
+	go exec.RunRelay(ctx, 5*time.Second)
+
 	handler := server.New(server.Deps{
-		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc,
+		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc, Gateway: gw,
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err

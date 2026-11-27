@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"pulse/services/internal/bavclient"
+	"pulse/services/internal/chaos"
 	"pulse/services/internal/config"
 	"pulse/services/internal/testenv"
 )
@@ -124,4 +125,79 @@ func Start(t testing.TB, pool *pgxpool.Pool, redisDB int, extraEnv ...string) *b
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+// Handle is a restartable BAV process (chaos tests stop and start it).
+type Handle struct {
+	Client *bavclient.Client
+	proc   *chaos.Proc
+}
+
+// Stop kills the BAV; calls fail with BAV_UNAVAILABLE until Start.
+func (h *Handle) Stop() { h.proc.Stop() }
+
+// Start restarts the BAV on the same address and waits until healthy.
+func (h *Handle) Start() { h.proc.Start() }
+
+// StartProc runs the BAV against pool's database and the Redis at redisURL
+// (a full URL including the DB number), returning a restartable handle.
+func StartProc(t testing.TB, pool *pgxpool.Pool, redisURL string, extraEnv ...string) *Handle {
+	t.Helper()
+	bin := Binary(t)
+	cfg := testenv.Config(t)
+	u, err := url.Parse(cfg.TestDatabaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + pool.Config().ConnConfig.Database
+	addr := freePort(t)
+	logPath := filepath.Join(t.TempDir(), "bav.log")
+	c := client(t, cfg.KeyDir, addr)
+	build := func() *exec.Cmd {
+		logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bin)
+		cmd.Env = append(os.Environ(),
+			"PULSE_ENV=test",
+			"PULSE_DATABASE_URL="+u.String(),
+			"PULSE_REDIS_URL="+redisURL,
+			"PULSE_KEY_DIR="+cfg.KeyDir,
+			"PULSE_BAV_ADDR="+addr,
+			"PULSE_BAV_CRED_CACHE_MS=0",
+		)
+		cmd.Env = append(cmd.Env, extraEnv...)
+		cmd.Stdout, cmd.Stderr = logf, logf
+		return cmd
+	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			b, _ := os.ReadFile(logPath)
+			t.Logf("bav log:\n%s", b)
+		}
+	})
+	p := chaos.StartProc(t, build, func() error { return c.Health(context.Background()) })
+	return &Handle{Client: c, proc: p}
+}
+
+func client(t testing.TB, keyDir, addr string) *bavclient.Client {
+	t.Helper()
+	keyHex, err := os.ReadFile(filepath.Join(keyDir, "bav-caller-pulsed.hex"))
+	if err != nil {
+		t.Fatalf("caller key: %v (run scripts/gen-dev-keys.sh)", err)
+	}
+	key, err := hex.DecodeString(strings.TrimSpace(string(keyHex)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vt, err := bavclient.LoadVTokenKey(keyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := bavclient.New(bavclient.Options{BaseURL: "http://" + addr, Caller: "pulsed", Key: key, VTokenKey: vt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

@@ -139,6 +139,14 @@
     {
       "e": "M08: done (spend so far $53.62)",
       "t": "2026-11-27T19:20:24Z"
+    },
+    {
+      "e": "M09: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T19:20:27Z"
+    },
+    {
+      "e": "M09: done (spend so far $58.43)",
+      "t": "2026-11-27T19:37:18Z"
     }
   ],
   "fixups": 0,
@@ -286,6 +294,7 @@
     "M08": {
       "attempts": 2,
       "base_commit": "da86c3380fdb4895c7346043be9e55960e38e9fd",
+      "commit": "cda4386ae7e5e6428afce2669fecdbd5b26b6fbb",
       "feedback": null,
       "finished_at": "2026-11-27T19:20:24Z",
       "last_review": {
@@ -302,16 +311,35 @@
       "spend_usd": 9.425067,
       "stage": null,
       "status": "done"
+    },
+    "M09": {
+      "attempts": 1,
+      "base_commit": "cda4386ae7e5e6428afce2669fecdbd5b26b6fbb",
+      "feedback": null,
+      "finished_at": "2026-11-27T19:37:18Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All six acceptance criteria are met in code and covered by negative tests that run against the real BAV process, a private Redis and Postgres, with no mocks of the thing under test.\n\nWhat I checked per criterion:\n- **428 pre-filter:** `Gateway.Edge` runs in front of the mux, and `HandleGated` re-checks if the middleware is absent. The test covers every `GatedRoutes` entry with and without a session and asserts the demo handler ran zero times. On the WebSocket, `dispatch` drops gated ops without the assertion and sends an error frame; the handler counter stays at zero.\n- **BAV stopped:** the chaos test gets `503 BAV_UNAVAILABLE` on the write and on challenge issuance, 200 on a read, and no row committed.\n- **Redis stopped:** writes are rejected both with and without a rate-limit rule, and challenges issued before the outage are not honoured afterwards.\n- **Verification token:** `Executor.Commit` re-verifies the token against digest, caller, user, action type, device, credential and assertion id, before and at commit, and requires the BAV-written assertion rows. The test refuses missing, garbage, foreign-digest, swapped-digest, swapped-assertion, swapped-type and expired tokens, with a positive control.\n- **Persist failure:** the challenge stays burned; an identical retry gets `409 CHALLENGE_ALREADY_USED`, a new payload on the old challenge is refused, and a fresh challenge succeeds.\n- **Challenge limits:** `count` 1\u20135 is validated, a session can only request for its own credential, and the 120/min bucket returns 429 with `Retry-After` under a manual clock.\n\nNon-blocking:\n- The outstanding cap of 5 is enforced by evicting the oldest challenge (in the BAV, from an earlier milestone) rather than refusing the sixth. This satisfies \"at most 5 unconsumed\"; I did not read the BAV code, only the gateway test that exercises it. Document the choice.\n- `TestGatedRoutesWithoutAssertionAre428BeforeHandler` has a comment about onboarding-scope tokens being refused first, but no assertion for it. Add the check or drop the comment.\n- `Edge` reads up to 4 MiB of body on gated routes before session authentication. Consider a cheaper rejection for unauthenticated callers, or a tighter limit there.\n- Rate-limit tokens are spent before BAV verification, so invalid assertions drain the caller's own bucket. Acceptable, but worth a line in the docs.\n- `Executor.verdict` is commented as \"checking the token once\" but does not verify it; verification happens in `Commit` (and, from the search hit, apparently in `bavclient.VerifyAndConsume`). Fix the comment.\n- `pulsed` constructs the `Executor` but only its relay is used so far; later milestones must mount domain handlers through `HandleGated` and `Executor.Run`.\n- \u00a711.4 says the WebSocket pushes a challenge when a chat opens; this is implemented as a `chat.open` op, which has no test.\n- `make test-gateway` does not run the auth package tests; I did not confirm they still pass with the `Edge` middleware in the server.",
+        "verdict": "approve"
+      },
+      "last_summary": "turn limit (80) reached",
+      "last_verify": "$ make test-gateway\nexit 0 (12s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet\ncd services && go vet ./internal/gateway/... ./internal/gated/... ./internal/ratelimit/ ./internal/chaos/ \\\n\t./internal/stacktest/ ./internal/bavtest/ ./internal/server/ ./cmd/... && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 ./internal/gateway/... ./internal/gated/... ./internal/ratelimit/ ./internal/server/ ./migrations/\nok  \tpulse/services/internal/gateway\t10.083s\nok  \tpulse/services/internal/gated\t2.092s\nok  \tpulse/services/internal/ratelimit\t0.020s\nok  \tpulse/services/internal/server\t1.246s\nok  \tpulse/services/migrations\t1.965s\n",
+      "models": {
+        "1": "claude-opus-5.5"
+      },
+      "spend_usd": 4.81761,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 35.064359,
+    "implementer": 39.040387,
     "planner": 5.460783,
-    "reviewer": 13.091622
+    "reviewer": 13.933204
   },
-  "spend_usd": 53.616766,
+  "spend_usd": 58.434375,
   "version": 1
 }

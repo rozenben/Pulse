@@ -12,6 +12,7 @@ import (
 	"pulse/services/internal/clock"
 	"pulse/services/internal/config"
 	"pulse/services/internal/devapi"
+	"pulse/services/internal/gateway"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/problem"
 	"pulse/services/internal/session"
@@ -25,6 +26,12 @@ type Deps struct {
 	Outbox   *outbox.PG
 	// Auth is the Auth/Device service (optional in narrow tests).
 	Auth *auth.Service
+	// Gateway is the API/WS edge (optional in narrow tests). When set,
+	// its assertion-presence pre-filter runs in front of every handler.
+	Gateway *gateway.Gateway
+	// Mounts register additional domain routes (gated handlers go through
+	// Gateway.HandleGated).
+	Mounts []func(mux *http.ServeMux, gw *gateway.Gateway)
 	// Ready reports dependency health for /readyz (optional).
 	Ready func(ctx context.Context) error
 }
@@ -67,11 +74,22 @@ func New(d Deps) http.Handler {
 			})
 		}
 	}
+	if d.Gateway != nil {
+		d.Gateway.Mount(mux)
+	}
+	for _, m := range d.Mounts {
+		m(mux, d.Gateway)
+	}
 	devapi.Mount(mux, devapi.Deps{Config: d.Config, Clock: d.Clock, Outbox: d.Outbox})
 	// Everything unrouted (including /v1/dev/* in production) is a
 	// problem+json 404.
 	mux.Handle("/", problem.NotFoundHandler())
 	var h http.Handler = mux
+	if d.Gateway != nil {
+		// §8.1 edge: gated routes without an assertion get 428 before any
+		// domain handler (or session lookup) runs.
+		h = d.Gateway.Edge(h)
+	}
 	if d.Sessions != nil {
 		// INV-3: onboarding tokens are refused on every non-onboarding route.
 		h = auth.ScopeGuard(d.Sessions, h)

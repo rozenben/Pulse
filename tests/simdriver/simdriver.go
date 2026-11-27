@@ -147,7 +147,7 @@ func (d *Device) EnrollMaterial(challenge, variant string, biometricOK bool) (*E
 		variant = "genuine"
 	}
 	var m EnrollmentMaterial
-	return &m, d.run(nil, &m, "enroll-material", "--challenge", challenge,
+	return &m, d.run(nil, &m, "enroll-material", "--challenge="+challenge,
 		"--variant", variant, "--biometric-ok", strconv.FormatBool(biometricOK),
 		"--root-dir", d.RootDir)
 }
@@ -203,10 +203,10 @@ func (d *Device) simple(cmd string) (*Status, error) {
 func (d *Device) DPoPProof(htm, htu, ath, nonce string) (*DPoPProof, error) {
 	args := []string{"dpop-proof", "--htm", htm, "--htu", htu}
 	if ath != "" {
-		args = append(args, "--ath", ath)
+		args = append(args, "--ath="+ath) // "=" form: b64url values may start with "-"
 	}
 	if nonce != "" {
-		args = append(args, "--nonce", nonce)
+		args = append(args, "--nonce="+nonce)
 	}
 	var p DPoPProof
 	return &p, d.run(nil, &p, args...)
