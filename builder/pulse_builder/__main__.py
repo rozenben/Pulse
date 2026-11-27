@@ -47,7 +47,7 @@ def cmd_plan(_):
 def cmd_run(a):
     from . import pipeline
     code = pipeline.run(max_milestones=a.max_milestones, budget_usd=a.budget_usd)
-    names = {0: "COMPLETE", 10: "PROGRESS", 20: "BLOCKED", 75: "PAUSED_OUT_OF_FUNDS", 77: "AUTH_FAILED", 1: "ERROR"}
+    names = {0: "COMPLETE", 10: "PROGRESS", 20: "BLOCKED", 30: "REVIEW_CHECKPOINT", 75: "PAUSED_OUT_OF_FUNDS", 77: "AUTH_FAILED", 1: "ERROR"}
     print(f"PULSE_BUILDER_RESULT={names.get(code, code)}")
     return code
 
@@ -60,6 +60,8 @@ def cmd_status(_):
     print(f"phase: {d['phase']}   spend: ${d['spend_usd']:.2f} {json.dumps(d['spend_by_role'])}   wallet: {'$%.2f' % bal if bal is not None else 'n/a'}")
     if d.get("paused"):
         print(f"PAUSED: {d['paused']}")
+    if d.get("checkpoint"):
+        print(f"WAITING FOR REVIEW after {d['checkpoint']['milestone']} (run `builder/pb continue` to go on)")
     if not plan:
         print("no plan yet (run `pb plan` or `pb run`)")
         return 0
@@ -90,6 +92,19 @@ def cmd_export(a):
     d = export.write(out)
     s = d["summary"][0]
     print(f"wrote {out}: {s['done']}/{s['milestones_total']} done, spend ${s['spend_usd']:.2f}, wallet {s['wallet_usd']}")
+    return 0
+
+
+def cmd_continue(_):
+    from .state import State
+    st = State()
+    cp = st.data.get("checkpoint")
+    if not cp:
+        print("no review checkpoint is pending")
+        return 0
+    st.data.setdefault("checkpoints_passed", []).append(cp)
+    st.data["checkpoint"] = None
+    st.event(f"review checkpoint after {cp['milestone']} released; building the rest")
     return 0
 
 
@@ -128,12 +143,13 @@ def main():
     sub.add_parser("status", help="show plan progress and spend")
     t = sub.add_parser("retry", help="reset a blocked milestone to pending")
     t.add_argument("milestone"); t.add_argument("--note", default="")
+    sub.add_parser("continue", help="release a review checkpoint so the build goes on")
     sub.add_parser("smoke", help="test the agent loop on a scratch repo (cheap)")
     e = sub.add_parser("export", help="write the dashboard snapshot (JSON)")
     e.add_argument("--out", default="")
     a = ap.parse_args()
     sys.exit({"doctor": cmd_doctor, "probe": cmd_probe, "plan": cmd_plan, "run": cmd_run, "status": cmd_status,
-              "retry": cmd_retry, "smoke": cmd_smoke, "export": cmd_export}[a.cmd](a))
+              "retry": cmd_retry, "smoke": cmd_smoke, "export": cmd_export, "continue": cmd_continue}[a.cmd](a))
 
 
 if __name__ == "__main__":

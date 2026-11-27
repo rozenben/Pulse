@@ -151,6 +151,9 @@ def run_milestone(state, plan, m):
         if verdict["verdict"] == "approve":
             ms.update(status="done", stage=None, feedback=None, finished_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
             state.event(f"{m['id']}: done (spend so far ${state.data['spend_usd']:.2f})")
+            if m.get("checkpoint"):
+                state.data["checkpoint"] = {"milestone": m["id"], "at": ms["finished_at"]}
+                state.event(f"{m['id']}: review checkpoint reached; the build waits for `pb continue`")
             ms["commit"] = _commit(state, f"build({m['id']}): {m['title']}")
             state.save()
             return
@@ -212,6 +215,10 @@ def run(max_milestones=0, budget_usd=0.0):
         while True:
             if state.data["phase"] == "complete":
                 return config.EXIT_DONE
+            if state.data.get("checkpoint"):
+                print(f"[pulse-builder] holding at the review checkpoint after {state.data['checkpoint']['milestone']}; "
+                      "run `builder/pb continue` to build the rest", flush=True)
+                return config.EXIT_CHECKPOINT
             if budget_usd and state.run_spend >= budget_usd:
                 state.event(f"run budget of ${budget_usd:.2f} reached")
                 return config.EXIT_PROGRESS

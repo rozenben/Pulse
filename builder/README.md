@@ -40,11 +40,12 @@ builder/pb plan        # stage 0 only: write the digest and plan
 builder/pb run [--max-milestones N] [--budget-usd X]
 builder/pb status      # progress, blockers and spend
 builder/pb probe       # exit 0 if the API accepts requests, 75 if the account is out of funds
+builder/pb continue    # release a review checkpoint
 builder/pb retry M07 --note "hint for the agent"   # re-open a blocked milestone
 builder/loop.sh        # run until complete; on out-of-funds, probe every 30 min and resume
 ```
 
-Exit codes from `run`: `0` complete, `10` progress made and more remains, `20` blocked (needs a human, see `status`), `75` paused because the API account is out of funds, `77` API key rejected, `1` error. The last output line is `PULSE_BUILDER_RESULT=<status>`.
+Exit codes from `run`: `0` complete, `10` progress made and more remains, `30` a review checkpoint was reached (a milestone with `"checkpoint": true` in the plan finished; `pb continue` releases it), `20` blocked (needs a human, see `status`), `75` paused because the API account is out of funds, `77` API key rejected, `1` error. The last output line is `PULSE_BUILDER_RESULT=<status>`.
 
 ## API key
 

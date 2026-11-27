@@ -75,7 +75,8 @@ def build():
     paused = d.get("paused") or {}
     summary = [{
         "updated_at": _iso(time.time()), "phase": d["phase"],
-        "state": "paused (out of funds)" if paused.get("reason") == "out_of_funds" else
+        "state": "waiting for review" if d.get("checkpoint") else
+                 "paused (out of funds)" if paused.get("reason") == "out_of_funds" else
                  ("complete" if d["phase"] == "complete" else ("blocked" if counts["blocked"] and not current else "running")),
         "milestones_total": len(milestones), "done": counts["done"], "in_progress": counts["in_progress"],
         "blocked": counts["blocked"], "pending": counts["pending"],

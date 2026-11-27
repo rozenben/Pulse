@@ -678,7 +678,8 @@
       "depends_on": [
         "M23",
         "M15"
-      ]
+      ],
+      "checkpoint": true
     },
     {
       "id": "M19",

@@ -34,3 +34,4 @@ MAX_COMMIT_FILE_BYTES = 5_000_000
 MIN_BALANCE_USD = float(os.environ.get("PULSE_MIN_BALANCE_USD", 3.0))  # pause before a milestone below this wallet balance
 
 EXIT_DONE, EXIT_ERROR, EXIT_PROGRESS, EXIT_BLOCKED, EXIT_FUNDS, EXIT_AUTH = 0, 1, 10, 20, 75, 77
+EXIT_CHECKPOINT = 30  # a milestone marked "checkpoint" finished; waits for `pb continue`

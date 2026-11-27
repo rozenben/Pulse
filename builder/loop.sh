@@ -8,6 +8,7 @@ while true; do
   case $code in
     0)  echo "pulse-builder: system complete"; exit 0 ;;
     10) continue ;;
+    30) echo "pulse-builder: review checkpoint reached. Try the system, then run builder/pb continue and restart this loop."; exit 30 ;;
     75) echo "pulse-builder: paused, API account is out of funds. Probing every 30 minutes."
         until "$PB" probe; do sleep 1800; done
         echo "pulse-builder: funds available again, resuming" ;;
