@@ -148,6 +148,38 @@ pulse-sim $S send-message --biometric-ok true req.json   # seal → sign MESSAGE
 pulse-sim $S open-message in.json      # decrypt capsule, check SHA-256(C), open C
 ```
 
+### Queue lifecycle (`services/internal/messaging/reaper`)
+
+Time-driven jobs that keep the server from holding anything past the §17
+limits. `pulsed` runs them every 60 s on its clock; in dev/test
+`POST /v1/dev/jobs/queue-tick` runs one pass (useful after
+`POST /v1/dev/clock/advance`; it returns 500 with the findings when
+reconciliation or the canary fails).
+
+- **Expiry (30 days):** content, capsules and pending rows are deleted, and
+  the sender's devices get a `message.expired` NOTICE naming the devices that
+  never received the message. Nothing is ever re-sent.
+- **Backstop (31 days):** deletes content the reaper missed and notices
+  older than 31 days.
+- **Nack limit:** the 5th nack clears the pending row with a
+  restore-from-sibling notice.
+- **Dormancy:** a device unseen for 30 days gets `dormant_since`, its queued
+  rows are released, and it is left out of new delivery sets. A WebSocket
+  reconnect reactivates it and queues a `device.reactivated` notice.
+- **Device revocation:** a trigger on `devices` deletes the device's inbox
+  and pending rows and releases content that no other device is waiting for.
+- **Retention:** consumed challenges, idempotency records and send results
+  are deleted after 24 h. `message_assertions` rows are deleted after 35
+  days, and only once their hour has a signed, hash-chained Merkle root in
+  `audit_merkle_roots` (the append-only WORM stand-in).
+- **Reconciliation and canary:** every queued row must resolve to a valid
+  `message_assertions` row with a verifying `bav_receipt_sig`. Content older
+  than the TTL plus 3 days fails the job loudly.
+
+```sh
+make test-queue-lifecycle   # reaper, backstop, dormancy, revocation release, retention + archive, reconciliation, canary
+```
+
 ### Device simulator (`pulse-sim`)
 
 A software phone standing in for the native iOS/Android apps (see

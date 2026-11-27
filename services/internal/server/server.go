@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"pulse/services/internal/messaging/reaper"
 	"time"
 
 	"pulse/services/internal/auth"
@@ -35,6 +36,9 @@ type Deps struct {
 	// Mounts register additional domain routes (gated handlers go through
 	// Gateway.HandleGated).
 	Mounts []func(mux *http.ServeMux, gw *gateway.Gateway)
+	// Reaper runs the queue-lifecycle jobs (optional); dev/test expose
+	// POST /v1/dev/jobs/queue-tick to run them once after a clock advance.
+	Reaper *reaper.Jobs
 	// Ready reports dependency health for /readyz (optional).
 	Ready func(ctx context.Context) error
 }
@@ -85,6 +89,20 @@ func New(d Deps) http.Handler {
 	}
 	for _, m := range d.Mounts {
 		m(mux, d.Gateway)
+	}
+	if d.Reaper != nil && d.Config.DevEndpoints() {
+		mux.HandleFunc("POST /v1/dev/jobs/queue-tick", func(w http.ResponseWriter, r *http.Request) {
+			res, err := d.Reaper.Tick(r.Context())
+			w.Header().Set("Content-Type", "application/json")
+			if err != nil {
+				// Reconciliation and canary findings are loud: 500 with
+				// the partial result and the error text (dev only).
+				w.WriteHeader(http.StatusInternalServerError)
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": res, "error": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(res)
+		})
 	}
 	devapi.Mount(mux, devapi.Deps{Config: d.Config, Clock: d.Clock, Outbox: d.Outbox})
 	// Everything unrouted (including /v1/dev/* in production) is a

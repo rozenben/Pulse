@@ -171,6 +171,14 @@
     {
       "e": "M11: done (spend so far $70.79)",
       "t": "2026-11-27T20:13:47Z"
+    },
+    {
+      "e": "M12: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T20:13:49Z"
+    },
+    {
+      "e": "M12: done (spend so far $74.88)",
+      "t": "2026-11-27T20:27:31Z"
     }
   ],
   "fixups": 0,
@@ -380,6 +388,7 @@
     "M11": {
       "attempts": 1,
       "base_commit": "0af8c63d88e4a03ca428713fd906b752069ca893",
+      "commit": "e927d6363cfc045339c0fe4d347958482f48fc55",
       "feedback": null,
       "finished_at": "2026-11-27T20:13:47Z",
       "last_review": {
@@ -395,16 +404,35 @@
       "spend_usd": 4.997547,
       "stage": null,
       "status": "done"
+    },
+    "M12": {
+      "attempts": 1,
+      "base_commit": "e927d6363cfc045339c0fe4d347958482f48fc55",
+      "feedback": null,
+      "finished_at": "2026-11-27T20:27:31Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All six acceptance criteria are met by code and exercised by integration tests against real Postgres, Redis and the real BAV (PULSE_REQUIRE_INFRA=1 / PULSE_REQUIRE_BAV=1, so nothing is skipped).\n\nWhat I checked beyond the diff:\n- Nack limit: `wsNack` in `services/internal/messaging/delivery.go` and `TestNackRequestsCapsuleThenRestoreFromSibling` in `queue_integration_test.go` predate this milestone and are run by the new target. The 5th nack deletes the pending and inbox rows, releases content, and returns `message.restore_from_sibling`.\n- Delivery set: `deliverySet` in `send.go` already excludes `dormant_since IS NOT NULL`, so the dormancy test is exercising a real filter.\n- DESIGN \u00a717.7 matches the implemented expiry steps and the reactivation notice.\n- No invariant was weakened: migration 0008 only adds indexes, the release trigger and the append-only archive table. The `audit-archive` key is generated at setup into the gitignored key directory.\n\nNegative tests are meaningful: the orphan and tampered-receipt cases would pass silently if the reconciliation checks were removed, and the WORM test attempts UPDATE, DELETE and TRUNCATE.\n\nNon-blocking observations:\n1. **Silent release on dormancy.** When a recipient device goes dormant, the trigger releases content it alone was holding without sending `message.expired` to the sender. Example: a message sent on day 5 to a device last seen on day 0 is dropped at day 30 with no notice. The digest permits the empty-set check on dormancy, but a notice (or leaving such rows to the 30-day reaper) would be better for the sender.\n2. **`last_seen_at` is only refreshed on WebSocket connect.** A device that holds one socket open for more than 30 days, or is active only over REST, would be marked dormant while live. Consider refreshing on heartbeat or authenticated requests, or skipping devices present in the connection registry.\n3. **`Touch` does not check `lost_at`.** If a lost device could still open a socket it would be un-dormanted; it remains excluded from delivery sets by `lost_at`, so this is harmless today.\n4. **The nack-limit restore notice is only a response frame.** It is not persisted as a NOTICE, so a socket drop at that moment loses it.\n5. **`lowS` in `reconcile.go` is a hand-rolled DER parse.** It is acceptable after `VerifyASN1` has succeeded, but `cryptobyte`/asn1 would be more robust.\n6. **`expireOne` ignores the `json.Unmarshal` error on the envelope.** A corrupt envelope would yield an empty `assertion_id` in the notice.\n7. **`Purge` hold-back counts are inconsistent with its delete.** The `ReferencedHeldBack` query omits the `batch_index` join that the DELETE uses; this affects metrics only.",
+        "verdict": "approve"
+      },
+      "last_summary": "M12 (queue lifecycle) is built and `make test-queue-lifecycle` passes, along with the messaging and migration tests. The full `make test-go` run also passes, including the `pulsed` smoke script.\n\n**What was built**\n- **Revocation and dormancy release:** migration `0008_queue_lifecycle.sql` adds a database trigger. When a device is revoked or marked dormant, it deletes that device's inbox and pending rows. If no other device is still waiting for a message, it also deletes the content and its expiry row. Every revocation path gets this without extra code.\n- **Merkle archive:** an append-only `audit_merkle_roots` table stands in for the write-once (WORM) archive. Update, delete and truncate are refused. Each hourly root is hash-chained to the previous one and signed.\n- **Jobs** (`services/internal/messaging/reaper`):\n  - 30-day expiry deletes content, capsules and pending rows and sends the sender a `message.expired` notice naming the devices that never got the message. It never re-sends.\n  - A 31-day backstop deletes content the expiry pass missed and notices older than 31 days.\n  - Dormancy marks devices unseen for 30 days. A reconnect reactivates the device and sends it a `device.reactivated` notice telling it to restore from a sibling or a backup.\n  - Retention deletes consumed challenges, idempotency records and send results after 24 h. Message assertions are deleted after 35 days, but only once their hour has an archived Merkle root and nothing in the queue still refers to them.\n  - Reconciliation checks that every queued message has a matching assertion with a valid BAV receipt signature; orphans or bad receipts fail the job with a logged security alert.\n  - The canary fails the job when content is older than the 30-day TTL plus 3 days.\n- **Wiring:**\n  - A WebSocket connect now records the device as seen (and reactivates it if dormant) before the queue is delivered.\n  - The messaging service pushes new notices to devices that are online.\n  - The test stack exposes the jobs as `Reaper`.\n  - `pulsed` runs the jobs every 60 s and loads a new `audit-archive` key, which `gen-dev-keys.sh` now generates.\n  - A dev-only `POST /v1/dev/jobs/queue-tick` runs one pass and returns 404 in production.\n\n**Tests**\n- Integration tests on the real BAV and simulator:\n  - expiry after advancing the clock 30 days, with the live notice naming bob's device;\n  - no expiry at day 29, and a second pass does nothing;\n  - the backstop at 31 days;\n  - after 35 days the assertion rows are gone, and the archived root matches the root computed before the purge;\n  - the archive chain verifies, and rejects tampering and WORM writes;\n  - a dormant device is left out of a new send and is back in the next one after reconnecting;\n  - revoking the last pending device releases the content (revoking one of two does not);\n  - reconciliation fails on an injected orphan row and on a tampered receipt;\n  - the canary fires on content 34 days old.\n- Unit tests check the Merkle tree shape and that the chain detects tampering.\n- The 5-nacks case was already covered by M11's `TestNackRequestsCapsuleThenRestoreFromSibling`.\n\n**Behaviour to know about**\n- In the smoke test, `queue-tick` against the dev server only has to return 200 or 500. It is not held to 200 because leftover dev data can make the canary fire.\n- Lost-mode devices keep their pending rows, because lost mode can be undone.\n- Hours with no message assertions get no archive entry.\n\n**Docs:** `README.md` and the M12 section of `docs/DEVIATIONS.md` are updated; the latter also records the archive hashing format. Two items are deferred there: revoking linked devices unseen for 90 days (M20), and the 13-month purge of other assertions (from M16 on).",
+      "last_verify": "$ make test-queue-lifecycle\nexit 0 (19s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet\ncd services && gofmt -l internal/messaging | (! grep .) && \\\n\tgo vet ./internal/messaging/... ./internal/server/ ./internal/stacktest/ ./cmd/... && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 ./internal/messaging/... ./migrations/\nok  \tpulse/services/internal/messaging\t17.131s\nok  \tpulse/services/internal/messaging/reaper\t0.006s\nok  \tpulse/services/migrations\t2.617s\n",
+      "models": {
+        "1": "claude-opus-5.5"
+      },
+      "spend_usd": 4.084176,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 48.937935,
+    "implementer": 52.270082,
     "planner": 5.460783,
-    "reviewer": 16.392162
+    "reviewer": 17.144191
   },
-  "spend_usd": 70.790881,
+  "spend_usd": 74.875057,
   "version": 1
 }

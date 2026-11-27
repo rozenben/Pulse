@@ -42,6 +42,7 @@ import (
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/ids"
+	"pulse/services/internal/messaging/reaper"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/problem"
 	"pulse/services/internal/session"
@@ -91,7 +92,18 @@ func New(d Deps) (*Service, error) {
 	g.HandleOp("message.nack", s.wsNack)
 	g.HandleOp("notice.ack", s.wsNoticeAck)
 	g.HandleOp("message.sync", s.wsSync)
-	g.OnConnect(func(c *gateway.Conn) { s.drain(c.Context(), c) })
+	g.OnConnect(func(c *gateway.Conn) {
+		ctx := c.Context()
+		// Liveness and dormancy reactivation (§17.7) before the drain, so
+		// the device.reactivated notice is part of the first sync.
+		if err := s.tx(ctx, func(tx pgx.Tx) error {
+			_, err := reaper.Touch(ctx, tx, c.Principal.DeviceID, s.now())
+			return err
+		}); err != nil && ctx.Err() == nil {
+			log.Printf("messaging: touch device: %v", err)
+		}
+		s.drain(ctx, c)
+	})
 	return s, nil
 }
 
@@ -171,3 +183,23 @@ func wsErr(op string, err error) error {
 }
 
 func ms(t time.Time) int64 { return t.UnixMilli() }
+
+// PushNotice sends a freshly queued NOTICE item to the device's live socket,
+// if any (the reaper's Notifier). Offline devices get it at the next sync.
+func (s *Service) PushNotice(ctx context.Context, dev, item ids.UUID) {
+	c, ok := s.d.Gateway.Registry().ForDevice(dev)
+	if !ok {
+		return
+	}
+	ns, err := s.notices(ctx, dev)
+	if err != nil {
+		return
+	}
+	want := item.String()
+	for _, n := range ns {
+		if n.ItemID == want {
+			_ = c.Send(ctx, "notice", "", n)
+			return
+		}
+	}
+}

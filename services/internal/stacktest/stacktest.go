@@ -39,6 +39,7 @@ import (
 	"pulse/services/internal/jcs"
 	"pulse/services/internal/keydir"
 	"pulse/services/internal/messaging"
+	"pulse/services/internal/messaging/reaper"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/ratelimit"
 	"pulse/services/internal/server"
@@ -72,7 +73,11 @@ type Stack struct {
 	Redis    *chaos.Redis
 	// Messaging is the Messaging Service (always mounted).
 	Messaging *messaging.Service
-	RDB       *redis.Client
+	// Reaper runs the queue-lifecycle jobs (M12) on the stack clock.
+	Reaper *reaper.Jobs
+	// ArchiveKey signs archived Merkle roots (test-generated).
+	ArchiveKey *ecdsa.PrivateKey
+	RDB        *redis.Client
 }
 
 // SimBinary skips (or fails, under PULSE_REQUIRE_BAV=1) without pulse-sim.
@@ -136,6 +141,20 @@ func New(t testing.TB, o Options) *Stack {
 		t.Fatal(err)
 	}
 	s.Messaging = msgSvc
+	rcptPEM, err := os.ReadFile(filepath.Join(testenv.Config(t).KeyDir, "bav-receipt.pub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rcpt, err := bavclient.ParsePublicKeyPEM(rcptPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ArchiveKey, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	s.Reaper, err = reaper.New(reaper.Deps{Pool: pool, Clock: clk, ArchiveKey: s.ArchiveKey,
+		ReceiptKeys: []*ecdsa.PublicKey{rcpt}, Notify: msgSvc.PushNotice, Bus: s.Exec.Bus})
+	if err != nil {
+		t.Fatal(err)
+	}
 	mounts := []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount}
 	for _, m := range o.Mounts {
 		m := m

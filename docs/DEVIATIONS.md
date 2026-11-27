@@ -302,3 +302,50 @@ These fill gaps the design leaves open; each picks the stricter option.
 - **Signed prekeys.** The newest upload is current, and the last 3 are kept
   for in-flight prekey messages. Until the first upload, the bundle uses the
   signed prekey from enrollment (`devices.e2ee_keys`).
+
+## M12 — Queue lifecycle (reaper, dormancy, retention, reconciliation)
+
+- **Release on revocation or dormancy is a database trigger.** The
+  `devices_queue_release` trigger (migration 0008) fires when `revoked_at` or
+  `dormant_since` is first set. It deletes the device's inbox rows (all of
+  them on revoke; only MESSAGE rows on dormancy, so notices survive until the
+  backstop) and its `message_pending` rows. It then applies the empty-set
+  check, which deletes `queued_messages` and `queue_expiry` rows that no
+  pending device is still waiting for. Every revoking code path, present and
+  future, gets this behaviour without having to remember it.
+- **Lost mode does not release.** A lost device is excluded from new delivery
+  sets, but its existing pending rows are kept, because lost mode is
+  reversible (§6.10). They are deleted by the 30-day reaper or by a later
+  revocation.
+- **WORM archive = Postgres table.** S3 Object Lock is replaced by
+  `audit_merkle_roots`. UPDATE, DELETE and TRUNCATE are refused by triggers,
+  each entry is hash-chained to the previous one and signed with the
+  `audit-archive` key from the software keystore (KMS stand-in). Hashing:
+  - leaf = `SHA-256(0x00 ‖ "PULSE-MA-LEAF-v1" 0x00 ‖ JCS{assertion_id,
+    batch_index, digest, content_hash, bav_receipt_sig, verified_at})`;
+  - node = `SHA-256(0x01 ‖ left ‖ right)` (RFC 6962 split);
+  - entry = `SHA-256("PULSE-AUDIT-ROOT-v1" 0x00 ‖ JCS{seq, source,
+    hour_start, leaf_count, merkle_root, prev_entry_hash})`.
+  The archive never stores per-message rows (INV-32). Hours with no
+  message assertions get no entry.
+- **Purge order.** A `message_assertions` row older than 35 days is deleted
+  only after its hour has been archived, and only if no queued row or
+  send-result row still refers to it. This is the stricter reading: an
+  assertion is never deleted while it is still needed or before it has been
+  archived.
+- **Receipt verification in reconciliation** uses the BAV receipt public key
+  (`bav-receipt.pub`) over
+  `SHA-256("PULSE-BAV-RCPT-v1" 0x00 ‖ JCS{v, assertion_id, batch_index,
+  digest, content_hash, verified_at})`, with low-S required. Orphans, field
+  mismatches and bad receipts are logged as SECURITY, published as
+  `queue.reconciliation_orphan`, and make the job return an error.
+- **Liveness** (`last_seen_at`) is recorded when a WebSocket connects.
+  Reactivating a dormant device queues a `device.reactivated` notice telling
+  it to restore history from a sibling or a backup. Messages sent while it
+  was dormant are never back-filled (INV-31).
+- **Deferred:** revoking a linked device unseen for 90 days, and unlinking a
+  companion idle for 14 days, belong to the stale-device job (M20). The
+  13-month purge of non-message `action_assertions` comes with the services
+  that write those rows (M16 onward).
+- **Dev endpoint** `POST /v1/dev/jobs/queue-tick` runs one pass. It returns
+  404 in production.

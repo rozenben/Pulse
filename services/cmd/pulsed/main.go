@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"pulse/services/internal/keydir"
 	"pulse/services/internal/keystore"
 	"pulse/services/internal/messaging"
+	"pulse/services/internal/messaging/reaper"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/ratelimit"
 	"pulse/services/internal/redisx"
@@ -150,7 +152,27 @@ func run(args []string) error {
 		return err
 	}
 
+	archiveKey, err := ks.SigningKey("audit-archive")
+	if err != nil {
+		return fmt.Errorf("audit-archive key: %w", err)
+	}
+	rcptPEM, err := os.ReadFile(filepath.Join(cfg.KeyDir, "bav-receipt.pub"))
+	if err != nil {
+		return fmt.Errorf("bav receipt public key: %w", err)
+	}
+	rcptPub, err := bavclient.ParsePublicKeyPEM(rcptPEM)
+	if err != nil {
+		return err
+	}
+	jobs, err := reaper.New(reaper.Deps{Pool: pool, Clock: clk, ArchiveKey: archiveKey,
+		ReceiptKeys: []*ecdsa.PublicKey{rcptPub}, Notify: msgSvc.PushNotice, Bus: bus})
+	if err != nil {
+		return err
+	}
+	go jobs.Run(ctx, 60*time.Second)
+
 	handler := server.New(server.Deps{
+		Reaper: jobs,
 		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc, Gateway: gw, Keys: keySvc,
 		Mounts: []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount},
 		Ready: func(ctx context.Context) error {

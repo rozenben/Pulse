@@ -41,6 +41,8 @@ p256_key bav-vtoken
 p256_key session-signing
 # Key-transparency log tree-head signing key (§19.8).
 p256_key kt-log
+# Audit archive signing key (hourly Merkle roots over message_assertions, §17.8).
+p256_key audit-archive
 # Software keystore master key (KMS stand-in) used to wrap service secrets.
 secret32 keystore-master.hex
 # TURN credential HMAC secret (§18.2, 10-minute credentials).
