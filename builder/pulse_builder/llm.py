@@ -109,7 +109,7 @@ def call(state, role, *, model, system, messages, tools=None, tool_choice=None,
                 state.add_spend(role, c)
                 config.STATE_DIR.mkdir(parents=True, exist_ok=True)
                 with open(config.STATE_DIR / "usage.jsonl", "a") as f:
-                    f.write(json.dumps({"t": time.time(), "role": role, "model": model, "usd": round(c, 6),
+                    f.write(json.dumps({"t": time.time(), "milestone": state.current, "role": role, "model": model, "usd": round(c, 6),
                                         "usage": m.usage.model_dump(exclude_none=True)}) + "\n")
             return m
         except (anthropic.APIConnectionError, anthropic.APITimeoutError) as e:

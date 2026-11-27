@@ -94,6 +94,7 @@ def _commit(state, message):
 
 
 def run_milestone(state, plan, m):
+    state.current = m["id"]
     ms = state.ms(m["id"])
     ms["status"] = "in_progress"
     ms.setdefault("base_commit", gitops.head())
@@ -164,6 +165,7 @@ def next_milestone(state, plan):
 
 
 def final_acceptance(state, plan):
+    state.current = None
     state.event("final: running `make acceptance`")
     if (config.REPO / "scripts" / "dev-up.sh").exists():
         tools.run_shell("bash scripts/dev-up.sh", timeout_s=300)

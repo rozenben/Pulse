@@ -105,6 +105,7 @@ def ensure_plan(state):
     plan = load_plan()
     if plan:
         return plan
+    state.current = "PLAN"
     digest = ensure_digest(state)
     system = [{"type": "text", "text": prompt("constraints.md"), "cache_control": {"type": "ephemeral"}}]
     schema = json.dumps(PLAN_TOOL["input_schema"], indent=1)

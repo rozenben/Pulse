@@ -20,6 +20,7 @@ class State:
             self.data = {"version": 1, "phase": "init", "milestones": {}, "spend_usd": 0.0,
                          "spend_by_role": {}, "fixups": 0, "paused": None, "events": []}
         self.run_spend = 0.0
+        self.current = None  # milestone (or "PLAN") that API spend is attributed to
 
     def save(self):
         _atomic_write(self.path, json.dumps(self.data, indent=2, sort_keys=True))
@@ -36,6 +37,9 @@ class State:
         self.data["spend_usd"] = round(self.data["spend_usd"] + cost, 6)
         self.data["spend_by_role"][role] = round(self.data["spend_by_role"].get(role, 0.0) + cost, 6)
         self.run_spend += cost
+        if self.current:
+            m = self.ms(self.current) if self.current != "PLAN" else self.data.setdefault("plan_spend", {"spend_usd": 0.0})
+            m["spend_usd"] = round(m.get("spend_usd", 0.0) + cost, 6)
 
 
 def load_plan():

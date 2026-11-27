@@ -84,6 +84,15 @@ def cmd_retry(a):
     return 0
 
 
+def cmd_export(a):
+    from . import export
+    out = Path(a.out) if a.out else config.STATE_DIR / "export" / "pulse-build.json"
+    d = export.write(out)
+    s = d["summary"][0]
+    print(f"wrote {out}: {s['done']}/{s['milestones_total']} done, spend ${s['spend_usd']:.2f}, wallet {s['wallet_usd']}")
+    return 0
+
+
 def cmd_smoke(_):
     """End-to-end check of the agent loop on a throwaway repo with the cheap probe model."""
     from .agent import run_agent
@@ -120,9 +129,11 @@ def main():
     t = sub.add_parser("retry", help="reset a blocked milestone to pending")
     t.add_argument("milestone"); t.add_argument("--note", default="")
     sub.add_parser("smoke", help="test the agent loop on a scratch repo (cheap)")
+    e = sub.add_parser("export", help="write the dashboard snapshot (JSON)")
+    e.add_argument("--out", default="")
     a = ap.parse_args()
     sys.exit({"doctor": cmd_doctor, "probe": cmd_probe, "plan": cmd_plan, "run": cmd_run, "status": cmd_status,
-              "retry": cmd_retry, "smoke": cmd_smoke}[a.cmd](a))
+              "retry": cmd_retry, "smoke": cmd_smoke, "export": cmd_export}[a.cmd](a))
 
 
 if __name__ == "__main__":
