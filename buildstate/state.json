@@ -47,6 +47,22 @@
     {
       "e": "M02: done (spend so far $11.07)",
       "t": "2026-11-27T17:16:03Z"
+    },
+    {
+      "e": "M03: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T17:16:06Z"
+    },
+    {
+      "e": "M03: reviewer requested 1 change(s)",
+      "t": "2026-11-27T17:23:39Z"
+    },
+    {
+      "e": "M03: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T17:23:39Z"
+    },
+    {
+      "e": "M03: done (spend so far $13.98)",
+      "t": "2026-11-27T17:24:47Z"
     }
   ],
   "fixups": 0,
@@ -73,6 +89,7 @@
     "M02": {
       "attempts": 1,
       "base_commit": "335eb95e63b7ef22e360e00293ff3c4f99bb1608",
+      "commit": "d4ae2e203442d5675812a4f19e338b435b8ed234",
       "feedback": null,
       "finished_at": "2026-11-27T17:16:03Z",
       "last_review": {
@@ -87,16 +104,35 @@
       },
       "stage": null,
       "status": "done"
+    },
+    "M03": {
+      "attempts": 2,
+      "base_commit": "d4ae2e203442d5675812a4f19e338b435b8ed234",
+      "feedback": null,
+      "finished_at": "2026-11-27T17:24:47Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All six acceptance criteria are met by code and covered by tests in `crates/pulse-core/tests/sealed.rs`, `crates/pulse-cli/tests/cli.rs` and `crates/pulse-wasm/tests/smoke.mjs`. I reviewed the diff plus `tests/common/mod.rs`, `.gitignore` and DESIGN \u00a77.3; I did not re-run anything beyond the supplied `make test-sealed` output.\n\n- **Round trip and content_hash:** `seal_open_round_trip_and_content_hash` covers both deterministic and random seals.\n- **Evidence rebuild:** `evidence_rebuilds_identical_c_and_detects_tampering` asserts byte-identical `C` and rejects flipped `r`, `P`, `K_c` and a changed target conversation.\n- **Tamper detection:** `tampering_fails_open` flips bits in the version byte, commit, iv, ciphertext and tag, and tries wrong AAD ids and a wrong key. `commitment_binds_plaintext_even_with_valid_aead` builds a valid-AEAD `C` with a wrong commit and asserts the specific \"commitment mismatch\" error, so the test would fail if the commit check were removed.\n- **Padding:** deterministic and bucketed; `unpad` rejects non-zero padding and a wrong bucket.\n- **Grace chain:** `grace_chain_rejections` covers wrong `prev_digest`, index above `y_max` and `client_ts` beyond `x_s` (the last two assert the exact error), plus grant above recipient policy, ASK-signed grace and out-of-order index.\n- **WASM:** the Node smoke test reproduces 8 Rust digest vectors and the sealed vector, and checks tamper rejection.\n\nNo tests are skipped or stubbed, and none assert on mocks. No secrets are committed: the vector keys are derived from fixed labels and are test-only, and `web/pkg/` and `crates/pulse-wasm/pkg-node/` are gitignored.\n\nNon-blocking points for later milestones:\n\n1. `verify::verify_message` / `check_target` reject batch payloads, but the digest allows offline-outbox `MESSAGE_SEND` batches. `EvidenceTuple` already handles `batch_index`; the recipient path will need a batch-item variant when the messaging milestone lands.\n2. `check_assertion_signature` verifies the signature before the liveness window, and liveness is keyed on the sender-supplied `client_ts`. This matches \u00a77.3, but callers must derive `LiveWindow` from the ledger segment, and that needs tests when the ledger exists.\n3. `verify_webauthn_signature` on the recipient side checks type, challenge, UP/UV and signature but not origin or rpIdHash. That is acceptable for a pure primitive; consider passing an expected rpIdHash when the web client consumes it.\n4. `tampering_fails_open` and the wrong-`prev_digest` case assert only `is_err()`. Asserting the specific error variant would make them more robust.\n5. `EvidenceTuple::rebuild` has no test for a tampered `commit` or `iv` field in the tuple. The code handles both (commitment mismatch, changed content_hash); a test for each would be cheap.\n6. In the CLI `open` subcommand, `match o.kind` has a single arm covering all three kinds and is redundant. A non-UTF-8 body silently falls back to base64url with no indicator; consider always emitting `body_b64` as the WASM wrapper does.\n7. `scripts/build-wasm.sh` runs `cargo install wasm-bindgen-cli` on first use, which is slow when cold. Make sure this stays inside the `make test` time budget on a fresh container.",
+        "verdict": "approve"
+      },
+      "last_summary": "Fixed the issue the reviewer raised: the plaintext-binding (commitment) check in `sealed::open` now has a real negative test, and `make test-sealed` passes.\n\nThe test replaces `commitment_binds_plaintext_even_with_valid_aead` in `crates/pulse-core/tests/sealed.rs`. It builds a sealed content C whose XChaCha20-Poly1305 encryption is valid but whose header commit is HMAC(r', P) rather than HMAC(r, P). It encrypts P\u2016r under K_c and the IV, with that commit and the two IDs as additional authenticated data. Because the encryption authenticates, only the commitment check can reject this C.\n\nThe test asserts two things:\n- `sealed::open` returns `SealedInvalid(\"commitment mismatch\")`.\n- `verify_message`, given a matching capsule and an assertion signed over SHA-256(C), returns `VerifyError::Open` with a message containing \"commitment mismatch\".\n\n`make test-sealed` runs the Rust core tests, the CLI tests and the WASM build with its Node smoke test (8 digest vectors, the sealed vector and the tamper checks). I did not delete the commitment check to confirm the test then fails; that should follow because the test requires that specific error.",
+      "last_verify": "$ make test-sealed\nexit 0 (1s)\ncargo test -p pulse-core --test sealed --quiet\n\nrunning 11 tests\n...........\ntest result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s\n\ncargo test -p pulse-core --lib --quiet\n\nrunning 11 tests\n...........\ntest result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s\n\ncargo test -p pulse-cli --quiet\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 4 tests\n....\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s\n\nmake --no-print-directory test-wasm\nscripts/build-wasm.sh\nwasm: built crates/pulse-wasm/pkg-node and web/pkg\nnode crates/pulse-wasm/tests/smoke.mjs\nwasm smoke: ok (8 digest vectors, sealed vector, tamper checks)\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5"
+      },
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 3.30869,
+    "implementer": 5.12256,
     "planner": 5.460783,
-    "reviewer": 2.300274
+    "reviewer": 3.394189
   },
-  "spend_usd": 11.069748,
+  "spend_usd": 13.977533,
   "version": 1
 }

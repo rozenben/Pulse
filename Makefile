@@ -15,7 +15,7 @@ export PULSE_REQUIRE_INFRA := 1
 GO_MODULES := ./services/... ./tests/acceptance/...
 
 .PHONY: help setup dev-up dev-down keys build test acceptance lint secret-scan \
-        build-rust test-rust lint-rust test-core \
+        build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web \
         test-scripts clean
@@ -41,7 +41,7 @@ keys: ## Generate dev keys into .dev/keys (gitignored)
 
 build: build-rust build-go build-web ## Build everything
 
-test: dev-up test-scripts test-rust test-go test-web ## All unit + integration tests
+test: dev-up test-scripts test-rust test-wasm test-go test-web ## All unit + integration tests
 	@echo "make test: all suites passed"
 
 acceptance: dev-up ## End-to-end scenario suite
@@ -62,6 +62,15 @@ test-rust: ## Rust workspace tests
 	cargo test --workspace --quiet
 test-core: ## Rust core + CLI: JCS, ids, payloads, digests, signatures, vectors
 	cargo test -p pulse-core -p pulse-cli --quiet
+test-sealed: ## Sealed Content, capsule, evidence tuple, recipient checks, CLI seal/open, WASM smoke
+	cargo test -p pulse-core --test sealed --quiet
+	cargo test -p pulse-core --lib --quiet
+	cargo test -p pulse-cli --quiet
+	$(MAKE) --no-print-directory test-wasm
+build-wasm: ## Build pulse-wasm for Node (pkg-node) and the web client (web/pkg)
+	scripts/build-wasm.sh
+test-wasm: build-wasm ## Node smoke test: WASM reproduces Rust vectors
+	node crates/pulse-wasm/tests/smoke.mjs
 lint-rust:
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets --quiet -- -D warnings

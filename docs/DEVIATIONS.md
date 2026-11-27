@@ -71,3 +71,25 @@ These fill gaps the design leaves open; each picks the stricter option.
   signatures, normalized for WebAuthn (D-11).
 - **Reaction values** in `content_hash` inputs are uppercase identifiers
   (`"LIKE"`); the storage sentinel `"NONE"` is refused on the wire (D-8).
+
+## 5. Sealed Content choices (pulse-core, M03)
+
+- **`C` layout (D-19).** `0x01 ‖ commit(32) ‖ iv(24) ‖ XChaCha20-Poly1305(K_c, iv, P ‖ r, aad)`
+  with `aad = commit ‖ len8(conversation_id) ‖ conversation_id ‖ len8(sender_credential_id) ‖ sender_credential_id`
+  (wire-form UTF-8 ids). The ids must be canonical `cnv_`/`cred_` ids.
+- **Deterministic padding of `P` (§19.2 amendment).** `P = kind(1) ‖ len(u32 BE) ‖ body ‖ 0x00…`,
+  padded to 256 B, then powers of two up to 16 KiB, then multiples of 16 KiB
+  (max 1 MiB). `kind` is `0x01` text, `0x02` media pointers (JSON), `0x03`
+  E2EE control. Unpadding is strict: wrong bucket, non-zero padding or a bad
+  length make `open` fail, so `P` has exactly one valid form per body.
+- **Capsule encoding.** `JCS({"v":1,"k_c":b64url,"content_hash":"sha256:…"})`,
+  parsed strictly.
+- **Evidence tuple** (§17.9) is stored as JSON
+  `{v, p, r, k_c, ver, commit, iv, assertion, batch_index?, bav_receipt_sig?}`;
+  the conversation and sender credential used in the AAD are taken from the
+  signed assertion, so a tuple cannot be rebound to another conversation.
+- **Recipient grace checks** additionally reject a grace `client_ts` earlier
+  than the anchor's (stricter than "≤ x_s after the anchor").
+- **WASM toolchain.** `scripts/build-wasm.sh` adds the `wasm32-unknown-unknown`
+  target and installs `wasm-bindgen-cli 0.2.100` from crates.io if missing
+  (no wasm-pack). Outputs (`crates/pulse-wasm/pkg-node`, `web/pkg`) are gitignored.

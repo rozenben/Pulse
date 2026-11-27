@@ -14,7 +14,9 @@ A social app that combines WhatsApp-style private and group messaging with a Fac
 | Path | Contents |
 |---|---|
 | `crates/pulse-core` | Rust core: RFC 8785 JCS, prefixed ids <-> UUIDv7, `sha256:` hashes, single/batch/management/grace payloads, `PULSE-AA-v1`/`PULSE-GA-v1` digests, ECDSA P-256 (strict DER, low-S), `content_hash` builders, §11.2 envelope. Test vectors in `crates/pulse-core/testvectors/` |
-| `crates/pulse-cli` | `pulse-cli canonicalize \| digest \| verify \| verify-envelope \| content-hash` over the core |
+| `crates/pulse-core` (M03) | `sealed` (padding, commitment, `C`, capsule), `evidence` (rebuild `C` from the §17.9 tuple), `verify` (§7.3 checks 1–4, grace-chain links) |
+| `crates/pulse-cli` | `pulse-cli canonicalize \| digest \| verify \| verify-envelope \| content-hash \| seal \| open \| evidence-rebuild` over the core |
+| `crates/pulse-wasm` | wasm-bindgen wrapper (built by `scripts/build-wasm.sh` into `crates/pulse-wasm/pkg-node` and `web/pkg`) |
 | `crates/pulse-bav` | Rust Biometric Attestation Verifier (BAV) |
 | `crates/pulse-devsim` | Rust device simulator (software P-256 keys, modelled biometric gate) |
 | `services/` | Go module `pulse/services`: gateway, auth/device, messaging, posts, graph, feed, media, notifications, calls (see `services/README.md`) |
@@ -39,7 +41,7 @@ make help         # all targets
 ```
 
 Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
-`test-rust`, `test-core`, `test-go`, `test-web`, `test-scripts`.
+`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-go`, `test-web`, `test-scripts`.
 
 ### Core crate and CLI
 
@@ -48,6 +50,9 @@ make test-core                                   # pulse-core + pulse-cli tests
 cargo run -q -p pulse-cli -- canonicalize < x.json
 cargo run -q -p pulse-cli -- digest payload.json           # sha256:<hex> (AA or GA auto-detected)
 cargo run -q -p pulse-cli -- verify --public-key <b64url SPKI> --signature <b64url DER> payload.json
+make test-sealed                                 # sealed content, evidence, verify, CLI, WASM smoke
+echo -n hi | cargo run -q -p pulse-cli -- seal --conversation cnv_… --credential cred_…
+cargo run -q -p pulse-cli -- open --conversation cnv_… --credential cred_… --k-c <b64url> c.txt
 ```
 
 The vectors in `crates/pulse-core/testvectors/` (`jcs.json`, `assertions.json`,

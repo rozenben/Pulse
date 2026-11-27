@@ -3,7 +3,7 @@
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_pulse-cli");
 const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../pulse-core/testvectors");
@@ -105,4 +105,72 @@ fn content_hash_subcommand() {
     assert!(o.status.success() && direct.status.success());
     assert_eq!(stdout(&o), stdout(&direct));
     assert!(stdout(&o).starts_with("sha256:"));
+}
+
+#[test]
+fn seal_open_and_evidence_subcommands() {
+    let v = load("sealed.json");
+    let s = |k: &str| v[k].as_str().unwrap().to_string();
+    let secrets = json!({"k_c": s("k_c"), "r": s("r"), "iv": s("iv")}).to_string();
+    let conv = s("conversation_id");
+    let cred = s("sender_credential_id");
+    let o = run(
+        &[
+            "seal",
+            "--conversation",
+            &conv,
+            "--credential",
+            &cred,
+            "--secrets",
+            &secrets,
+        ],
+        s("body").as_bytes(),
+    );
+    let out: Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(out["c"], v["c"]);
+    assert_eq!(out["content_hash"], v["content_hash"]);
+
+    let o = run(
+        &[
+            "open",
+            "--conversation",
+            &conv,
+            "--credential",
+            &cred,
+            "--k-c",
+            &s("k_c"),
+        ],
+        s("c").as_bytes(),
+    );
+    let out: Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(out["body"], v["body"]);
+
+    // Wrong conversation in the AAD fails with exit 1.
+    let o = run(
+        &[
+            "open",
+            "--conversation",
+            &v["assertion"]["signed_payload"]["actor_id"]
+                .as_str()
+                .unwrap()
+                .replace("usr_", "cnv_"),
+            "--credential",
+            &cred,
+            "--k-c",
+            &s("k_c"),
+        ],
+        s("c").as_bytes(),
+    );
+    assert_eq!(o.status.code(), Some(1));
+
+    let ev = json!({"v":1,"p":s("p"),"r":s("r"),"k_c":s("k_c"),"ver":1,
+        "commit": pulse_core_commit(&s("c")),"iv":s("iv"),"assertion":v["assertion"]});
+    let o = run(&["evidence-rebuild"], ev.to_string().as_bytes());
+    let out: Value = serde_json::from_str(&stdout(&o)).unwrap();
+    assert_eq!(out["c"], v["c"]);
+}
+
+fn pulse_core_commit(c_b64: &str) -> String {
+    use pulse_core::encoding::{b64url_decode, b64url_encode};
+    b64url_encode(&b64url_decode(c_b64).unwrap()[1..33])
 }

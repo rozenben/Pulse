@@ -10,7 +10,10 @@
 //! * [`digest`] — `PULSE-AA-v1` / `PULSE-GA-v1` digests and signatures;
 //! * [`sig`] — ECDSA P-256 with strict DER and the low-S rule (§4.6, D-11);
 //! * [`content`] — `content_hash` builders (digest §3.3);
-//! * [`envelope`] — the §11.2 wire envelope.
+//! * [`envelope`] — the §11.2 wire envelope;
+//! * [`sealed`] — Sealed Content `C`, padding, commitment, Key Capsule (§7.2, D-19);
+//! * [`evidence`] — the §17.9 evidence tuple and byte-exact rebuild of `C`;
+//! * [`verify`] — recipient checks 1–4 of §7.3 and grace-chain links (§5.6.3).
 
 #![forbid(unsafe_code)]
 
@@ -19,11 +22,14 @@ pub mod digest;
 pub mod encoding;
 pub mod envelope;
 pub mod error;
+pub mod evidence;
 pub mod ids;
 pub mod jcs;
 pub mod payload;
+pub mod sealed;
 pub mod sig;
 pub mod types;
+pub mod verify;
 
 pub use digest::{DOMAIN_ACTION_ASSERTION, DOMAIN_GRACE_ASSERTION};
 pub use encoding::Sha256Hash;

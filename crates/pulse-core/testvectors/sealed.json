@@ -1,0 +1,36 @@
+{
+  "assertion": {
+    "challenge_id": "chl_01KDRV8K47FG68R30C1G60R30C",
+    "credential_id": "cred_01KDRV8K3XE81840G2081040G2",
+    "format": "pulse-native-v1",
+    "signature": "MEUCIQDIKJmbTh7Wx-gM6vx8aGMZXMeUGF5T76GDGfkbZ8n7swIgcNN7vfXgO2e9A9QNiMRTgpN2MwCPY1wXX4HWRPFjmBQ",
+    "signed_payload": {
+      "action_type": "MESSAGE_SEND",
+      "actor_id": "usr_01KDRV8K3WE40R2081040G2081",
+      "challenge": "IGyLqTVi143Ni0fOtPbfkzrlmhqZ0TCP_3oOnNXfsAg",
+      "challenge_id": "chl_01KDRV8K47FG68R30C1G60R30C",
+      "client_action_id": "019b76da-a87d-7242-8242-424242424242",
+      "client_ts": 1767225600125,
+      "content_hash": "sha256:a372713bce5fef8b0d72413ebfd33234ca64ba03d35b3c240ddc73aa1222dd3e",
+      "credential_id": "cred_01KDRV8K3XE81840G2081040G2",
+      "seq": 4813,
+      "target": {
+        "id": "cnv_01KDRV8K3ZEG2881040G208104",
+        "type": "conversation"
+      },
+      "v": 1
+    },
+    "version": 1
+  },
+  "assertion_digest": "sha256:dab4d3bd5a986ccedba5f5e22a75701d2b4b37bb6ec3d48a1138ca32b980342d",
+  "body": "Pulse sealed vector",
+  "c": "Ae8Eqzrs5Ra-xkUoo2q9LeMT6F_TEhf4CIvTPh0CxSHC4fnmIDyF3grfsaGrSD3ZtRaVu0WYlNfhVpRvGJvgOpYXW4ckFHiqttoyCmCJrfC5acley89WtBG2j5gyc3JV6DPO2uuMxb-8JfDn11D8brJd2p2QhaUbHqcKzTYAp42Uc93_7i5TNST1opPpfnMoKHKOb9-u17ucmsOUB17DFht852oSM0e7AjjKUDyK5602esHFFkvPgQzAGI9grqwfOoOzd51p5WrptWnpWbpuEIGEd-XD3gVzn7hvgI43kEZOyqwh2YneCOuv8WKo0fxW-LYfZyyhlU6hcI6eT8aR7chMdTQig-WLwedLYtZYoWDlXL6qcqU4-ntV8SxVHCCBxsCHeGH7AfNiT557TvLVn-p32jVxrQSxaTHnMcRKeshOt_ypLfUlx1331lmGYk44ObcTKt1tFKem8cbkzu5Qbv6QeRifQ1CvHw",
+  "content_hash": "sha256:a372713bce5fef8b0d72413ebfd33234ca64ba03d35b3c240ddc73aa1222dd3e",
+  "conversation_id": "cnv_01KDRV8K3ZEG2881040G208104",
+  "iv": "4fnmIDyF3grfsaGrSD3ZtRaVu0WYlNfh",
+  "k_c": "ZdfIpq4X8tcpFy6GYp_1cf9TNxmpi4sgeFMbTtB8OVc",
+  "kind": "text",
+  "p": "AQAAABNQdWxzZSBzZWFsZWQgdmVjdG9yAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "r": "j7yFf55EHWBMv4UQmio7OmkTqgS5YDAc8yfpbAAp4N8",
+  "sender_credential_id": "cred_01KDRV8K3XE81840G2081040G2"
+}

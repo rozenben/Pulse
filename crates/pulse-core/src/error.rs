@@ -33,6 +33,9 @@ pub enum CoreError {
     /// verify (`403 ASSERTION_SIGNATURE_INVALID`).
     #[error("signature invalid: {0}")]
     SignatureInvalid(String),
+    /// Sealed Content failed to open: AEAD tag, commitment or binding (§7.3).
+    #[error("sealed content invalid: {0}")]
+    SealedInvalid(String),
 }
 
 impl CoreError {
@@ -41,6 +44,7 @@ impl CoreError {
         match self {
             CoreError::SignatureInvalid(_) => "ASSERTION_SIGNATURE_INVALID",
             CoreError::InvalidPublicKey(_) => "ASSERTION_SIGNATURE_INVALID",
+            CoreError::SealedInvalid(_) => "SEALED_CONTENT_INVALID",
             _ => "ASSERTION_MALFORMED",
         }
     }

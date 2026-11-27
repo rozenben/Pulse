@@ -11,10 +11,13 @@ use pulse_core::digest::{
     assertion_digest, domain_digest, grace_digest, verify_grace_assertion, verify_native_assertion,
     DOMAIN_ACTION_ASSERTION, DOMAIN_GRACE_ASSERTION,
 };
-use pulse_core::encoding::{b64url_decode, Sha256Hash};
+use pulse_core::encoding::{b64url_decode, b64url_decode_fixed, b64url_encode, Sha256Hash};
 use pulse_core::envelope::{Envelope, Format};
+use pulse_core::evidence::EvidenceTuple;
 use pulse_core::payload::{GracePayload, SignedPayload};
+use pulse_core::sealed::{self, BodyKind, SealSecrets};
 use pulse_core::{jcs, sig, CoreError};
+use serde_json::json;
 
 #[derive(Parser)]
 #[command(
@@ -77,6 +80,34 @@ enum Cmd {
         kind: String,
         file: Option<String>,
     },
+    /// Seal a body into Sealed Content C (§7.2); prints JSON {c, content_hash, k_c, r, iv, p, capsule}.
+    Seal {
+        #[arg(long)]
+        conversation: String,
+        /// Sender credential id (bound in the AAD).
+        #[arg(long)]
+        credential: String,
+        #[arg(long, value_parser = ["text", "media", "control"], default_value = "text")]
+        kind: String,
+        /// Deterministic seal: JSON {"k_c","r","iv"} (base64url) instead of random secrets.
+        #[arg(long)]
+        secrets: Option<String>,
+        /// Body file ("-" or omitted for stdin).
+        file: Option<String>,
+    },
+    /// Open Sealed Content (C as base64url); prints JSON {kind, body, r, content_hash}.
+    Open {
+        #[arg(long)]
+        conversation: String,
+        #[arg(long)]
+        credential: String,
+        /// Content key K_c, base64url.
+        #[arg(long)]
+        k_c: String,
+        file: Option<String>,
+    },
+    /// Rebuild C from an evidence tuple (§17.9) and check it against the signed content_hash.
+    EvidenceRebuild { file: Option<String> },
 }
 
 enum Failure {
@@ -169,6 +200,73 @@ fn run(cli: Cli) -> Result<String, Failure> {
             let vk = sig::public_key_from_spki(&b64url_decode(&public_key)?)?;
             let d = verify_native_assertion(&vk, &parsed.payload, &parsed.signature)?;
             Ok(format!("OK {}", d.to_wire()))
+        }
+        Cmd::Seal {
+            conversation,
+            credential,
+            kind,
+            secrets,
+            file,
+        } => {
+            let body = read_input(file.as_deref())?;
+            let p = sealed::pad(BodyKind::parse(&kind)?, &body)?;
+            let secrets = match secrets {
+                None => SealSecrets::random(),
+                Some(j) => {
+                    let v = jcs::parse_strict(&j)?;
+                    let f = |k: &str| -> Result<String, Failure> {
+                        v.get(k)
+                            .and_then(|x| x.as_str())
+                            .map(String::from)
+                            .ok_or_else(|| Failure::Usage(format!("secrets missing {k}")))
+                    };
+                    SealSecrets {
+                        k_c: b64url_decode_fixed(&f("k_c")?)?,
+                        r: b64url_decode_fixed(&f("r")?)?,
+                        iv: b64url_decode_fixed(&f("iv")?)?,
+                    }
+                }
+            };
+            let s = sealed::seal_with(&p, &secrets, &conversation, &credential)?;
+            Ok(json!({
+                "c": b64url_encode(&s.c),
+                "content_hash": s.content_hash.to_wire(),
+                "k_c": b64url_encode(&s.secrets.k_c),
+                "r": b64url_encode(&s.secrets.r),
+                "iv": b64url_encode(&s.secrets.iv),
+                "p": b64url_encode(&p),
+                "capsule": b64url_encode(&s.capsule().to_bytes()),
+            })
+            .to_string())
+        }
+        Cmd::Open {
+            conversation,
+            credential,
+            k_c,
+            file,
+        } => {
+            let c = b64url_decode(read_text(file.as_deref())?.trim())?;
+            let o = sealed::open(&c, &b64url_decode_fixed(&k_c)?, &conversation, &credential)?;
+            let body = match o.kind {
+                BodyKind::Media | BodyKind::Control | BodyKind::Text => {
+                    String::from_utf8(o.body.clone()).unwrap_or_else(|_| b64url_encode(&o.body))
+                }
+            };
+            Ok(json!({
+                "kind": o.kind.as_str(),
+                "body": body,
+                "r": b64url_encode(&o.r),
+                "content_hash": Sha256Hash::of(&c).to_wire(),
+            })
+            .to_string())
+        }
+        Cmd::EvidenceRebuild { file } => {
+            let ev = EvidenceTuple::parse_json(&read_text(file.as_deref())?)?;
+            let (c, b) = ev.rebuild()?;
+            Ok(
+                json!({"c": b64url_encode(&c), "content_hash": b.content_hash.to_wire()})
+                    .to_string(),
+            )
         }
         Cmd::ContentHash { kind, file } => {
             let bytes = read_input(file.as_deref())?;
