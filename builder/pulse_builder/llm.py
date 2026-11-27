@@ -127,6 +127,11 @@ def call(state, role, *, model, system, messages, tools=None, tool_choice=None,
             if FUNDS_RE.search(str(e)) and not re.search(r"rate", str(e), re.I):
                 raise OutOfFunds(str(e)) from e
             last = e
+        except Exception as e:  # raw transport errors (connection reset mid-stream) escape the SDK's wrappers
+            if not (isinstance(e, (ConnectionError, TimeoutError, OSError))
+                    or type(e).__module__.split(".")[0] in ("httpx", "httpx2", "httpcore", "httpcore2", "h11", "ssl")):
+                raise
+            last = e
         print(f"[pulse-builder] transient API error, retrying in {delay}s: {str(last)[:200]}", flush=True)
         time.sleep(delay + random.random() * delay)
         delay = min(delay * 2, 120)
