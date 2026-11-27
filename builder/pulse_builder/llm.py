@@ -71,6 +71,10 @@ def _classify(e):
     status = getattr(e, "status_code", None)
     body = json.dumps(getattr(e, "body", None) or {}, default=str)
     msg = f"{getattr(e, 'message', '')} {body}"
+    if status is None or status < 400:  # error event inside an already-open (HTTP 200) stream
+        return "funds" if re.search(r"insufficient|balance|top[ -]?up|payment", msg, re.I) else "retry"
+    if re.search(r"api_error|overloaded_error|stream ended", msg):
+        return "retry"
     if status == 402:
         return "funds"
     if status == 401:
