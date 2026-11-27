@@ -238,12 +238,12 @@ pub fn parse_tagged_key(s: &str, alg: &str) -> Result<[u8; 32]> {
     b64url_decode_fixed::<32>(rest)
 }
 
-fn ed_key(s: &str) -> Result<EdVerifyingKey> {
+pub(crate) fn ed_key(s: &str) -> Result<EdVerifyingKey> {
     EdVerifyingKey::from_bytes(&parse_tagged_key(s, "ed25519")?)
         .map_err(|e| CoreError::InvalidPublicKey(e.to_string()))
 }
 
-fn ed_verify(vk: &EdVerifyingKey, msg: &[u8], sig: &[u8]) -> Result<()> {
+pub(crate) fn ed_verify(vk: &EdVerifyingKey, msg: &[u8], sig: &[u8]) -> Result<()> {
     let s = EdSignature::from_slice(sig)
         .map_err(|_| CoreError::SignatureInvalid("bad Ed25519 signature encoding".into()))?;
     vk.verify_strict(msg, &s)

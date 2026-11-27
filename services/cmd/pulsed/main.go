@@ -25,6 +25,7 @@ import (
 	"pulse/services/internal/events"
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
+	"pulse/services/internal/keydir"
 	"pulse/services/internal/keystore"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/ratelimit"
@@ -129,6 +130,10 @@ func run(args []string) error {
 		return err
 	}
 	go authSvc.Run(ctx, 30*time.Second)
+	keySvc, err := keydir.New(keydir.Deps{Pool: pool, Clock: clk, Sessions: sessions, PublicURL: cfg.PublicURL})
+	if err != nil {
+		return err
+	}
 
 	limiter := ratelimit.New(rdb, clk, "")
 	gw := gateway.New(gateway.Deps{
@@ -141,7 +146,7 @@ func run(args []string) error {
 	go exec.RunRelay(ctx, 5*time.Second)
 
 	handler := server.New(server.Deps{
-		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc, Gateway: gw,
+		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc, Gateway: gw, Keys: keySvc,
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err

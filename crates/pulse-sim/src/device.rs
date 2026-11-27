@@ -16,6 +16,7 @@ use pulse_core::payload::{
     ActionPayload, AssertionKind, BatchItem, BatchPayload, CommonFields, GraceGrant, GracePayload,
     SignedPayload, PAYLOAD_VERSION,
 };
+use pulse_core::ratchet::SessionStore;
 use pulse_core::types::{ActionType, Target, TargetType};
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
@@ -78,10 +79,10 @@ pub struct Device {
     v: u32,
     pub platform: Platform,
     pub metadata: DeviceMetadata,
-    identity_ids: Option<Identity>,
+    pub(crate) identity_ids: Option<Identity>,
     /// `None` once invalidated: the keystore destroyed the key.
     ask: Option<P256Key>,
-    ask_spki: String,
+    pub(crate) ask_spki: String,
     ask_status: AskStatus,
     /// Biometric-set generation the ASK was created under.
     ask_bound_set: u32,
@@ -89,14 +90,17 @@ pub struct Device {
     gate: BiometricGate,
     locked: bool,
     dpop: P256Key,
-    e2ee_identity: Ed25519Key,
-    signed_prekey: X25519Key,
-    signed_prekey_id: u32,
+    pub(crate) e2ee_identity: Ed25519Key,
+    pub(crate) signed_prekey: X25519Key,
+    pub(crate) signed_prekey_id: u32,
     mls_signature: Ed25519Key,
     app_attest: Option<P256Key>,
     app_attest_counter: u32,
     pending_gk: Option<P256Key>,
     chain: Option<GraceChain>,
+    /// X3DH / Double Ratchet session store (created on first E2EE use).
+    #[serde(default)]
+    pub(crate) e2ee: Option<SessionStore>,
 }
 
 fn new_uuid7(now_ms: i64) -> String {
@@ -132,6 +136,7 @@ impl Device {
             app_attest_counter: 0,
             pending_gk: None,
             chain: None,
+            e2ee: None,
         })
     }
 

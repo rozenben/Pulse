@@ -18,7 +18,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web \
-        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway build-bav clean
+        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee build-bav clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -97,6 +97,15 @@ test-gateway: dev-up ## API/WS gateway, challenge endpoint, gated write path, ra
 		./internal/stacktest/ ./internal/bavtest/ ./internal/server/ ./cmd/... && \
 		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
 		go test -count=1 ./internal/gateway/... ./internal/gated/... ./internal/ratelimit/ ./internal/server/ ./migrations/
+test-e2ee: dev-up ## E2EE Key Directory + X3DH/Double Ratchet session layer (core, simulator, directory with real BAV)
+	scripts/gen-dev-keys.sh
+	cargo test -p pulse-core --quiet --test ratchet
+	cargo test -p pulse-sim --quiet --test e2ee
+	cargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet
+	cd tests/simdriver && go vet ./...
+	cd services && go vet ./internal/keydir/ ./internal/server/ ./internal/stacktest/ ./cmd/... && \
+		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
+		go test -count=1 ./internal/keydir/ ./migrations/
 test-bav-attest: ## BAV: enrollment attestation, trust profiles and WebAuthn verification
 	scripts/gen-dev-keys.sh
 	cargo test -p pulse-bav --quiet --test attest --test webauthn

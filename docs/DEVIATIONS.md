@@ -269,3 +269,36 @@ These fill gaps the design leaves open; each picks the stricter option.
   production.
 - **No BAV configured.** If `PULSE_BAV_URL` is unset, enrollment fails closed
   with `503 BAV_UNAVAILABLE`.
+
+## M10 — E2EE Key Directory and 1:1 session layer
+
+- **Package name.** The Key Directory lives in `services/internal/keydir`,
+  not `services/keys`. The repository's `.gitignore` and `secret-scan.sh`
+  treat every `keys/` path as key material, and this package holds no
+  secrets, so it gets a name those rules do not match.
+- **X3DH with Ed25519 identity keys.** The identity key is Ed25519 (§6). For
+  the DH steps it is converted to X25519: the secret is the RFC 8032 expanded
+  scalar and the public key is the Montgomery form. This stands in for
+  Signal's XEdDSA. KDF labels are fixed in `pulse-core::ratchet` (module
+  docs). The AD binds both identity keys and both credential ids.
+- **Double Ratchet AEAD** is XChaCha20-Poly1305, with the key and nonce taken
+  from HKDF of the message key. At most 1000 message keys are skipped per
+  chain and at most 2000 are kept per session. Decryption runs on a copy of
+  the session and commits only after the AEAD verifies. A replayed, forged
+  or wrong-`C` capsule therefore never advances the ratchet.
+- **Bundle trust.** The directory does not vouch for keys. Clients accept a
+  bundle only after verifying it against the owner's
+  `GET /v1/users/{id}/credentials` ledger. The server filters by credential
+  status (it never serves `PENDING`, `HOLD`, `FROZEN`, `INVALIDATED` or
+  `REVOKED`), by device state (lost, dormant, unpublished) and by the
+  presence of a ledger entry. It also never returns the caller's own device.
+  We read this strictly: §6.8 only requires withholding keys for
+  PENDING/HOLD.
+- **One-time prekeys** are claimed with `DELETE … FOR UPDATE SKIP LOCKED`
+  inside the fetch transaction. A key id is recorded forever in
+  `e2ee_one_time_prekey_ids`, so a claimed id can never be uploaded again.
+  When a device runs out, its bundle carries only the signed prekey.
+  Prekey uploads and bundle fetches are session-only (digest §2.3).
+- **Signed prekeys.** The newest upload is current, and the last 3 are kept
+  for in-flight prekey messages. Until the first upload, the bundle uses the
+  signed prekey from enrollment (`devices.e2ee_keys`).

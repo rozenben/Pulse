@@ -16,6 +16,7 @@
 //! * [`cose`] — canonical COSE_Key storage form of credential keys;
 //! * [`receipt`] — BAV receipt (`bav_receipt_sig`) format;
 //! * [`ledger`] — hash-chained device ledger and its verifier (§6.7, D-21);
+//! * [`ratchet`] — X3DH + Double Ratchet session layer for Key Capsules (§7.1, §7.4);
 //! * [`verify`] — recipient checks 1–4 of §7.3 and grace-chain links (§5.6.3).
 
 #![forbid(unsafe_code)]
@@ -33,6 +34,7 @@ pub mod ids;
 pub mod jcs;
 pub mod ledger;
 pub mod payload;
+pub mod ratchet;
 pub mod receipt;
 pub mod sealed;
 pub mod sig;

@@ -42,7 +42,7 @@ make help         # all targets
 ```
 
 Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
-`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-platform`, `test-bav`, `test-bav-attest`, `test-auth`, `test-go`, `test-web`, `test-scripts`.
+`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-platform`, `test-bav`, `test-bav-attest`, `test-auth`, `test-gateway`, `test-e2ee`, `test-go`, `test-web`, `test-scripts`.
 
 ### Go platform and `pulsed`
 
@@ -122,6 +122,30 @@ chain segments, head). `pulsed` needs `PULSE_BAV_URL` for enrollment
 
 ```sh
 make test-auth     # real BAV + simulator + pulse-cli ledger-verify; OTP limits, scope, attestation rejection, scheduler
+```
+
+### E2EE Key Directory and 1:1 session layer (`services/internal/keydir`, `pulse-core::ratchet`)
+
+Session-only routes (no assertion; onboarding tokens get `403 ONBOARDING_SCOPE`):
+`PUT /v1/keys/signed-prekey` (must verify under the device's enrolled identity
+key), `POST /v1/keys/one-time-prekeys` (1–100 per upload, ≤ 200 stored, key ids
+never reused), `GET /v1/keys/count`, and
+`GET /v1/users/{id}/prekey-bundles[?device_id=]`. A bundle is served only for
+a ledgered `PROBATION`/`ACTIVE` credential on a published, non-lost,
+non-dormant device. Each bundle claims (deletes) one one-time prekey, so a
+one-time prekey is served once. The client trusts no bundle until it checks
+it against the owner's verified ledger: the identity key must be the
+ledgered one, it must counter-sign the ledgered ASK, and it must sign the
+signed prekey. X3DH and the Double Ratchet (`pulse-core::ratchet`) carry Key
+Capsules. A capsule is encrypted only after the device's own ASK signature
+exists, so a cancelled prompt leaves the ratchet untouched.
+
+```sh
+make test-e2ee     # core ratchet tests, simulator E2EE tests, directory integration tests (real BAV + 2+ simulators)
+pulse-sim $S prekeys --count 10 | rotate-spk | e2ee-status
+pulse-sim $S session-init in.json      # {"bundle":{…},"credentials":<GET /v1/users/{id}/credentials>}
+pulse-sim $S send-message --biometric-ok true req.json   # seal → sign MESSAGE_SEND → capsules
+pulse-sim $S open-message in.json      # decrypt capsule, check SHA-256(C), open C
 ```
 
 ### Device simulator (`pulse-sim`)

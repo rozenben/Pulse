@@ -120,6 +120,9 @@ impl Ed25519Key {
     pub fn public(&self) -> [u8; 32] {
         self.key().verifying_key().to_bytes()
     }
+    pub(crate) fn seed(&self) -> [u8; 32] {
+        self.0 .0
+    }
     pub fn sign(&self, msg: &[u8]) -> Vec<u8> {
         use ed25519_dalek::Signer as _;
         self.key().sign(msg).to_bytes().to_vec()
@@ -138,6 +141,9 @@ impl X25519Key {
     pub fn public(&self) -> [u8; 32] {
         let s = x25519_dalek::StaticSecret::from(self.0 .0);
         x25519_dalek::PublicKey::from(&s).to_bytes()
+    }
+    pub(crate) fn secret(&self) -> [u8; 32] {
+        self.0 .0
     }
 }
 

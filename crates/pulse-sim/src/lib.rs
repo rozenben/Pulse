@@ -19,6 +19,7 @@
 
 pub mod attest;
 pub mod device;
+pub mod e2ee;
 pub mod error;
 pub mod gate;
 pub mod keys;

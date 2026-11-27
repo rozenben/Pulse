@@ -37,6 +37,7 @@ import (
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/jcs"
+	"pulse/services/internal/keydir"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/ratelimit"
 	"pulse/services/internal/server"
@@ -123,6 +124,10 @@ func New(t testing.TB, o Options) *Stack {
 		Limiter: limiter, BAV: bav, Redis: rds, RDB: rdb,
 		Exec: &gated.Executor{Pool: pool, BAV: bav.Client, VToken: vt, Caller: "pulsed",
 			Clock: clk, Limiter: limiter, Bus: events.NewBus(rdb, clk, "")}}
+	keySvc, err := keydir.New(keydir.Deps{Pool: pool, Clock: clk, Sessions: sessions})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var mounts []func(*http.ServeMux, *gateway.Gateway)
 	for _, m := range o.Mounts {
 		m := m
@@ -130,7 +135,7 @@ func New(t testing.TB, o Options) *Stack {
 	}
 	s.Srv = httptest.NewServer(server.New(server.Deps{
 		Config: config.Config{Env: config.EnvTest}, Clock: clk, Sessions: sessions, Outbox: ob,
-		Auth: authSvc, Gateway: gw, Mounts: mounts}))
+		Auth: authSvc, Gateway: gw, Keys: keySvc, Mounts: mounts}))
 	t.Cleanup(s.Srv.Close)
 	return s
 }

@@ -40,6 +40,13 @@ pub enum CoreError {
     /// trust rules, §6.7).
     #[error("ledger invalid: {0}")]
     LedgerInvalid(String),
+    /// A prekey bundle failed client-side verification against the device
+    /// ledger (identity key not ledgered or not cross-signing the ASK).
+    #[error("prekey bundle invalid: {0}")]
+    BundleInvalid(String),
+    /// X3DH / Double Ratchet failure (bad message, replay, missing session).
+    #[error("ratchet: {0}")]
+    Ratchet(String),
 }
 
 impl CoreError {
@@ -50,6 +57,8 @@ impl CoreError {
             CoreError::InvalidPublicKey(_) => "ASSERTION_SIGNATURE_INVALID",
             CoreError::SealedInvalid(_) => "SEALED_CONTENT_INVALID",
             CoreError::LedgerInvalid(_) => "LEDGER_INVALID",
+            CoreError::BundleInvalid(_) => "PREKEY_BUNDLE_INVALID",
+            CoreError::Ratchet(_) => "RATCHET_INVALID",
             _ => "ASSERTION_MALFORMED",
         }
     }

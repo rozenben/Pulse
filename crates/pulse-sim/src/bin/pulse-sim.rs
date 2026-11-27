@@ -13,8 +13,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use pulse_core::encoding::b64url_decode;
 use pulse_core::enrollment::Platform;
+use pulse_core::ratchet::RatchetMessage;
+use pulse_core::sealed::Capsule;
 use pulse_sim::device::parse_challenge;
+use pulse_sim::e2ee::{parse_envelope, parse_view, SendMessageRequest};
 use pulse_sim::keys::dpop_proof;
 use pulse_sim::requests::{BatchRequest, GraceRequest, SingleRequest};
 use pulse_sim::{Device, SimError, TestRoot, Variant};
@@ -109,6 +113,30 @@ enum Cmd {
     Unlock,
     /// Add a fingerprint / re-enroll the face: permanently invalidates the ASK.
     BiometricChange,
+    /// Signed prekey plus N fresh one-time prekeys (upload body).
+    Prekeys {
+        #[arg(long, default_value_t = 0)]
+        count: usize,
+    },
+    /// Rotate the signed prekey.
+    RotateSpk,
+    /// E2EE store status (one-time prekeys held, sessions).
+    E2eeStatus,
+    /// Start a session: `{"bundle":{…},"credentials":{…}}` (the owner's
+    /// `GET /v1/users/{id}/credentials` response; the ledger is verified).
+    SessionInit { file: Option<String> },
+    /// Encrypt a capsule for peers; requires this device's ASK signature:
+    /// `{"envelope":{…},"capsule":{…},"peers":[…]}`.
+    EncryptCapsules { file: Option<String> },
+    /// Seal, sign MESSAGE_SEND (one prompt), then encrypt capsules.
+    SendMessage {
+        #[arg(long, action = clap::ArgAction::Set)]
+        biometric_ok: bool,
+        file: Option<String>,
+    },
+    /// Decrypt a capsule and open `C`: `{"credentials":{…},
+    /// "from_credential_id","conversation_id","sealed_content","message"}`.
+    OpenMessage { file: Option<String> },
     /// RFC 9449 DPoP proof JWT signed by the device's DPoP key.
     DpopProof {
         #[arg(long)]
@@ -140,6 +168,11 @@ fn read_input(file: Option<&str>) -> Result<String, SimError> {
 
 fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, SimError> {
     serde_json::from_str(text).map_err(|e| SimError::InvalidRequest(e.to_string()))
+}
+
+fn field<'a>(v: &'a Value, k: &str) -> Result<&'a Value, SimError> {
+    v.get(k)
+        .ok_or_else(|| SimError::InvalidRequest(format!("missing field {k}")))
 }
 
 fn to_json<T: serde::Serialize>(v: &T) -> Value {
@@ -254,6 +287,54 @@ fn command(cmd: &Cmd, dev: &mut Device, now: i64) -> Result<Value, SimError> {
         Cmd::BiometricChange => {
             dev.biometric_set_changed();
             to_json(&dev.status())
+        }
+        Cmd::Prekeys { count } => to_json(&dev.prekeys(*count)?),
+        Cmd::RotateSpk => to_json(&dev.rotate_signed_prekey()?),
+        Cmd::E2eeStatus => {
+            let st = dev.e2ee_store_mut()?;
+            json!({
+                "credential_id": st.credential_id(),
+                "identity_key": st.identity_key(),
+                "one_time_prekeys": st.one_time_prekey_count(),
+                "sessions": st.session_peers(),
+            })
+        }
+        Cmd::SessionInit { file } => {
+            let v: Value = parse(&read_input(file.as_deref())?)?;
+            let (b, c) = (field(&v, "bundle")?, field(&v, "credentials")?);
+            to_json(&dev.session_init(&b.to_string(), &c.to_string())?)
+        }
+        Cmd::EncryptCapsules { file } => {
+            let v: Value = parse(&read_input(file.as_deref())?)?;
+            let env = parse_envelope(&field(&v, "envelope")?.to_string())?;
+            let capsule = Capsule::from_bytes(field(&v, "capsule")?.to_string().as_bytes())?;
+            let peers: Vec<String> = serde_json::from_value(field(&v, "peers")?.clone())
+                .map_err(|e| SimError::InvalidRequest(e.to_string()))?;
+            to_json(&dev.encrypt_capsules(&env, &capsule, &peers)?)
+        }
+        Cmd::SendMessage { biometric_ok, file } => {
+            let req: SendMessageRequest = parse(&read_input(file.as_deref())?)?;
+            to_json(&dev.send_message(&req, *biometric_ok, now)?)
+        }
+        Cmd::OpenMessage { file } => {
+            let v: Value = parse(&read_input(file.as_deref())?)?;
+            let view = parse_view(&field(&v, "credentials")?.to_string())?;
+            let s = |k: &str| -> Result<String, SimError> {
+                field(&v, k)?
+                    .as_str()
+                    .map(String::from)
+                    .ok_or_else(|| SimError::InvalidRequest(format!("{k} must be a string")))
+            };
+            let c = b64url_decode(&s("sealed_content")?)?;
+            let msg: RatchetMessage = serde_json::from_value(field(&v, "message")?.clone())
+                .map_err(|e| SimError::InvalidRequest(e.to_string()))?;
+            to_json(&dev.open_message(
+                &view,
+                &s("from_credential_id")?,
+                &s("conversation_id")?,
+                &c,
+                &msg,
+            )?)
         }
         Cmd::DpopProof {
             htm,

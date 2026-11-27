@@ -147,6 +147,22 @@
     {
       "e": "M09: done (spend so far $58.43)",
       "t": "2026-11-27T19:37:18Z"
+    },
+    {
+      "e": "M10: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T19:37:20Z"
+    },
+    {
+      "e": "M10: verification failed",
+      "t": "2026-11-27T19:51:16Z"
+    },
+    {
+      "e": "M10: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T19:51:16Z"
+    },
+    {
+      "e": "M10: done (spend so far $65.79)",
+      "t": "2026-11-27T19:58:54Z"
     }
   ],
   "fixups": 0,
@@ -315,6 +331,7 @@
     "M09": {
       "attempts": 1,
       "base_commit": "cda4386ae7e5e6428afce2669fecdbd5b26b6fbb",
+      "commit": "07eaf40752e13904d76522802553fa5d8d5a8b35",
       "feedback": null,
       "finished_at": "2026-11-27T19:37:18Z",
       "last_review": {
@@ -330,16 +347,36 @@
       "spend_usd": 4.81761,
       "stage": null,
       "status": "done"
+    },
+    "M10": {
+      "attempts": 2,
+      "base_commit": "07eaf40752e13904d76522802553fa5d8d5a8b35",
+      "feedback": null,
+      "finished_at": "2026-11-27T19:58:54Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All five acceptance criteria are met in code and covered by tests that would fail if the check were removed. I read the diff and spot-checked the pre-existing ledger, session and stacktest code; I did not re-run anything beyond the supplied verify results.\n\n- **Session both ways, out of order:** covered in `crates/pulse-core/tests/ratchet.rs`, `crates/pulse-sim/tests/e2ee.rs` and `keydir_integration_test.go` (real directory, real BAV, two simulators, delivery order 3-1-2, replay refused).\n- **Bundle not cross-signed by the ledgered ASK:** `PrekeyBundle::verify` checks the ledgered identity key, the cross-signature over the ledgered ASK SPKI and the signed-prekey signature. Negative tests cover a foreign cross-signature, a substituted identity key, the wrong ledger and a foreign signed prekey, and assert the store is unchanged.\n- **Cancelled prompt:** `send_message` signs before `encrypt_capsules`; tests compare the store before and after (in-process and via the persisted simulator state).\n- **One-time prekeys served once:** claimed by `DELETE \u2026 FOR UPDATE SKIP LOCKED` in the fetch transaction; tested with 8 concurrent fetchers and a ban on re-uploading a claimed id.\n- **PENDING/HOLD not served:** the `eligibleDevices` query admits only `PROBATION`/`ACTIVE`; the test flips status in the database and also covers FROZEN, INVALIDATED, dormant, lost and unpublished devices.\n\nNo skipped or stubbed tests: the `t.Skip` in `stacktest.SimBinary` becomes a failure under `PULSE_REQUIRE_BAV=1`, which the Makefile target sets. No secrets are committed. The `services/keys` \u2192 `services/internal/keydir` rename is recorded in `docs/DEVIATIONS.md`.\n\nNon-blocking:\n- No keydir-specific test sends an onboarding-scope token to these routes; it relies on the generic `session.Require(ScopeSession)` check and its existing test. A one-line negative test would be cheap.\n- `Session::encrypt` is `pub`, so code inside the crate graph can skip the ASK-signature gate in `SessionStore::encrypt_capsule`. Consider `pub(crate)`.\n- `skip_until` drops the oldest skipped keys silently once over `MAX_SKIPPED_TOTAL`; acceptable, but worth a comment or metric.\n- `putSignedPrekey` and `postOneTimePrekeys` accept uploads from devices whose credential is PENDING or HOLD. Harmless, since serving is gated, but could be tightened.\n- `associated_data` casts the credential id length to `u8`; fine for fixed-length ids, but an explicit length check would be safer.",
+        "verdict": "approve"
+      },
+      "last_summary": "M10 is finished and `make test-e2ee` passes. The previous attempt failed because the `test-e2ee` Makefile target didn't exist; it does now. Lint, the Rust workspace tests, the WASM smoke test, the simulator tests, every Go service test, the pulsed smoke test and the secret scan also pass.\n\n**One unplanned change: the Go package is named `keydir`, not `keys`.** The repo's `.gitignore` rule `**/keys/` and `scripts/secret-scan.sh` treat any `keys/` path as key material. A package at `services/internal/keys` would never have been committed, or would have failed the secret scan. The package holds no secrets, so I renamed it to `services/internal/keydir` and noted this in `docs/DEVIATIONS.md`.\n\n**What was built**\n- **Key Directory (`services/internal/keydir`, migration `0006_keys.sql`).** All routes need a normal session and no assertion:\n  - `PUT /v1/keys/signed-prekey`: accepted only if the device's enrolled identity key signed it. The last 3 are kept.\n  - `POST /v1/keys/one-time-prekeys`: 1\u2013100 keys per upload, at most 200 stored, and a key id can never be reused.\n  - `GET /v1/keys/count`.\n  - `GET /v1/users/{id}/prekey-bundles`: each fetch takes one one-time prekey (deleted in the same transaction, with `SKIP LOCKED`), so each key is served once even under parallel fetches.\n  - Bundles are served only for credentials that are `PROBATION` or `ACTIVE` and recorded in the device ledger, on devices whose keys are published and that are not lost or dormant. The caller's own device is never returned.\n  - The directory is wired into `pulsed`, `server.Deps` and the integration test harness (`stacktest`).\n- **`pulse-core::ratchet` (Rust).** X3DH plus Double Ratchet, with bounded skipped keys for out-of-order delivery. Decryption works on a copy and only saves state once decryption succeeds, so a replayed or tampered capsule changes nothing. Before opening a session, the client checks the bundle against the owner's verified ledger: the identity key must be the recorded one, it must counter-sign the recorded ASK, and it must have signed the prekey.\n- **`pulse-sim`.** A per-device session store and CLI commands (`prekeys`, `rotate-spk`, `e2ee-status`, `session-init`, `encrypt-capsules`, `send-message`, `open-message`). Capsules are encrypted only after the device's own ASK signature exists. The Go test driver has matching wrappers.\n- **Docs.** The README section and Makefile entries are updated, and `docs/DEVIATIONS.md` has a new M10 section.\n\n**How the acceptance criteria are tested.** The Go integration tests run against the real BAV and several simulators. The Rust core and simulator tests cover the same ground at the unit level.\n- **Two-way exchange, out of order:** Alice opens a session from Bob's fetched bundle. Bob receives her messages in the order 3, 1, 2, and a replayed capsule is rejected. Bob replies, and a further round trip works after the ratchet advances.\n- **Bundle not cross-signed by the recorded ASK:** a bundle carrying another device's cross-signature is rejected by the client. So is one where the server swapped in a different identity key, one checked against the wrong user's ledger, and one with someone else's signed prekey. None of them creates a session.\n- **Cancelled biometric prompt:** the simulator's saved session state is byte-for-byte identical before and after the cancelled send, and the next message still decrypts.\n- **One-time prekeys served once:** 8 parallel fetches against 5 keys hand out exactly 5 distinct keys. After that, bundles carry only the signed prekey and a session still opens, and a used key id cannot be uploaded again.\n- **No keys for `PENDING`/`HOLD`:** nothing is served while the credential is `PENDING`, `HOLD`, `FROZEN` or `INVALIDATED`, or while the device is dormant, unpublished or lost. Refused fetches use up no one-time prekeys.\n- **Other negative tests:** requests without a session get 401. Uploads are rejected when the prekey is signed by the wrong identity key, a key is malformed, the",
+      "last_verify": "$ make test-e2ee\nexit 0 (9s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo test -p pulse-core --quiet --test ratchet\n\nrunning 8 tests\n........\ntest result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s\n\ncargo test -p pulse-sim --quiet --test e2ee\n\nrunning 6 tests\n......\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s\n\ncargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet\ncd tests/simdriver && go vet ./...\ncd services && go vet ./internal/keydir/ ./internal/server/ ./internal/stacktest/ ./cmd/... && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 ./internal/keydir/ ./migrations/\nok  \tpulse/services/internal/keydir\t6.592s\nok  \tpulse/services/migrations\t1.059s\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5"
+      },
+      "spend_usd": 7.358959,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 39.040387,
+    "implementer": 44.734626,
     "planner": 5.460783,
-    "reviewer": 13.933204
+    "reviewer": 15.597924
   },
-  "spend_usd": 58.434375,
+  "spend_usd": 65.793334,
   "version": 1
 }

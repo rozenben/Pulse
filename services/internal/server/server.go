@@ -13,6 +13,7 @@ import (
 	"pulse/services/internal/config"
 	"pulse/services/internal/devapi"
 	"pulse/services/internal/gateway"
+	"pulse/services/internal/keydir"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/problem"
 	"pulse/services/internal/session"
@@ -29,6 +30,8 @@ type Deps struct {
 	// Gateway is the API/WS edge (optional in narrow tests). When set,
 	// its assertion-presence pre-filter runs in front of every handler.
 	Gateway *gateway.Gateway
+	// Keys is the E2EE Key Directory (optional in narrow tests).
+	Keys *keydir.Service
 	// Mounts register additional domain routes (gated handlers go through
 	// Gateway.HandleGated).
 	Mounts []func(mux *http.ServeMux, gw *gateway.Gateway)
@@ -76,6 +79,9 @@ func New(d Deps) http.Handler {
 	}
 	if d.Gateway != nil {
 		d.Gateway.Mount(mux)
+	}
+	if d.Keys != nil {
+		d.Keys.Mount(mux)
 	}
 	for _, m := range d.Mounts {
 		m(mux, d.Gateway)
