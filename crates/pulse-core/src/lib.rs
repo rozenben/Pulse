@@ -15,6 +15,7 @@
 //! * [`evidence`] — the §17.9 evidence tuple and byte-exact rebuild of `C`;
 //! * [`cose`] — canonical COSE_Key storage form of credential keys;
 //! * [`receipt`] — BAV receipt (`bav_receipt_sig`) format;
+//! * [`ledger`] — hash-chained device ledger and its verifier (§6.7, D-21);
 //! * [`verify`] — recipient checks 1–4 of §7.3 and grace-chain links (§5.6.3).
 
 #![forbid(unsafe_code)]
@@ -30,6 +31,7 @@ pub mod error;
 pub mod evidence;
 pub mod ids;
 pub mod jcs;
+pub mod ledger;
 pub mod payload;
 pub mod receipt;
 pub mod sealed;

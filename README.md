@@ -42,7 +42,7 @@ make help         # all targets
 ```
 
 Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
-`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-platform`, `test-bav`, `test-go`, `test-web`, `test-scripts`.
+`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-platform`, `test-bav`, `test-bav-attest`, `test-auth`, `test-go`, `test-web`, `test-scripts`.
 
 ### Go platform and `pulsed`
 
@@ -106,6 +106,22 @@ transport or token failure into `503 BAV_UNAVAILABLE`.
 make test-bav                                    # Rust checklist tests + Go client against the real binary
 make test-bav-attest                             # Enrollment attestation (dev vs prod trust), WebAuthn registration/assertion
 PULSE_ENV=dev cargo run -q -p pulse-bav          # reads .dev/env and .dev/keys
+```
+
+### Auth/Device service (`services/internal/auth`)
+
+Onboarding API (FIRST flow): `POST /v1/onboarding/sessions` (identical response
+for known/unknown handles) → read the OTP from `GET /v1/dev/outbox?recipient=…`
+(dev only) → `POST /v1/onboarding/{id}/otp/verify` (DPoP-bound onboarding token,
+which cannot read or write anything else: `403 ONBOARDING_SCOPE`) →
+`POST /v1/devices/enrollment/options` → `POST /v1/devices/enrollment/verify`
+(BAV-verified attestation; first device → `PROBATION` with a genesis ledger
+`ADD` and a session) → `GET /v1/users/{id}/credentials` (credentials, ledger,
+chain segments, head). `pulsed` needs `PULSE_BAV_URL` for enrollment
+(otherwise `503`).
+
+```sh
+make test-auth     # real BAV + simulator + pulse-cli ledger-verify; OTP limits, scope, attestation rejection, scheduler
 ```
 
 ### Device simulator (`pulse-sim`)

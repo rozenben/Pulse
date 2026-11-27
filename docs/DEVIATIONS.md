@@ -223,3 +223,49 @@ These fill gaps the design leaves open; each picks the stricter option.
   age, challenge) is enforced exactly as for real certificates.
 - **WebAuthn** registration requires UP+UV, `BE=0`, and an AAGUID on the
   profile allow-list; audit details strip serde field enumerations.
+
+## M08 — Auth/Device service, onboarding and device ledger
+
+- **Migration number.** The plan names `0003_onboarding_ledger.sql`, but
+  `0003` was already taken by the assertions migration. The file is
+  `services/migrations/0004_onboarding_ledger.sql`.
+- **New error codes.** `400 OTP_INVALID` is returned for a wrong or expired
+  code. The response does not say how many attempts remain. After 5 wrong
+  attempts the code is deleted, and later verifies get `OTP_INVALID` or
+  `429 OTP_RATE_LIMITED`. `409 HANDLE_TAKEN` is returned when a new account's
+  username is already in use.
+- **Account fields.** For a new account, the username and display name are
+  sent in an `account {handle, display_name}` object on
+  `POST /v1/devices/enrollment/verify`. The design does not say where these
+  fields go.
+- **FIRST-flow verify result.** For the first device, enrollment verify does
+  several things in one transaction: it creates the PENDING credential, moves
+  it to PROBATION (7 days), and appends the genesis `ADD` ledger entry, which
+  is signed with the ASK enrollment binding. It then returns `PROBATION`
+  together with a full session, and the onboarding token is revoked. Every
+  other flow returns `PENDING` with no ledger entry and no key publication
+  (D-17).
+- **Onboarding scope.** `auth.ScopeGuard` wraps the whole HTTP handler. An
+  onboarding-scope token sent to any route outside `/v1/onboarding/*` and
+  `/v1/devices/enrollment/*` gets `403 ONBOARDING_SCOPE`, including routes
+  that do not exist yet. This is the stricter reading.
+- **OTP storage.** OTPs are stored in Redis as `otp:{onboarding_id}:{handle}`
+  holding `{HMAC code hash, attempts}`, with a 5-minute TTL. The HMAC key is
+  derived from the keystore `keystore-master` secret, which is generated into
+  `.dev/keys` and never committed. OTPs are delivered only to `dev_outbox`,
+  which stands in for the SMS/email provider.
+- **Identical start response.** `POST /v1/onboarding/sessions` returns the
+  same body and status for known and unknown handles. It also creates an
+  onboarding session and counts against send limits in both cases.
+- **`kt_log`** stores append-only leaves only: credential keys and ledger
+  heads. The Merkle tree heads and inclusion proofs come in M28.
+- **Ledger entry hash** follows D-21:
+  `SHA-256("PULSE-LEDGER-v1" ‖ 0x00 ‖ JCS(entry))`. It is implemented in
+  `pulse-core::ledger` and can be checked with `pulse-cli ledger-verify`.
+- **Scheduler.** The scheduler runs in-process every 30 s. It moves
+  PROBATION credentials to ACTIVE, revokes PENDING credentials older than
+  24 h, and expires onboarding sessions. Tests trigger it deterministically
+  through the dev-only `POST /v1/dev/jobs/auth-tick`, which is not mounted in
+  production.
+- **No BAV configured.** If `PULSE_BAV_URL` is unset, enrollment fails closed
+  with `503 BAV_UNAVAILABLE`.

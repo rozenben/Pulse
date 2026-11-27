@@ -134,7 +134,11 @@ impl SoftAuthenticator {
     }
 
     /// `navigator.credentials.create` with `attestation: "direct"`.
-    pub fn register(&mut self, challenge: &[u8], mode: AttestationMode<'_>) -> Result<Registration> {
+    pub fn register(
+        &mut self,
+        challenge: &[u8],
+        mode: AttestationMode<'_>,
+    ) -> Result<Registration> {
         let mut ad = sha256(self.rp_id.as_bytes()).to_vec();
         ad.push(self.flags(true));
         ad.extend_from_slice(&self.sign_count.to_be_bytes());
@@ -152,15 +156,20 @@ impl SoftAuthenticator {
                     "packed",
                     vec![
                         (Cbor::Text("alg".into()), Cbor::Integer((-7).into())),
-                        (Cbor::Text("sig".into()), Cbor::Bytes(s.to_der().as_bytes().to_vec())),
+                        (
+                            Cbor::Text("sig".into()),
+                            Cbor::Bytes(s.to_der().as_bytes().to_vec()),
+                        ),
                     ],
                 )
             }
             AttestationMode::PackedX5c(root) => {
                 let ak = SigningKey::random(&mut OsRng);
                 let spki = sig::public_key_to_spki(ak.verifying_key());
-                let mut ext =
-                    CustomExtension::from_oid_content(OID_FIDO_AAGUID, der_octet_string(&self.aaguid));
+                let mut ext = CustomExtension::from_oid_content(
+                    OID_FIDO_AAGUID,
+                    der_octet_string(&self.aaguid),
+                );
                 ext.set_criticality(false);
                 let chain = root.issue_chain_with(
                     "Pulse DEV WebAuthn Attestation Intermediate",
@@ -174,7 +183,10 @@ impl SoftAuthenticator {
                     "packed",
                     vec![
                         (Cbor::Text("alg".into()), Cbor::Integer((-7).into())),
-                        (Cbor::Text("sig".into()), Cbor::Bytes(s.to_der().as_bytes().to_vec())),
+                        (
+                            Cbor::Text("sig".into()),
+                            Cbor::Bytes(s.to_der().as_bytes().to_vec()),
+                        ),
                         (
                             Cbor::Text("x5c".into()),
                             Cbor::Array(chain.into_iter().map(Cbor::Bytes).collect()),
@@ -209,7 +221,11 @@ impl SoftAuthenticator {
     }
 
     /// Sign arbitrary authenticator data and client data (negative tests).
-    pub fn sign_raw(&self, authenticator_data: Vec<u8>, client_data_json: Vec<u8>) -> AssertionResponse {
+    pub fn sign_raw(
+        &self,
+        authenticator_data: Vec<u8>,
+        client_data_json: Vec<u8>,
+    ) -> AssertionResponse {
         let msg = [authenticator_data.as_slice(), &sha256(&client_data_json)].concat();
         let s: Signature = self.key.sign(&msg);
         AssertionResponse {

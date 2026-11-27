@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"pulse/services/internal/auth"
+	"pulse/services/internal/bavclient"
 	"pulse/services/internal/clock"
 	"pulse/services/internal/config"
 	"pulse/services/internal/db"
@@ -86,8 +88,43 @@ func run(args []string) error {
 	jti := session.NewRedisJTICache(rdb, session.NewMemoryJTICache(clk.Now))
 	sessions := session.NewManager(pool, clk, sessKey, jti, bus)
 
+	ob := outbox.NewPG(pool)
+	otpSecret, err := ks.Secret(keystore.KeystoreMaster)
+	if err != nil {
+		return err
+	}
+	otp, err := auth.NewOTPStore(rdb, otpSecret)
+	if err != nil {
+		return err
+	}
+	var enroller auth.Enroller // nil: enrollment fails closed (503)
+	if cfg.BAVURL != "" {
+		callerKey, err := ks.Secret("bav-caller-" + cfg.BAVCaller)
+		if err != nil {
+			return err
+		}
+		vt, err := bavclient.LoadVTokenKey(cfg.KeyDir)
+		if err != nil {
+			return err
+		}
+		bc, err := bavclient.New(bavclient.Options{BaseURL: cfg.BAVURL, Caller: cfg.BAVCaller,
+			Key: callerKey, VTokenKey: vt, Clock: clk})
+		if err != nil {
+			return err
+		}
+		enroller = bc
+	} else {
+		log.Printf("pulsed: PULSE_BAV_URL unset; all enrollments and gated writes fail closed")
+	}
+	authSvc, err := auth.New(auth.Deps{Pool: pool, Clock: clk, Sessions: sessions, OTP: otp,
+		Outbox: ob, BAV: enroller, PublicURL: cfg.PublicURL})
+	if err != nil {
+		return err
+	}
+	go authSvc.Run(ctx, 30*time.Second)
+
 	handler := server.New(server.Deps{
-		Config: cfg, Clock: clk, Sessions: sessions, Outbox: outbox.NewPG(pool),
+		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc,
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err

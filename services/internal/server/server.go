@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"pulse/services/internal/auth"
 	"pulse/services/internal/clock"
 	"pulse/services/internal/config"
 	"pulse/services/internal/devapi"
@@ -22,6 +23,8 @@ type Deps struct {
 	Clock    clock.Clock
 	Sessions *session.Manager
 	Outbox   *outbox.PG
+	// Auth is the Auth/Device service (optional in narrow tests).
+	Auth *auth.Service
 	// Ready reports dependency health for /readyz (optional).
 	Ready func(ctx context.Context) error
 }
@@ -48,11 +51,32 @@ func New(d Deps) http.Handler {
 	if d.Sessions != nil {
 		(&session.HTTP{M: d.Sessions, PublicURL: d.Config.PublicURL}).Mount(mux)
 	}
+	if d.Auth != nil {
+		d.Auth.Mount(mux)
+		if d.Config.DevEndpoints() {
+			// Runs the credential state scheduler once (tests use this
+			// after advancing the dev clock).
+			mux.HandleFunc("POST /v1/dev/jobs/auth-tick", func(w http.ResponseWriter, r *http.Request) {
+				res, err := d.Auth.Tick(r.Context())
+				if err != nil {
+					problem.WriteError(w, r, err)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(res)
+			})
+		}
+	}
 	devapi.Mount(mux, devapi.Deps{Config: d.Config, Clock: d.Clock, Outbox: d.Outbox})
 	// Everything unrouted (including /v1/dev/* in production) is a
 	// problem+json 404.
 	mux.Handle("/", problem.NotFoundHandler())
-	return withRequestID(mux)
+	var h http.Handler = mux
+	if d.Sessions != nil {
+		// INV-3: onboarding tokens are refused on every non-onboarding route.
+		h = auth.ScopeGuard(d.Sessions, h)
+	}
+	return withRequestID(h)
 }
 
 func withRequestID(next http.Handler) http.Handler {

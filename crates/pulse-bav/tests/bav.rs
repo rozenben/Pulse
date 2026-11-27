@@ -685,7 +685,10 @@ fn rejection_goes_to_audit_stream_only() {
     // No signature or content in audit events (INV-43).
     for (_, f) in &entries {
         for (_, v) in f {
-            assert!(!v.contains("signed_payload") && !v.contains("\"signature\""), "{v}");
+            assert!(
+                !v.contains("signed_payload") && !v.contains("\"signature\""),
+                "{v}"
+            );
         }
     }
 }

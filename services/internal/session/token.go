@@ -91,3 +91,15 @@ func parseAccessToken(pub *ecdsa.PublicKey, tok string, now time.Time) (accessCl
 	}
 	return c, fid, true
 }
+
+// TokenScope reports the scope of a well-formed, correctly signed and
+// unexpired access token without consulting the database or a DPoP proof.
+// It is only used to classify requests (the onboarding-scope guard, INV-3);
+// authorization always goes through Authenticate.
+func (m *Manager) TokenScope(tok string) (Scope, bool) {
+	c, _, ok := parseAccessToken(&m.key.PublicKey, tok, now(m.clk))
+	if !ok {
+		return "", false
+	}
+	return c.Scope, true
+}

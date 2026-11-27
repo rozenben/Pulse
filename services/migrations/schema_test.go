@@ -166,8 +166,8 @@ func TestDeviceLedgerAppendOnlyAndSigned(t *testing.T) {
 		e := make([]byte, 32)
 		e[0] = entry
 		_, err := f.pool.Exec(f.ctx, `INSERT INTO device_ledger
-			(user_id, seq, event, credential_id, role, prev_hash, entry_hash, signer_credential_id, signature)
-			VALUES ($1,$2,$3,$4,'PRIMARY',$5,$6,$7,$8)`, u, seq, event, c, h, e, signer, sig)
+			(user_id, seq, event, credential_id, role, prev_hash, entry_hash, signer_credential_id, signature, entry_body)
+			VALUES ($1,$2,$3,$4,'PRIMARY',$5,$6,$7,$8,'\x7b7d')`, u, seq, event, c, h, e, signer, sig)
 		return err
 	}
 	if err := ins(1, "ADD", nil, nil, 1); !db.IsCheckViolation(err) {

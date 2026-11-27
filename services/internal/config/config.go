@@ -34,6 +34,12 @@ type Config struct {
 	// PublicURL, if set, is the externally visible base URL (scheme://host)
 	// used as the DPoP `htu` origin. Empty means "derive from the request".
 	PublicURL string
+	// BAVURL is the base URL of the BAV RPC (PULSE_BAV_URL). Empty means no
+	// BAV is configured: every verification fails closed (503).
+	BAVURL string
+	// BAVCaller is the BAV caller name (PULSE_BAV_CALLER, default "pulsed");
+	// its HMAC key is the keystore secret bav-caller-<name>.
+	BAVCaller string
 }
 
 // DevEndpoints reports whether dev-only HTTP endpoints (clock advance, dev
@@ -121,6 +127,11 @@ func Load() (Config, error) {
 		KeyDir:          get("PULSE_KEY_DIR"),
 		HTTPAddr:        get("PULSE_HTTP_ADDR"),
 		PublicURL:       strings.TrimRight(get("PULSE_PUBLIC_URL"), "/"),
+		BAVURL:          strings.TrimRight(get("PULSE_BAV_URL"), "/"),
+		BAVCaller:       get("PULSE_BAV_CALLER"),
+	}
+	if c.BAVCaller == "" {
+		c.BAVCaller = "pulsed"
 	}
 	if c.HTTPAddr == "" {
 		c.HTTPAddr = "127.0.0.1:8080"

@@ -16,7 +16,7 @@ use pulse_core::envelope::{Envelope, Format};
 use pulse_core::evidence::EvidenceTuple;
 use pulse_core::payload::{GracePayload, SignedPayload};
 use pulse_core::sealed::{self, BodyKind, SealSecrets};
-use pulse_core::{jcs, sig, CoreError};
+use pulse_core::{jcs, ledger, sig, CoreError};
 use serde_json::json;
 
 #[derive(Parser)]
@@ -108,6 +108,14 @@ enum Cmd {
     },
     /// Rebuild C from an evidence tuple (§17.9) and check it against the signed content_hash.
     EvidenceRebuild { file: Option<String> },
+    /// Verify a device ledger (§6.7). Input is a `GET /v1/users/{id}/credentials`
+    /// response (credentials are cross-checked) or a bare array of ledger items
+    /// (requires --user). Prints the derived view as JSON; exits 1 on failure.
+    LedgerVerify {
+        #[arg(long)]
+        user: Option<String>,
+        file: Option<String>,
+    },
 }
 
 enum Failure {
@@ -267,6 +275,27 @@ fn run(cli: Cli) -> Result<String, Failure> {
                 json!({"c": b64url_encode(&c), "content_hash": b.content_hash.to_wire()})
                     .to_string(),
             )
+        }
+        Cmd::LedgerVerify { user, file } => {
+            let v = jcs::parse_strict(&read_text(file.as_deref())?)?;
+            let view = if v.is_array() {
+                let user = user
+                    .ok_or_else(|| Failure::Usage("--user is required for a bare ledger".into()))?;
+                let items: Vec<ledger::LedgerItem> = serde_json::from_value(v)
+                    .map_err(|e| CoreError::LedgerInvalid(format!("malformed ledger: {e}")))?;
+                ledger::verify_ledger(&user, &items)?
+            } else {
+                if let (Some(u), Some(r)) = (&user, v.get("user_id").and_then(|x| x.as_str())) {
+                    if u != r {
+                        return Err(CoreError::LedgerInvalid(
+                            "response is for another user".into(),
+                        )
+                        .into());
+                    }
+                }
+                ledger::verify_credentials_response(&v)?
+            };
+            Ok(serde_json::to_string(&view).expect("view serializes"))
         }
         Cmd::ContentHash { kind, file } => {
             let bytes = read_input(file.as_deref())?;

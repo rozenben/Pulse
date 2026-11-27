@@ -67,6 +67,12 @@ const (
 	MethodNotAllowed Code = "METHOD_NOT_ALLOWED"
 	PayloadTooLarge  Code = "PAYLOAD_TOO_LARGE"
 	Internal         Code = "INTERNAL"
+	// Conflict is a generic state conflict (e.g. onboarding step order).
+	Conflict Code = "CONFLICT"
+	// HandleTaken: the requested account handle is already in use.
+	HandleTaken Code = "HANDLE_TAKEN"
+	// OTPInvalid: wrong, expired or already-used onboarding code (§6.3).
+	OTPInvalid Code = "OTP_INVALID"
 )
 
 var statusOf = map[Code]int{
@@ -85,7 +91,8 @@ var statusOf = map[Code]int{
 	CallAlreadyAnswered: 409, CallEpochStale: 409, CallFull: 409,
 	CallNotRinging: 410, CallPlaceHashMismatch: 422, CallNotPermitted: 403,
 	BadRequest: 400, NotFound: 404, MethodNotAllowed: 405,
-	PayloadTooLarge: 413, Internal: 500,
+	PayloadTooLarge: 413, Internal: 500, Conflict: 409, HandleTaken: 409,
+	OTPInvalid: 400,
 }
 
 // Status returns the fixed HTTP status for a code (500 for unknown codes).

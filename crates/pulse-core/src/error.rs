@@ -36,6 +36,10 @@ pub enum CoreError {
     /// Sealed Content failed to open: AEAD tag, commitment or binding (§7.3).
     #[error("sealed content invalid: {0}")]
     SealedInvalid(String),
+    /// The device ledger failed verification (hash chain, signatures or
+    /// trust rules, §6.7).
+    #[error("ledger invalid: {0}")]
+    LedgerInvalid(String),
 }
 
 impl CoreError {
@@ -45,6 +49,7 @@ impl CoreError {
             CoreError::SignatureInvalid(_) => "ASSERTION_SIGNATURE_INVALID",
             CoreError::InvalidPublicKey(_) => "ASSERTION_SIGNATURE_INVALID",
             CoreError::SealedInvalid(_) => "SEALED_CONTENT_INVALID",
+            CoreError::LedgerInvalid(_) => "LEDGER_INVALID",
             _ => "ASSERTION_MALFORMED",
         }
     }

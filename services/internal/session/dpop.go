@@ -196,3 +196,15 @@ func (m *MemoryJTICache) Seen(_ context.Context, jkt, jti string) (bool, error) 
 	m.seen[k] = now.Add(jtiTTL)
 	return false, nil
 }
+
+// VerifyProof checks a DPoP proof that is not accompanied by an access
+// token (onboarding start and OTP verification, §6.3: "None (DPoP key)")
+// and returns the RFC 7638 thumbprint of the proof key. The proof must not
+// carry `ath`, must match method and htu, be fresh and unseen.
+func (m *Manager) VerifyProof(ctx context.Context, proof, method, htu string) (string, error) {
+	p, err := verifyProof(ctx, m.jti, proof, method, htu, "", now(m.clk))
+	if err != nil {
+		return "", err
+	}
+	return p.JKT, nil
+}

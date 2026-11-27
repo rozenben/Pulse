@@ -95,3 +95,15 @@ func (m *Manager) List(ctx context.Context, caller Principal) ([]Info, error) {
 	}
 	return out, rows.Err()
 }
+
+// RevokeOnboarding ends every onboarding-scope token of an onboarding
+// session (completion, cancellation, expiry, veto).
+func (m *Manager) RevokeOnboarding(ctx context.Context, onboardingID ids.UUID, reason string) error {
+	_, err := m.pool.Exec(ctx, `UPDATE session_families SET revoked_at = $2, revoke_reason = $3
+		WHERE onboarding_id = $1 AND scope = 'onboarding' AND revoked_at IS NULL`,
+		onboardingID, now(m.clk), reason)
+	if err != nil {
+		return fmt.Errorf("session: revoke onboarding: %w", err)
+	}
+	return nil
+}

@@ -123,6 +123,22 @@
     {
       "e": "M07: done (spend so far $44.19)",
       "t": "2026-11-27T18:52:59Z"
+    },
+    {
+      "e": "M08: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T18:53:14Z"
+    },
+    {
+      "e": "M08: verification failed",
+      "t": "2026-11-27T19:06:13Z"
+    },
+    {
+      "e": "M08: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T19:06:13Z"
+    },
+    {
+      "e": "M08: done (spend so far $53.62)",
+      "t": "2026-11-27T19:20:24Z"
     }
   ],
   "fixups": 0,
@@ -249,6 +265,7 @@
     "M07": {
       "attempts": 2,
       "base_commit": "58ce1576e1ffa2510da0cab376944b70f5ce7686",
+      "commit": "da86c3380fdb4895c7346043be9e55960e38e9fd",
       "feedback": null,
       "finished_at": "2026-11-27T18:52:59Z",
       "last_review": {
@@ -265,16 +282,36 @@
       "spend_usd": 6.277372,
       "stage": null,
       "status": "done"
+    },
+    "M08": {
+      "attempts": 2,
+      "base_commit": "da86c3380fdb4895c7346043be9e55960e38e9fd",
+      "feedback": null,
+      "finished_at": "2026-11-27T19:20:24Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All six acceptance criteria are met in code and exercised by integration tests that run against the real BAV binary, the simulator and `pulse-cli ledger-verify`. I checked the skip paths: `make test-auth` sets `PULSE_REQUIRE_INFRA=1` and `PULSE_REQUIRE_BAV=1`, so missing infra or binaries fail rather than skip.\n\nWhat I confirmed by reading the diff:\n- **Onboarding scope (INV-3/INV-14):** `ScopeGuard` wraps the whole handler and the test hits six read and write routes with an onboarding token, all 403 `ONBOARDING_SCOPE`.\n- **OTP:** storage is HMAC-hashed and DPoP-bound; attempt counting and send limits are atomic Lua scripts.\n- **Rejected attestation (INV-13):** nothing is written before the BAV verdict, and the verdict's receipt is verified before any row is created. The test asserts zero rows in `users`, `devices`, `credentials`, `device_ledger` and `kt_log`.\n- **Ledger:** the genesis `ADD` is self-signed by the enrollment binding; five tamper variants each fail CLI verification.\n\nNon-blocking, for later milestones:\n1. **`pulse-core::ledger::verify_mgmt` does not bind the signed document to the entry.** It checks signer, actor and `mgmt_type`, but not that the assertion's target or content commits to the entry's `credential_id` and `public_key`. Before M18/M19 produce `ADD`/`PROMOTE` entries, add that binding plus a negative test; otherwise a server could reuse one `DEVICE_LINK` assertion to ledger a different key.\n2. **`RECOVERY_RESET` verifies with no auth at all.** That matches the data model (NULL signer allowed), but consider requiring the enrollment binding when flow C lands.\n3. **No test for OTP expiry.** The `OTPExpired` path exists, but nothing advances the test clock past 5 minutes. The 10-per-day send limit is also untested.\n4. **`completeFirst` can strand a new account without a session.** The session is issued after commit, so a failure in `RevokeOnboarding` or `IssueSession` leaves a committed account whose onboarding is `COMPLETED` and no tokens returned. Consider a recovery path.\n5. **`pendingExisting` has no cap or dedupe yet.** A client can request role `PRIMARY` (harmless while `PENDING`), and nothing limits concurrent `PENDING` credentials per account; the approval flows must enforce both.\n6. **Migration number.** The file is `0004_onboarding_ledger.sql`, not `0003` as the plan names it; this is recorded in `DEVIATIONS.md`.\n7. **Formatting churn.** The edits to `crates/pulse-bav/tests/bav.rs` and `crates/pulse-sim/src/webauthn.rs` are rustfmt-only.",
+        "verdict": "approve"
+      },
+      "last_summary": "turn limit (80) reached",
+      "last_verify": "$ make test-auth\nexit 0 (6s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet\ncargo test -p pulse-core --lib --quiet ledger\n\nrunning 7 tests\n.......\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.05s\n\ncd services && go vet ./internal/auth/... ./internal/bavtest/ ./internal/server/ ./cmd/... && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 ./internal/auth/... ./internal/server/ ./migrations/\nok  \tpulse/services/internal/auth\t3.964s\nok  \tpulse/services/internal/server\t1.531s\nok  \tpulse/services/migrations\t2.340s\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5"
+      },
+      "spend_usd": 9.425067,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 26.58242,
+    "implementer": 35.064359,
     "planner": 5.460783,
-    "reviewer": 12.148494
+    "reviewer": 13.091622
   },
-  "spend_usd": 44.191699,
+  "spend_usd": 53.616766,
   "version": 1
 }
