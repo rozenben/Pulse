@@ -27,7 +27,10 @@ import (
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/grace"
+	"pulse/services/internal/feed"
 	"pulse/services/internal/graph"
+	"pulse/services/internal/media"
+	"pulse/services/internal/notify"
 	"pulse/services/internal/keydir"
 	"pulse/services/internal/keystore"
 	"pulse/services/internal/messaging"
@@ -170,6 +173,25 @@ func run(args []string) error {
 		return err
 	}
 
+	feedSvc, err := feed.New(ctx, feed.Deps{Pool: pool, Redis: rdb, Bus: bus, Clock: clk, Gateway: gw})
+	if err != nil {
+		return err
+	}
+	go feedSvc.Run(ctx, time.Second)
+	notifySvc, err := notify.New(ctx, notify.Deps{Pool: pool, Bus: bus, Sink: ob})
+	if err != nil {
+		return err
+	}
+	go notifySvc.Run(ctx, time.Second)
+	if cfg.BlobDir == "" {
+		return errors.New("PULSE_BLOB_DIR (or PULSE_KEY_DIR) is required for the blob store")
+	}
+	mediaSvc, err := media.New(media.Deps{Pool: pool, Clock: clk, Dir: cfg.BlobDir, Limiter: limiter})
+	if err != nil {
+		return err
+	}
+	go runEvery(ctx, time.Hour, func(ctx context.Context) error { _, err := mediaSvc.Reap(ctx); return err })
+
 	archiveKey, err := ks.SigningKey("audit-archive")
 	if err != nil {
 		return fmt.Errorf("audit-archive key: %w", err)
@@ -193,7 +215,7 @@ func run(args []string) error {
 		Reaper: jobs,
 		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc, Gateway: gw, Keys: keySvc,
 		Mounts: []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount,
-			graphSvc.Mount, socialSvc.Mount},
+			graphSvc.Mount, socialSvc.Mount, feedSvc.Mount, mediaSvc.Mount},
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err
@@ -215,4 +237,20 @@ func run(args []string) error {
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return srv.Shutdown(sctx)
+}
+
+// runEvery runs f every period until ctx ends, logging failures.
+func runEvery(ctx context.Context, period time.Duration, f func(context.Context) error) {
+	t := time.NewTicker(period)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := f(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("pulsed: periodic job: %v", err)
+			}
+		}
+	}
 }

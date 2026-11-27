@@ -101,6 +101,9 @@ pub struct Device {
     /// X3DH / Double Ratchet session store (created on first E2EE use).
     #[serde(default)]
     pub(crate) e2ee: Option<SessionStore>,
+    /// Offline outbox: frozen MESSAGE_SEND items awaiting one batch prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) outbox: Vec<crate::outbox::OutboxItem>,
 }
 
 fn new_uuid7(now_ms: i64) -> String {
@@ -137,6 +140,7 @@ impl Device {
             pending_gk: None,
             chain: None,
             e2ee: None,
+            outbox: Vec::new(),
         })
     }
 

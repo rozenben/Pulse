@@ -215,3 +215,16 @@ func EncodeID(u [16]byte) string {
 	}
 	return string(out)
 }
+
+// OutboxItem is one frozen offline-outbox MESSAGE_SEND item.
+type OutboxItem struct {
+	ConversationID string `json:"conversation_id"`
+	ContentHash    string `json:"content_hash"`
+	Nonce          string `json:"nonce,omitempty"`
+}
+
+// OutboxFlush is the result of signing the offline outbox as one batch.
+type OutboxFlush struct {
+	Assertion SignedAssertion `json:"assertion"`
+	Items     []OutboxItem    `json:"items"`
+}

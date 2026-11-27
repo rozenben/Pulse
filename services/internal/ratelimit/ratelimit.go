@@ -158,3 +158,20 @@ func (r *Limiter) Check(ctx context.Context, l Limit, subject string, cost int) 
 	}
 	return nil
 }
+
+// NewAccountPeriod is how long an account counts as new (digest §12:
+// "new accounts 25% for 7 days").
+const NewAccountPeriod = 7 * 24 * time.Hour
+
+// NewAccountFactor scales action limits for new accounts.
+const NewAccountFactor = 0.25
+
+// ForAccount returns l scaled to 25% while the account is younger than
+// NewAccountPeriod. The bucket key is unchanged, so an account graduating
+// keeps its consumption history.
+func ForAccount(l Limit, accountCreated, now time.Time) Limit {
+	if now.Sub(accountCreated) < NewAccountPeriod {
+		return l.Scaled(NewAccountFactor)
+	}
+	return l
+}

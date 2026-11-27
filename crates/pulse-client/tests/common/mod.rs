@@ -118,7 +118,14 @@ impl FakeApi {
                 assertion_id: assertion_id.clone(),
                 bav_receipt_sig: "receipt".into(),
                 capsule: e["capsule"].clone(),
-                action_type: Some(if grace.is_some() { "MESSAGE_SEND_GRACE" } else { "MESSAGE_SEND" }.into()),
+                action_type: Some(
+                    if grace.is_some() {
+                        "MESSAGE_SEND_GRACE"
+                    } else {
+                        "MESSAGE_SEND"
+                    }
+                    .into(),
+                ),
                 anchor_assertion_id: grace.map(|g| g.0.to_string()),
                 grace_index: grace.map(|g| g.1),
             };
@@ -321,7 +328,11 @@ impl Api for FakeApi {
             s.chains.get_mut(&self.device_id).unwrap().next_index += 1;
             (ch.anchor_assertion_id, idx)
         };
-        let mut ack = self.enqueue(body, body["grace_assertion"].clone(), Some((&anchor, index)));
+        let mut ack = self.enqueue(
+            body,
+            body["grace_assertion"].clone(),
+            Some((&anchor, index)),
+        );
         ack.grace = None;
         Ok(ack)
     }
@@ -454,7 +465,6 @@ pub fn acked(st: &Shared, c: &Client<FakeApi>, message_id: &str) -> bool {
         .iter()
         .any(|(d, m)| d == &c.api.device_id && m == message_id)
 }
-
 
 pub fn rand_conn() -> u64 {
     OsRng.next_u64()

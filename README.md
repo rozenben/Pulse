@@ -285,6 +285,31 @@ the `pulse_social` / `pulse_graph` DB roles, each granted only its own tables.
 make test-social
 ```
 
+### Reactions, feed, media, notifications (M17)
+
+- `POST /v1/reactions` (`REACTION_SET`): `{target_id, reaction: "LIKE"|…|null, action_assertion}`.
+  Set, change and remove (`null`) each need an assertion; one reaction per user per target.
+- `POST /v1/reactions/batch`: `{items:[{target_id, reaction}] (1–10), action_assertion}`, where
+  the assertion is one batch signature over `actions[]`. The response has per-item
+  `results[]` (`APPLIED`, or `REJECTED` with `code`). One `action_assertions` row is
+  written per item, all sharing the `assertion_id`, with `batch_index`.
+- `GET /v1/reactions?target_id=` returns counts and `my_reaction`.
+- `GET /v1/feed?limit=&before_ms=` reads the fan-out-on-write Redis timeline, with
+  visibility and blocks re-checked at read time.
+- `POST /v1/media/uploads` takes `{kind: E2EE|PUBLIC, data: b64url}`; `GET /v1/media/{id}`
+  serves the blob. E2EE blobs expire after 30 days.
+- Notifications (comments and reactions on your content, ids only) go to the in-process
+  sink and the dev outbox.
+- Rate limits: `REACTION_SET` 120/min (a batch costs one per item), `COMMENT_CREATE`
+  20/min, `POST_CREATE` 30/h. New accounts get 25% for 7 days. Over the limit returns
+  `429 RATE_LIMITED` with `Retry-After`.
+- Simulator offline outbox: `pulse-sim outbox-queue` (≤ 10 sealed `MESSAGE_SEND` items),
+  then `pulse-sim outbox-flush --biometric-ok true` (one batch signature).
+
+```
+make test-reactions-feed
+```
+
 ### Device simulator (`pulse-sim`)
 
 A software phone standing in for the native iOS/Android apps (see

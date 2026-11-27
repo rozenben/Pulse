@@ -121,7 +121,8 @@ impl LocalPolicy {
     }
 }
 
-const CHAIN_COLS: &str = "anchor_assertion_id, conversation_id, sender_user_id, sender_credential_id,
+const CHAIN_COLS: &str =
+    "anchor_assertion_id, conversation_id, sender_user_id, sender_credential_id,
     anchor_message_id, anchor_digest, anchor_client_ts, grant_json, anchor_envelope, next_index,
     last_digest, chain_json, ended_reason";
 
@@ -192,7 +193,13 @@ impl Store {
         self.conn.execute(
             "UPDATE grace_chains SET next_index = ?2, last_digest = ?3, chain_json = ?4
              WHERE anchor_assertion_id = ?1 AND next_index = ?5",
-            params![anchor, index + 1, digest, serde_json::to_string(&c.chain)?, index],
+            params![
+                anchor,
+                index + 1,
+                digest,
+                serde_json::to_string(&c.chain)?,
+                index
+            ],
         )?;
         Ok(())
     }
@@ -207,7 +214,12 @@ impl Store {
     }
 
     /// A new anchor from a credential ends its previous chains (§5.6.1).
-    pub fn end_other_chains(&self, credential_id: &str, keep_anchor: &str, reason: &str) -> Result<()> {
+    pub fn end_other_chains(
+        &self,
+        credential_id: &str,
+        keep_anchor: &str,
+        reason: &str,
+    ) -> Result<()> {
         self.conn.execute(
             "UPDATE grace_chains SET ended_reason = ?3
              WHERE sender_credential_id = ?1 AND anchor_assertion_id <> ?2 AND ended_reason IS NULL",
@@ -297,11 +309,11 @@ impl Store {
 
     /// Highest policy version this device has seen for its own user.
     pub fn policy_head(&self) -> Result<u64> {
-        let v: Option<i64> = self
-            .conn
-            .query_row("SELECT max(policy_version) FROM grace_policy", [], |r| {
-                r.get(0)
-            })?;
+        let v: Option<i64> =
+            self.conn
+                .query_row("SELECT max(policy_version) FROM grace_policy", [], |r| {
+                    r.get(0)
+                })?;
         Ok(v.map(|v| v.max(1) as u64).unwrap_or(1))
     }
 

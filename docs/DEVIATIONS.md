@@ -466,3 +466,44 @@ These fill gaps the design leaves open; each picks the stricter option.
   `410 RESTORE_EXPIRED` (restore after 30 days); the design names none for these.
 - **Block endpoints moved** from the grace service to the graph service (same paths); grace
   receives an `OnBlock` hook to end chains.
+
+
+## M17: reactions, feed, media, notifications, rate limits
+
+- **Migration number.** The milestone names `migrations/0007_reactions_media.sql`; 0007 was
+  already taken, so the schema is `services/migrations/0011_reactions_media.sql`.
+- **Reaction rows are trigger-guarded** like posts (M16): a `reactions` row needs a matching
+  verified `REACTION_SET` assertion row (same `assertion_id`, `batch_index`, user, target and
+  content hash). `assertion_id` is `NOT NULL` but not unique (batches); `(assertion_id,
+  batch_index)` is unique. `reaction_counts` is maintained by a trigger. Removal is
+  `reaction: null` on the wire and in the hash and is stored as `NONE` (D-8). The wire string
+  `"NONE"` is refused with 400.
+- **Batch per-item results on retry.** `action_assertions.resource_id` for each batch item
+  holds the target id, or `rejected:<CODE>` for an item that failed authorization. An
+  idempotent retry rebuilds the original per-item results from these values. Rejected items
+  still have their assertion row: the signature covered them. No reaction row is written for
+  them.
+- **Malicious-client tests.** The simulator refuses to sign invalid batches (11 items,
+  non-batchable types, grace). The batch tests therefore re-sign tampered payloads with the
+  device's own ASK, read from the simulator state file, to show the server refuses them
+  (`400 ASSERTION_MALFORMED`) even when the signature is valid.
+- **Rate limits.** Token buckets in Redis with continuous refill. A batch costs one token
+  per item. Rejected attempts also spend tokens, which is the stricter choice. The
+  new-account 25% factor (7 days from `users.created_at`) is applied to `POST_CREATE`,
+  `COMMENT_CREATE` and `REACTION_SET` in this milestone. The messaging and call limits keep
+  their own limiters.
+- **Feed.** Fan-out on write into Redis ZSETs (`feed:{user}`), fed by a Redis Streams
+  consumer group (`feed`) on the `social` stream (Kafka substitute). Visibility and blocks
+  are re-checked at read time, so a block or a soft delete removes posts that were already
+  fanned out. In tests the consumers are drained synchronously (`Stack.Pump`); `pulsed`
+  runs them on a ticker.
+- **Media.** A local filesystem blob store stands in for S3/CDN. The upload is JSON
+  `{kind, data: base64url}`, not multipart, and is capped at 8 MiB. E2EE blobs expire 30
+  days after upload: they are unreadable right after expiry, and the hourly reaper deletes
+  their bytes and row. PUBLIC blobs have no expiry.
+- **Notifications.** An in-process sink (`notify.Memory`) plus the dev outbox stand in for
+  APNs/FCM. Notifications carry ids only, never content, and are never sent to the actor.
+- **Offline outbox batches** (`MESSAGE_SEND`) exist in the simulator (`outbox-queue`,
+  `outbox-flush`; at most 10 frozen items, one prompt, no grace). The server has no
+  messaging batch endpoint yet, so these batches are verified only at the device and core
+  level for now.

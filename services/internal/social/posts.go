@@ -156,13 +156,17 @@ func (s *Service) createPost(ctx context.Context, g *gateway.GatedRequest) (*gat
 		return map[string]any{"post_id": ids.Wire(ids.Post, postID), "version": 1,
 			"created_at": created.Format(time.RFC3339Nano), "content_hash": chWire, "biometric_verified": true}
 	}
+	lim, err := s.actionLimit(ctx, ratelimit.PostCreate, author)
+	if err != nil {
+		return nil, err
+	}
 	return s.d.Exec.Run(ctx, gated.Action{
 		Principal: g.Principal, ActionType: "POST_CREATE", Envelope: g.Assertion,
 		Target: &target, ContentHash: chWire,
 		Authorize: func(ctx context.Context) error {
 			return graph.CanPostTo(ctx, s.d.Pool, author, ctype, cid)
 		},
-		RateLimits: []gated.RateRule{{Limit: ratelimit.PostCreate, Subject: ids.Wire(ids.User, author), Cost: 1}},
+		RateLimits: []gated.RateRule{{Limit: lim, Subject: ids.Wire(ids.User, author), Cost: 1}},
 		Persist: func(ctx context.Context, tx pgx.Tx, v *gated.Verified) (*gated.Result, error) {
 			now := s.now()
 			wire, pid := ids.New(ids.Post, now)

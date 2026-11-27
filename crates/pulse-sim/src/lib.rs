@@ -23,6 +23,7 @@ pub mod e2ee;
 pub mod error;
 pub mod gate;
 pub mod keys;
+pub mod outbox;
 pub mod requests;
 pub mod webauthn;
 

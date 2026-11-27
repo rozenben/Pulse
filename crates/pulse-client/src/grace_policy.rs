@@ -125,7 +125,11 @@ impl<A: Api> Client<A> {
 
     /// "Require verification" on a chat: incoming grace Off for this chat
     /// (signed), and every open chain from the peer ends locally at once.
-    pub fn require_verification(&mut self, conversation_id: &str, biometric_ok: bool) -> Result<Value> {
+    pub fn require_verification(
+        &mut self,
+        conversation_id: &str,
+        biometric_ok: bool,
+    ) -> Result<Value> {
         self.set_incoming_policy(Some(conversation_id), 0, 0, biometric_ok)
     }
 

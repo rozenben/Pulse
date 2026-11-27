@@ -34,14 +34,17 @@ import (
 	"pulse/services/internal/clock"
 	"pulse/services/internal/config"
 	"pulse/services/internal/events"
+	"pulse/services/internal/feed"
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/grace"
 	"pulse/services/internal/graph"
 	"pulse/services/internal/jcs"
 	"pulse/services/internal/keydir"
+	"pulse/services/internal/media"
 	"pulse/services/internal/messaging"
 	"pulse/services/internal/messaging/reaper"
+	"pulse/services/internal/notify"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/ratelimit"
 	"pulse/services/internal/server"
@@ -81,6 +84,24 @@ type Stack struct {
 	// ArchiveKey signs archived Merkle roots (test-generated).
 	ArchiveKey *ecdsa.PrivateKey
 	RDB        *redis.Client
+	// Feed, Media and Notify (M17); their consumers run on demand via
+	// Pump so tests are deterministic.
+	Feed      *feed.Service
+	Media     *media.Service
+	Notify    *notify.Service
+	NotifyMem *notify.Memory
+}
+
+// Pump drains the feed and notification consumers.
+func (s *Stack) Pump() {
+	s.T.Helper()
+	ctx := context.Background()
+	if _, err := s.Feed.ProcessOnce(ctx); err != nil {
+		s.T.Fatal(err)
+	}
+	if _, err := s.Notify.ProcessOnce(ctx); err != nil {
+		s.T.Fatal(err)
+	}
 }
 
 // SimBinary skips (or fails, under PULSE_REQUIRE_BAV=1) without pulse-sim.
@@ -172,7 +193,20 @@ func New(t testing.TB, o Options) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounts := []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount, graphSvc.Mount, socialSvc.Mount}
+	bus := s.Exec.Bus.(*events.Bus)
+	if s.Feed, err = feed.New(context.Background(), feed.Deps{Pool: pool, Redis: rdb, Bus: bus, Clock: clk, Gateway: gw}); err != nil {
+		t.Fatal(err)
+	}
+	s.NotifyMem = &notify.Memory{}
+	if s.Notify, err = notify.New(context.Background(), notify.Deps{Pool: pool, Bus: bus,
+		Sink: notify.Fanout{s.NotifyMem, ob}}); err != nil {
+		t.Fatal(err)
+	}
+	if s.Media, err = media.New(media.Deps{Pool: pool, Clock: clk, Dir: t.TempDir(), Limiter: limiter}); err != nil {
+		t.Fatal(err)
+	}
+	mounts := []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount, graphSvc.Mount, socialSvc.Mount,
+		s.Feed.Mount, s.Media.Mount}
 	for _, m := range o.Mounts {
 		m := m
 		mounts = append(mounts, func(mux *http.ServeMux, g *gateway.Gateway) { m(s, mux, g) })

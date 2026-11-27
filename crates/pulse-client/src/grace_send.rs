@@ -12,9 +12,7 @@ use serde_json::{json, Value};
 use crate::api::{Api, SendAck};
 use crate::engine::{Client, SentRecord};
 use crate::error::{invalid, ClientError, Result};
-use crate::grace::{
-    LiveChain, QuickSend, SendMode, CLIENT_MARGIN_MS, SETTING_ALWAYS_VERIFY,
-};
+use crate::grace::{LiveChain, QuickSend, SendMode, CLIENT_MARGIN_MS, SETTING_ALWAYS_VERIFY};
 use crate::store::{Direction, MessageStatus, Sealed, StoredMessage};
 use crate::store_grace::{GraceEvidence, GraceLink};
 
@@ -95,7 +93,14 @@ impl<A: Api> Client<A> {
     /// The grant to ask for on an anchor: the recipient's effective limits
     /// as synced (the BAV recomputes them; the recipient re-checks them).
     fn grant_for(&mut self, conversation_id: &str) -> Option<GraceAsk> {
-        if self.store.setting(SETTING_ALWAYS_VERIFY).ok().flatten().as_deref() == Some("1") {
+        if self
+            .store
+            .setting(SETTING_ALWAYS_VERIFY)
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("1")
+        {
             return None;
         }
         let info = self.api.grace_info(conversation_id).ok()?;
@@ -328,8 +333,13 @@ impl<A: Api> Client<A> {
             return invalid("server acknowledged another conversation");
         }
         let (me_user, me_cred, me_dev) = self.me();
-        let evidence =
-            EvidenceTuple::from_sealed(&prep.s, &prep.p, envelope, None, ack.bav_receipt_sig.clone());
+        let evidence = EvidenceTuple::from_sealed(
+            &prep.s,
+            &prep.p,
+            envelope,
+            None,
+            ack.bav_receipt_sig.clone(),
+        );
         let rec = StoredMessage {
             message_id: ack.message_id.clone(),
             conversation_id: conversation_id.into(),
@@ -364,4 +374,3 @@ impl<A: Api> Client<A> {
         })
     }
 }
-

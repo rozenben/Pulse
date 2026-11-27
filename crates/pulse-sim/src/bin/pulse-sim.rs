@@ -99,6 +99,16 @@ enum Cmd {
         biometric_ok: bool,
         file: Option<String>,
     },
+    /// Offline outbox: queue a sealed MESSAGE_SEND item
+    /// `{"conversation_id","content_hash"}` (at most 10).
+    OutboxQueue { file: Option<String> },
+    /// Offline outbox: sign every queued item as one batch (one prompt):
+    /// `{"challenge_id","challenge"}`.
+    OutboxFlush {
+        #[arg(long, action = clap::ArgAction::Set)]
+        biometric_ok: bool,
+        file: Option<String>,
+    },
     /// Sign the next grace message with the Grace Key (no biometric).
     SignGrace { file: Option<String> },
     /// Pre-generate a Grace Key (1:1 chat opened).
@@ -259,6 +269,15 @@ fn command(cmd: &Cmd, dev: &mut Device, now: i64) -> Result<Value, SimError> {
         Cmd::SignBatch { biometric_ok, file } => {
             let req: BatchRequest = parse(&read_input(file.as_deref())?)?;
             to_json(&dev.sign_batch(&req, *biometric_ok, now)?)
+        }
+        Cmd::OutboxQueue { file } => {
+            let item: pulse_sim::outbox::OutboxItem = parse(&read_input(file.as_deref())?)?;
+            let n = dev.outbox_queue(item)?;
+            json!({ "queued": n, "items": dev.outbox_items() })
+        }
+        Cmd::OutboxFlush { biometric_ok, file } => {
+            let req: pulse_sim::outbox::OutboxFlushRequest = parse(&read_input(file.as_deref())?)?;
+            to_json(&dev.outbox_flush(&req, *biometric_ok, now)?)
         }
         Cmd::SignGrace { file } => {
             let req: GraceRequest = parse(&read_input(file.as_deref())?)?;

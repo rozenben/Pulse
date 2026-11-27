@@ -211,3 +211,20 @@ func (d *Device) DPoPProof(htm, htu, ath, nonce string) (*DPoPProof, error) {
 	var p DPoPProof
 	return &p, d.run(nil, &p, args...)
 }
+
+// OutboxQueue queues a sealed MESSAGE_SEND for the next offline batch and
+// returns the queue length (the simulator refuses an 11th item).
+func (d *Device) OutboxQueue(item OutboxItem) (int, error) {
+	var out struct {
+		Queued int `json:"queued"`
+	}
+	err := d.run(item, &out, "outbox-queue")
+	return out.Queued, err
+}
+
+// OutboxFlush signs every queued item as one MESSAGE_SEND batch (one prompt).
+func (d *Device) OutboxFlush(challengeID, challenge string, biometricOK bool) (*OutboxFlush, error) {
+	var f OutboxFlush
+	req := map[string]string{"challenge_id": challengeID, "challenge": challenge}
+	return &f, d.run(req, &f, "outbox-flush", "--biometric-ok", strconv.FormatBool(biometricOK))
+}

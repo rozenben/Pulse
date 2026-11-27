@@ -17,10 +17,10 @@ use pulse_client::{Client, InboxItem, ItemOutcome};
 use pulse_core::digest::{assertion_digest, grace_digest, sign_assertion, sign_grace};
 use pulse_core::encoding::{b64url_encode, Sha256Hash};
 use pulse_core::enrollment::Platform;
-use pulse_core::ratchet::RatchetMessage;
-use pulse_core::sealed::Capsule;
 use pulse_core::ids::{uuid_v7, IdKind};
 use pulse_core::payload::{GracePayload, SignedPayload};
+use pulse_core::ratchet::RatchetMessage;
+use pulse_core::sealed::Capsule;
 use pulse_core::sealed::{self, BodyKind};
 use pulse_core::sig::public_key_to_spki;
 use rand_core::OsRng;
@@ -73,12 +73,22 @@ fn ensure_session(st: &Shared, from: &mut Client<FakeApi>, to: &Client<FakeApi>)
     }
     let (b, v) = {
         let s = st.borrow();
-        (s.bundles[&to.api.user_id][0].clone(), s.ledgers[&to.api.user_id].clone())
+        (
+            s.bundles[&to.api.user_id][0].clone(),
+            s.ledgers[&to.api.user_id].clone(),
+        )
     };
     from.device.session_init_with_view(&b, &v).unwrap();
 }
 
-fn item(from: &Client<FakeApi>, r: &mut Rogue, c: &[u8], assertion: Value, aid: &str, capsule: Value) -> InboxItem {
+fn item(
+    from: &Client<FakeApi>,
+    r: &mut Rogue,
+    c: &[u8],
+    assertion: Value,
+    aid: &str,
+    capsule: Value,
+) -> InboxItem {
     r.seq += 1;
     InboxItem {
         item_id: id(IdKind::Message),
@@ -101,10 +111,22 @@ fn item(from: &Client<FakeApi>, r: &mut Rogue, c: &[u8], assertion: Value, aid: 
 }
 
 /// An ASK-signed MESSAGE_SEND anchor carrying a grant for the rogue GK.
-fn anchor(st: &Shared, m: &mut Client<FakeApi>, bob: &Client<FakeApi>, r: &mut Rogue, x_s: u32, y_max: u32) -> InboxItem {
+fn anchor(
+    st: &Shared,
+    m: &mut Client<FakeApi>,
+    bob: &Client<FakeApi>,
+    r: &mut Rogue,
+    x_s: u32,
+    y_max: u32,
+) -> InboxItem {
     ensure_session(st, m, bob);
     let ids = m.device.identity().unwrap().clone();
-    let s = sealed::seal(&sealed::pad(BodyKind::Text, b"anchor").unwrap(), &r.conv, &ids.credential_id).unwrap();
+    let s = sealed::seal(
+        &sealed::pad(BodyKind::Text, b"anchor").unwrap(),
+        &r.conv,
+        &ids.credential_id,
+    )
+    .unwrap();
     let p = SignedPayload::from_value(&json!({
         "v": 1, "action_type": "MESSAGE_SEND", "actor_id": ids.user_id,
         "credential_id": ids.credential_id, "target": {"type": "conversation", "id": r.conv},
@@ -131,10 +153,27 @@ fn anchor(st: &Shared, m: &mut Client<FakeApi>, bob: &Client<FakeApi>, r: &mut R
 }
 
 /// A GK-signed grace message; `index`/`prev`/`ts` default to the honest values.
-fn grace(m: &mut Client<FakeApi>, bob: &Client<FakeApi>, r: &mut Rogue, kind: BodyKind, index: u32, ts: i64, prev: Option<Sha256Hash>) -> InboxItem {
+fn grace(
+    m: &mut Client<FakeApi>,
+    bob: &Client<FakeApi>,
+    r: &mut Rogue,
+    kind: BodyKind,
+    index: u32,
+    ts: i64,
+    prev: Option<Sha256Hash>,
+) -> InboxItem {
     let ids = m.device.identity().unwrap().clone();
-    let body: &[u8] = if kind == BodyKind::Media { br#"{"media":[]}"# } else { b"grace" };
-    let s = sealed::seal(&sealed::pad(kind, body).unwrap(), &r.conv, &ids.credential_id).unwrap();
+    let body: &[u8] = if kind == BodyKind::Media {
+        br#"{"media":[]}"#
+    } else {
+        b"grace"
+    };
+    let s = sealed::seal(
+        &sealed::pad(kind, body).unwrap(),
+        &r.conv,
+        &ids.credential_id,
+    )
+    .unwrap();
     let g = GracePayload::from_value(&json!({
         "v": 1, "action_type": "MESSAGE_SEND_GRACE", "actor_id": ids.user_id,
         "credential_id": ids.credential_id, "target": {"type": "conversation", "id": r.conv},
@@ -145,15 +184,24 @@ fn grace(m: &mut Client<FakeApi>, bob: &Client<FakeApi>, r: &mut Rogue, kind: Bo
     .unwrap();
     let sig = sign_grace(&r.gk, &g);
     r.last = grace_digest(&g);
-    let cap = m.device.e2ee_store_mut().unwrap()
+    let cap = m
+        .device
+        .e2ee_store_mut()
+        .unwrap()
         .encrypt_capsule_grace(&cred(bob), &s.capsule(), &g, &sig, r.gk.verifying_key())
         .unwrap();
-    let env = json!({"version": 1, "signed_payload": g.to_value(), "signature": b64url_encode(&sig)});
+    let env =
+        json!({"version": 1, "signed_payload": g.to_value(), "signature": b64url_encode(&sig)});
     let aid = id(IdKind::Assertion);
     item(m, r, &s.c, env, &aid, serde_json::to_value(&cap).unwrap())
 }
 
-fn capsule_on_session(from: &mut Client<FakeApi>, to: &str, conv: &str, capsule: &Capsule) -> RatchetMessage {
+fn capsule_on_session(
+    from: &mut Client<FakeApi>,
+    to: &str,
+    conv: &str,
+    capsule: &Capsule,
+) -> RatchetMessage {
     let ids = from.device.identity().unwrap().clone();
     let gk = SigningKey::random(&mut OsRng);
     let g = GracePayload::from_value(&json!({
@@ -165,7 +213,9 @@ fn capsule_on_session(from: &mut Client<FakeApi>, to: &str, conv: &str, capsule:
     }))
     .unwrap();
     let sig = sign_grace(&gk, &g);
-    from.device.e2ee_store_mut().unwrap()
+    from.device
+        .e2ee_store_mut()
+        .unwrap()
         .encrypt_capsule_grace(to, capsule, &g, &sig, gk.verifying_key())
         .unwrap()
 }
@@ -179,8 +229,14 @@ fn well_formed_rogue_chain_is_accepted_as_a_baseline() {
     let (st, mut m, mut bob, mut r) = setup();
     let a = anchor(&st, &mut m, &bob, &mut r, 60, 5);
     let g = grace(&mut m, &bob, &mut r, BodyKind::Text, 1, NOW + 1_000, None);
-    assert!(matches!(bob.process_message(&a).unwrap(), ItemOutcome::Accepted { .. }));
-    assert!(matches!(bob.process_message(&g).unwrap(), ItemOutcome::Accepted { .. }));
+    assert!(matches!(
+        bob.process_message(&a).unwrap(),
+        ItemOutcome::Accepted { .. }
+    ));
+    assert!(matches!(
+        bob.process_message(&g).unwrap(),
+        ItemOutcome::Accepted { .. }
+    ));
     assert_eq!(rendered(&bob, &r.conv), 2);
 }
 
@@ -189,7 +245,10 @@ fn grace_without_its_anchor_is_dropped_and_reported() {
     let (st, mut m, mut bob, mut r) = setup();
     let _withheld = anchor(&st, &mut m, &bob, &mut r, 60, 5);
     let g = grace(&mut m, &bob, &mut r, BodyKind::Text, 1, NOW + 1_000, None);
-    assert_eq!(dropped_code(&bob.process_message(&g).unwrap()), "GRACE_ANCHOR_MISSING");
+    assert_eq!(
+        dropped_code(&bob.process_message(&g).unwrap()),
+        "GRACE_ANCHOR_MISSING"
+    );
     assert_eq!(rendered(&bob, &r.conv), 0);
     assert_eq!(bob.store.reports().unwrap().len(), 1);
     assert!(!acked(&st, &bob, &g.message_id));
@@ -201,15 +260,45 @@ fn broken_link_is_dropped() {
     let a = anchor(&st, &mut m, &bob, &mut r, 60, 5);
     bob.process_message(&a).unwrap();
     // Wrong prev_digest at the right index.
-    let g = grace(&mut m, &bob, &mut r, BodyKind::Text, 1, NOW + 1_000, Some(Sha256Hash([7; 32])));
-    assert_eq!(dropped_code(&bob.process_message(&g).unwrap()), "GRACE_CHAIN_INVALID");
+    let g = grace(
+        &mut m,
+        &bob,
+        &mut r,
+        BodyKind::Text,
+        1,
+        NOW + 1_000,
+        Some(Sha256Hash([7; 32])),
+    );
+    assert_eq!(
+        dropped_code(&bob.process_message(&g).unwrap()),
+        "GRACE_CHAIN_INVALID"
+    );
     // Server withholds #1 and delivers #2 (genuinely linked to #1).
     let (st2, mut m2, mut bob2, mut r2) = setup();
     let a2 = anchor(&st2, &mut m2, &bob2, &mut r2, 60, 5);
     bob2.process_message(&a2).unwrap();
-    let _g1 = grace(&mut m2, &bob2, &mut r2, BodyKind::Text, 1, NOW + 1_000, None);
-    let g2 = grace(&mut m2, &bob2, &mut r2, BodyKind::Text, 2, NOW + 2_000, None);
-    assert_eq!(dropped_code(&bob2.process_message(&g2).unwrap()), "GRACE_CHAIN_INVALID");
+    let _g1 = grace(
+        &mut m2,
+        &bob2,
+        &mut r2,
+        BodyKind::Text,
+        1,
+        NOW + 1_000,
+        None,
+    );
+    let g2 = grace(
+        &mut m2,
+        &bob2,
+        &mut r2,
+        BodyKind::Text,
+        2,
+        NOW + 2_000,
+        None,
+    );
+    assert_eq!(
+        dropped_code(&bob2.process_message(&g2).unwrap()),
+        "GRACE_CHAIN_INVALID"
+    );
     assert_eq!(rendered(&bob, &r.conv), 1);
     assert_eq!(rendered(&bob2, &r2.conv), 1);
     let _ = st;
@@ -222,8 +311,14 @@ fn index_beyond_y_max_is_dropped() {
     let g1 = grace(&mut m, &bob, &mut r, BodyKind::Text, 1, NOW + 1_000, None);
     let g2 = grace(&mut m, &bob, &mut r, BodyKind::Text, 2, NOW + 2_000, None);
     bob.process_message(&a).unwrap();
-    assert!(matches!(bob.process_message(&g1).unwrap(), ItemOutcome::Accepted { .. }));
-    assert_eq!(dropped_code(&bob.process_message(&g2).unwrap()), "GRACE_CHAIN_INVALID");
+    assert!(matches!(
+        bob.process_message(&g1).unwrap(),
+        ItemOutcome::Accepted { .. }
+    ));
+    assert_eq!(
+        dropped_code(&bob.process_message(&g2).unwrap()),
+        "GRACE_CHAIN_INVALID"
+    );
     assert_eq!(rendered(&bob, &r.conv), 2);
 }
 
@@ -233,7 +328,10 @@ fn client_ts_beyond_x_s_is_dropped() {
     let a = anchor(&st, &mut m, &bob, &mut r, 15, 5);
     let g = grace(&mut m, &bob, &mut r, BodyKind::Text, 1, NOW + 15_001, None);
     bob.process_message(&a).unwrap();
-    assert_eq!(dropped_code(&bob.process_message(&g).unwrap()), "GRACE_CHAIN_INVALID");
+    assert_eq!(
+        dropped_code(&bob.process_message(&g).unwrap()),
+        "GRACE_CHAIN_INVALID"
+    );
     assert_eq!(rendered(&bob, &r.conv), 1);
     assert!(bob.store.reports().unwrap()[0].detail.contains("x_s"));
 }
@@ -244,7 +342,10 @@ fn non_text_grace_content_is_dropped() {
     let a = anchor(&st, &mut m, &bob, &mut r, 60, 5);
     let g = grace(&mut m, &bob, &mut r, BodyKind::Media, 1, NOW + 1_000, None);
     bob.process_message(&a).unwrap();
-    assert_eq!(dropped_code(&bob.process_message(&g).unwrap()), "GRACE_CHAIN_INVALID");
+    assert_eq!(
+        dropped_code(&bob.process_message(&g).unwrap()),
+        "GRACE_CHAIN_INVALID"
+    );
     assert_eq!(rendered(&bob, &r.conv), 1);
 }
 
@@ -254,13 +355,26 @@ fn grant_looser_than_local_policy_is_not_rendered() {
     // policy is 15 s / 1. The server forwards the grace message anyway.
     let (st, mut m, mut bob, mut r) = setup();
     bob.store
-        .set_policy("default", &LocalPolicy { x: 15, y: 1, policy_version: 2 })
+        .set_policy(
+            "default",
+            &LocalPolicy {
+                x: 15,
+                y: 1,
+                policy_version: 2,
+            },
+        )
         .unwrap();
     let a = anchor(&st, &mut m, &bob, &mut r, 60, 5);
     let g = grace(&mut m, &bob, &mut r, BodyKind::Text, 1, NOW + 1_000, None);
     // The anchor itself is a valid biometric message.
-    assert!(matches!(bob.process_message(&a).unwrap(), ItemOutcome::Accepted { .. }));
-    assert_eq!(dropped_code(&bob.process_message(&g).unwrap()), "GRACE_POLICY_EXCEEDED");
+    assert!(matches!(
+        bob.process_message(&a).unwrap(),
+        ItemOutcome::Accepted { .. }
+    ));
+    assert_eq!(
+        dropped_code(&bob.process_message(&g).unwrap()),
+        "GRACE_POLICY_EXCEEDED"
+    );
     assert_eq!(rendered(&bob, &r.conv), 1);
 }
 
@@ -273,7 +387,14 @@ fn honest_sender_against_compromised_server_grant_is_not_rendered() {
     let mut bob = user(&st, Platform::AndroidKeystore);
     let conv = conversation(&st, &[&alice, &bob]);
     bob.store
-        .set_policy(&conv, &LocalPolicy { x: 30, y: 2, policy_version: 3 })
+        .set_policy(
+            &conv,
+            &LocalPolicy {
+                x: 30,
+                y: 2,
+                policy_version: 3,
+            },
+        )
         .unwrap();
     alice.quick_send(&conv, "anchor", true).unwrap();
     alice.quick_send(&conv, "grace", false).unwrap();
@@ -291,6 +412,9 @@ fn grace_signature_never_verifies_as_an_ask_assertion() {
     bob.process_message(&a).unwrap();
     let mut g = grace(&mut m, &bob, &mut r, BodyKind::Text, 1, NOW + 1_000, None);
     g.assertion["signed_payload"]["action_type"] = json!("MESSAGE_SEND");
-    assert!(matches!(bob.process_message(&g).unwrap(), ItemOutcome::Dropped { .. }));
+    assert!(matches!(
+        bob.process_message(&g).unwrap(),
+        ItemOutcome::Dropped { .. }
+    ));
     assert_eq!(rendered(&bob, &r.conv), 1);
 }

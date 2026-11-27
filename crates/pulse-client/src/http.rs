@@ -256,7 +256,9 @@ impl HttpApi {
     /// next request, and the server has ended the chain on close anyway.
     fn poll_idle(&mut self) {
         let Some(ws) = self.ws.as_mut() else { return };
-        let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(30)));
+        let _ = ws
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_millis(30)));
         for _ in 0..64 {
             let Some(ws) = self.ws.as_mut() else { break };
             match ws.read() {

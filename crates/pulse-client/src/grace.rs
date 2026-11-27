@@ -195,11 +195,16 @@ impl<A: Api> Client<A> {
             match ev.op.as_str() {
                 "grace.ended" => {
                     let a = ev.d["anchor_assertion_id"].as_str().unwrap_or("");
-                    let ours = self.grace.live.as_ref().is_some_and(|c| {
-                        a.is_empty() || c.anchor_assertion_id == a
-                    });
+                    let ours = self
+                        .grace
+                        .live
+                        .as_ref()
+                        .is_some_and(|c| a.is_empty() || c.anchor_assertion_id == a);
                     if ours {
-                        let r = ev.d["reason"].as_str().unwrap_or("server_ended").to_string();
+                        let r = ev.d["reason"]
+                            .as_str()
+                            .unwrap_or("server_ended")
+                            .to_string();
                         self.end_local_chain(&r);
                     }
                 }
@@ -214,8 +219,14 @@ impl<A: Api> Client<A> {
 
     /// Run the client chain-breakers. `conversation_id` is where the user
     /// is composing; `sealed_len` the size of what is about to be sent.
-    pub(crate) fn check_breakers(&mut self, conversation_id: Option<&str>, sealed_len: Option<usize>) {
-        let Some(c) = self.grace.live.clone() else { return };
+    pub(crate) fn check_breakers(
+        &mut self,
+        conversation_id: Option<&str>,
+        sealed_len: Option<usize>,
+    ) {
+        let Some(c) = self.grace.live.clone() else {
+            return;
+        };
         let wall = self.api.now_ms();
         let mono = self.api.monotonic_ms();
         let drift = (wall - c.wall_ref) - (mono - c.mono_ref);

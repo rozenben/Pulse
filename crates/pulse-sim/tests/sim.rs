@@ -329,3 +329,52 @@ fn grace_signature_verifies_only_as_grace() {
     let anchor = Envelope::parse_json(&serde_json::to_string(&a.envelope).unwrap()).unwrap();
     assert!(verify_native_assertion(&gk, &anchor.payload, &sigb).is_err());
 }
+
+#[test]
+fn offline_outbox_flushes_as_one_message_send_batch() {
+    use pulse_sim::outbox::{OutboxFlushRequest, OutboxItem};
+    let mut d = device(Platform::IosSe);
+    let item = |n: u8| OutboxItem {
+        conversation_id: id(IdKind::Conversation, n),
+        content_hash: Sha256Hash::of(&[n]).to_wire(),
+        nonce: None,
+    };
+    // Nothing to flush yet.
+    let flush = OutboxFlushRequest {
+        challenge_id: id(IdKind::Challenge, 60),
+        challenge: pulse_core::encoding::b64url_encode(&[60; 32]),
+        client_action_id: None,
+    };
+    assert!(d.outbox_flush(&flush, true, NOW).is_err());
+    for n in 1..=10 {
+        assert_eq!(d.outbox_queue(item(n)).unwrap(), n as usize);
+    }
+    assert!(d.outbox_queue(item(11)).is_err(), "11th item refused");
+    // Invalid items are refused at queue time.
+    let mut bad = item(1);
+    bad.content_hash = "md5:abc".into();
+    assert!(d.outbox_queue(bad).is_err());
+
+    // A failed prompt signs nothing and keeps the outbox.
+    assert!(matches!(
+        d.outbox_flush(&flush, false, NOW),
+        Err(SimError::BiometricFailed)
+    ));
+    assert_eq!(d.outbox_items().len(), 10);
+
+    let out = d.outbox_flush(&flush, true, NOW).unwrap();
+    assert_eq!(out.items.len(), 10);
+    assert!(d.outbox_items().is_empty());
+    match verify(&d, &out.assertion) {
+        SignedPayload::Batch(bp) => {
+            assert_eq!(bp.actions.len(), 10);
+            assert!(bp
+                .actions
+                .iter()
+                .all(|a| a.action_type == ActionType::MessageSend));
+            assert_eq!(bp.actions[3].content_hash, item(4).content_hash);
+        }
+        other => panic!("not a batch: {other:?}"),
+    }
+    assert!(out.assertion.envelope.signed_payload.get("grace").is_none());
+}

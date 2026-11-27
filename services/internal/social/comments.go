@@ -137,11 +137,15 @@ func (s *Service) createComment(ctx context.Context, g *gateway.GatedRequest) (*
 		}
 		return out
 	}
+	lim, err := s.actionLimit(ctx, ratelimit.CommentCreate, author)
+	if err != nil {
+		return nil, err
+	}
 	return s.d.Exec.Run(ctx, gated.Action{
 		Principal: g.Principal, ActionType: "COMMENT_CREATE", Envelope: g.Assertion,
 		Target: &target, ContentHash: chWire,
 		Authorize:  func(ctx context.Context) error { return authorize(ctx, s.d.Pool) },
-		RateLimits: []gated.RateRule{{Limit: ratelimit.CommentCreate, Subject: ids.Wire(ids.User, author), Cost: 1}},
+		RateLimits: []gated.RateRule{{Limit: lim, Subject: ids.Wire(ids.User, author), Cost: 1}},
 		Persist: func(ctx context.Context, tx pgx.Tx, v *gated.Verified) (*gated.Result, error) {
 			now := s.now()
 			wire, cid := ids.New(ids.Comment, now)

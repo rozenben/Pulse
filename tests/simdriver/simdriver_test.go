@@ -274,3 +274,40 @@ func TestBiometricLockoutNeedsPasscode(t *testing.T) {
 		t.Fatalf("failed prompts advanced seq: %d", a.Seq)
 	}
 }
+
+func TestOfflineOutboxBatch(t *testing.T) {
+	d, _, _ := newDevice(t, "ios")
+	st, _ := d.Status()
+	pub := parseSPKI(t, st.AskPublicKey)
+	conv := NewID("cnv")
+	for i := 1; i <= 10; i++ {
+		n, err := d.OutboxQueue(OutboxItem{ConversationID: conv, ContentHash: contentHash([]byte{byte(i)})})
+		if err != nil || n != i {
+			t.Fatalf("queue %d: %d %v", i, n, err)
+		}
+	}
+	if _, err := d.OutboxQueue(OutboxItem{ConversationID: conv, ContentHash: contentHash([]byte{11})}); err == nil {
+		t.Fatal("11th outbox item accepted")
+	}
+	if _, err := d.OutboxFlush(NewID("chl"), randChallenge(t), false); !IsCode(err, "BIOMETRIC_FAILED") {
+		t.Fatalf("want BIOMETRIC_FAILED, got %v", err)
+	}
+	f, err := d.OutboxFlush(NewID("chl"), randChallenge(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifyDigestSig(t, pub, f.Assertion.Digest, f.Assertion.Envelope.Signature)
+	p, _ := f.Assertion.Envelope.Payload()
+	var acts []map[string]any
+	if err := json.Unmarshal(p.Actions, &acts); err != nil || len(acts) != 10 || p.Grace != nil || len(f.Items) != 10 {
+		t.Fatalf("bad outbox batch: %s", p.Actions)
+	}
+	for _, a := range acts {
+		if a["action_type"] != "MESSAGE_SEND" {
+			t.Fatalf("outbox item type %v", a["action_type"])
+		}
+	}
+	if _, err := d.OutboxFlush(NewID("chl"), randChallenge(t), true); err == nil {
+		t.Fatal("empty outbox flushed")
+	}
+}

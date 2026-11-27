@@ -104,18 +104,44 @@ impl<A: Api> Client<A> {
             .map_err(|e| Drop::new("ASSERTION_MALFORMED", e.to_string()))?;
         // Check 4: this conversation, from the routed sender.
         if payload.target.id != item.conversation_id {
-            return Err(Drop::new("TARGET_MISMATCH", "grace target is not this conversation").into());
+            return Err(
+                Drop::new("TARGET_MISMATCH", "grace target is not this conversation").into(),
+            );
         }
         if payload.actor_id != item.sender_user_id {
-            return Err(Drop::new("SENDER_MISMATCH", "assertion actor is not the routed sender").into());
+            return Err(Drop::new(
+                "SENDER_MISMATCH",
+                "assertion actor is not the routed sender",
+            )
+            .into());
         }
         // The anchor must be here, verified, and carry a grant.
-        let Some(chain) = self.store.chain(&payload.anchor_assertion_id).map_err(Fail::Hard)? else {
-            return Err(Drop::new("GRACE_ANCHOR_MISSING", "no verified anchor for this grace message").into());
+        let Some(chain) = self
+            .store
+            .chain(&payload.anchor_assertion_id)
+            .map_err(Fail::Hard)?
+        else {
+            return Err(Drop::new(
+                "GRACE_ANCHOR_MISSING",
+                "no verified anchor for this grace message",
+            )
+            .into());
         };
-        match self.store.message(&chain.anchor_message_id).map_err(Fail::Hard)? {
-            Some(a) if a.status == MessageStatus::Verified && a.conversation_id == item.conversation_id => {}
-            _ => return Err(Drop::new("GRACE_ANCHOR_MISSING", "anchor is not a stored verified message").into()),
+        match self
+            .store
+            .message(&chain.anchor_message_id)
+            .map_err(Fail::Hard)?
+        {
+            Some(a)
+                if a.status == MessageStatus::Verified
+                    && a.conversation_id == item.conversation_id => {}
+            _ => {
+                return Err(Drop::new(
+                    "GRACE_ANCHOR_MISSING",
+                    "anchor is not a stored verified message",
+                )
+                .into())
+            }
         }
         if let Some(r) = &chain.ended_reason {
             return Err(Drop::new("GRACE_CHAIN_ENDED", format!("chain ended locally: {r}")).into());
@@ -142,7 +168,11 @@ impl<A: Api> Client<A> {
             y_max: own.y,
         };
         if verify::check_grant(&anchor, &policy).is_err() {
-            return Err(Drop::new("GRACE_POLICY_EXCEEDED", "grant is looser than this device's policy").into());
+            return Err(Drop::new(
+                "GRACE_POLICY_EXCEEDED",
+                "grant is looser than this device's policy",
+            )
+            .into());
         }
         let prev = Sha256Hash::parse(&chain.last_digest).map_err(|e| Fail::Hard(e.into()))?;
         let digest =
@@ -151,19 +181,31 @@ impl<A: Api> Client<A> {
         // The signing credential is still ledgered and live; capsule on its session.
         let view = match self.ledger(&payload.actor_id, Some(&payload.credential_id)) {
             Ok(v) => v,
-            Err(e @ ClientError::Ledger { .. }) => return Err(Drop::new(&e.code(), e.to_string()).into()),
+            Err(e @ ClientError::Ledger { .. }) => {
+                return Err(Drop::new(&e.code(), e.to_string()).into())
+            }
             Err(e) => return Err(Fail::Hard(e)),
         };
         let cred = view
             .credential(&payload.credential_id)
             .cloned()
-            .ok_or_else(|| Drop::new("CREDENTIAL_NOT_LEDGERED", "signing credential not ledgered"))?;
+            .ok_or_else(|| {
+                Drop::new("CREDENTIAL_NOT_LEDGERED", "signing credential not ledgered")
+            })?;
         if cred.device_id.as_deref() != Some(item.sender_device_id.as_str()) {
-            return Err(Drop::new("SENDER_MISMATCH", "routed sender device is not the credential's device").into());
+            return Err(Drop::new(
+                "SENDER_MISMATCH",
+                "routed sender device is not the credential's device",
+            )
+            .into());
         }
         let w = live_window(&cred);
         if payload.client_ts < w.from_ms || w.until_ms.is_some_and(|u| payload.client_ts >= u) {
-            return Err(Drop::new("CREDENTIAL_NOT_LIVE", "credential not live at grace client_ts").into());
+            return Err(Drop::new(
+                "CREDENTIAL_NOT_LIVE",
+                "credential not live at grace client_ts",
+            )
+            .into());
         }
         let peer = peer_of(&view, &cred)
             .ok_or_else(|| Drop::new("CREDENTIAL_NOT_LEDGERED", "no ledgered identity key"))?;
@@ -174,14 +216,20 @@ impl<A: Api> Client<A> {
             .e2ee_store_mut()
             .map_err(|e| Fail::Hard(e.into()))?
             .decrypt_capsule(&peer, &rm)
-            .map_err(|e| Drop::new("CAPSULE_SESSION_MISMATCH", format!("capsule not on the credential's session: {e}")))?;
+            .map_err(|e| {
+                Drop::new(
+                    "CAPSULE_SESSION_MISMATCH",
+                    format!("capsule not on the credential's session: {e}"),
+                )
+            })?;
         let c = b64url_decode(&item.sealed_content)
             .map_err(|_| Drop::new("SEALED_CONTENT_INVALID", "sealed content encoding"))?;
         let signed_hash = Sha256Hash::parse(&payload.content_hash)
             .map_err(|_| Drop::new("ASSERTION_MALFORMED", "content_hash"))?;
         verify::check_content_hash(&c, &capsule, &signed_hash).map_err(Drop::from)?;
-        let opened = verify::check_open(&c, &capsule, &item.conversation_id, &payload.credential_id)
-            .map_err(Drop::from)?;
+        let opened =
+            verify::check_open(&c, &capsule, &item.conversation_id, &payload.credential_id)
+                .map_err(Drop::from)?;
         verify::check_grace_content(&c, &opened).map_err(Drop::from)?;
         let text = match (opened.kind, String::from_utf8(opened.body.clone())) {
             (BodyKind::Text, Ok(t)) => t,
@@ -197,7 +245,8 @@ impl<A: Api> Client<A> {
             iv: b64url_encode(&opened.header.iv),
             assertion: item.assertion.clone(),
             batch_index: None,
-            bav_receipt_sig: (!item.bav_receipt_sig.is_empty()).then(|| item.bav_receipt_sig.clone()),
+            bav_receipt_sig: (!item.bav_receipt_sig.is_empty())
+                .then(|| item.bav_receipt_sig.clone()),
         };
         Ok(GraceVerified {
             payload,

@@ -39,12 +39,19 @@ fn is_grace_composer(c: &Composer) -> bool {
 fn grace_messages_render_linked_to_anchor_and_never_with_the_shield() {
     let (st, mut alice, mut bob, conv) = setup();
     assert_eq!(alice.composer(&conv), Composer::Strict);
-    assert!(alice.device.status().pending_gk, "GK pre-generated on chat open");
+    assert!(
+        alice.device.status().pending_gk,
+        "GK pre-generated on chat open"
+    );
     let a = alice.quick_send(&conv, "anchor", true).unwrap();
     assert_eq!(a.mode, SendMode::Verified);
     assert!(a.anchored);
     match alice.composer(&conv) {
-        Composer::Grace { remaining, anchor_assertion_id, .. } => {
+        Composer::Grace {
+            remaining,
+            anchor_assertion_id,
+            ..
+        } => {
             assert_eq!(remaining, 5);
             assert_eq!(anchor_assertion_id, a.sent.assertion_id);
         }
@@ -60,20 +67,34 @@ fn grace_messages_render_linked_to_anchor_and_never_with_the_shield() {
 
     let out = bob.sync().unwrap();
     assert_eq!(out.len(), 3);
-    assert!(out.iter().all(|o| matches!(o, ItemOutcome::Accepted { acked: true, .. })));
+    assert!(out
+        .iter()
+        .all(|o| matches!(o, ItemOutcome::Accepted { acked: true, .. })));
     assert!(bob.store.reports().unwrap().is_empty());
     let tl = bob.timeline(&conv).unwrap();
     assert_eq!(tl.len(), 3);
     let mut graces = 0;
     for e in &tl {
-        let Entry::Message { message_id, badge, grace, text, .. } = e else { panic!("{e:?}") };
+        let Entry::Message {
+            message_id,
+            badge,
+            grace,
+            text,
+            ..
+        } = e
+        else {
+            panic!("{e:?}")
+        };
         if *message_id == a.sent.message_id {
             assert_eq!(badge, BADGE_VERIFIED);
             assert!(grace.is_none());
             assert_eq!(text, "anchor");
         } else {
             graces += 1;
-            assert_ne!(badge, BADGE_VERIFIED, "grace message must never show the shield");
+            assert_ne!(
+                badge, BADGE_VERIFIED,
+                "grace message must never show the shield"
+            );
             assert!(badge.starts_with(BADGE_GRACE), "badge {badge}");
             let g = grace.as_ref().expect("grace link");
             assert_eq!(g.anchor_message_id, a.sent.message_id);
@@ -89,12 +110,21 @@ fn grace_messages_render_linked_to_anchor_and_never_with_the_shield() {
     assert_eq!(ge.anchor_assertion_id, a.sent.assertion_id);
     assert_eq!(ge.chain.len(), 1, "evidence of #2 carries #1");
     let am = alice.store.message(&g2.sent.message_id).unwrap().unwrap();
-    assert!(am.content.unwrap().grace.is_some(), "sender keeps grace evidence too");
+    assert!(
+        am.content.unwrap().grace.is_some(),
+        "sender keeps grace evidence too"
+    );
 }
 
 #[test]
 fn any_grace_error_falls_back_to_the_same_c_as_a_new_anchor() {
-    for code in ["GRACE_POLICY_CHANGED", "GRACE_EXPIRED", "GRACE_CHAIN_BROKEN", "GRACE_LIMIT_REACHED", "GRACE_NOT_ACTIVE"] {
+    for code in [
+        "GRACE_POLICY_CHANGED",
+        "GRACE_EXPIRED",
+        "GRACE_CHAIN_BROKEN",
+        "GRACE_LIMIT_REACHED",
+        "GRACE_NOT_ACTIVE",
+    ] {
         let (st, mut alice, mut bob, conv) = setup();
         alice.quick_send(&conv, "anchor", true).unwrap();
         st.borrow_mut().force_grace_error = Some(code.into());
@@ -109,11 +139,21 @@ fn any_grace_error_falls_back_to_the_same_c_as_a_new_anchor() {
             pulse_client::Incoming::Message(m) => m.clone(),
             _ => unreachable!(),
         };
-        assert_eq!(last.assertion["signed_payload"]["action_type"], "MESSAGE_SEND");
-        assert_eq!(last.assertion["signed_payload"]["content_hash"], json!(q.content_hash));
+        assert_eq!(
+            last.assertion["signed_payload"]["action_type"],
+            "MESSAGE_SEND"
+        );
+        assert_eq!(
+            last.assertion["signed_payload"]["content_hash"],
+            json!(q.content_hash)
+        );
         assert_eq!(st.borrow().grace_submissions, 1);
         let out = bob.sync().unwrap();
-        assert!(out.iter().all(|o| matches!(o, ItemOutcome::Accepted { .. })), "{out:?}");
+        assert!(
+            out.iter()
+                .all(|o| matches!(o, ItemOutcome::Accepted { .. })),
+            "{out:?}"
+        );
         // The new chain works.
         let g = alice.quick_send(&conv, "after", false).unwrap();
         assert_eq!(g.mode, SendMode::Grace);
@@ -151,7 +191,10 @@ fn lock_makes_the_gk_unusable() {
         st.borrow().now,
     );
     assert!(r.is_err(), "no grace signature while locked");
-    assert!(alice.quick_send(&conv, "x", true).is_err(), "locked device cannot sign");
+    assert!(
+        alice.quick_send(&conv, "x", true).is_err(),
+        "locked device cannot sign"
+    );
     alice.device.unlock();
     let q = alice.quick_send(&conv, "x", true).unwrap();
     assert_eq!(q.mode, SendMode::Verified);
@@ -168,7 +211,10 @@ fn leaving_the_chat_sends_grace_end_and_destroys_the_gk() {
     assert!(alice.device.status().grace.is_none());
     assert_eq!(alice.last_grace_end_reason(), Some("left_chat"));
     assert_eq!(alice.composer(&conv), Composer::Strict);
-    assert!(alice.quick_send(&conv, "back", false).is_err(), "next send prompts");
+    assert!(
+        alice.quick_send(&conv, "back", false).is_err(),
+        "next send prompts"
+    );
 }
 
 #[test]
@@ -184,7 +230,11 @@ fn background_end_now_and_other_chat_break_the_chain() {
     alice.quick_send(&conv, "anchor 3", true).unwrap();
     let other = conversation(&st, &[&alice, &bob]);
     assert_eq!(alice.composer(&other), Composer::Strict);
-    assert_eq!(alice.composer(&conv), Composer::Strict, "composing elsewhere ended it");
+    assert_eq!(
+        alice.composer(&conv),
+        Composer::Strict,
+        "composing elsewhere ended it"
+    );
 }
 
 #[test]
@@ -206,7 +256,10 @@ fn client_stops_offering_grace_2s_before_expiry() {
     advance(&st, 1_000); // 58.5 s: inside the 2 s margin
     assert_eq!(alice.composer(&conv), Composer::Strict);
     assert_eq!(alice.last_grace_end_reason(), Some("expired"));
-    assert!(alice.quick_send(&conv, "late", false).is_err(), "prompts again");
+    assert!(
+        alice.quick_send(&conv, "late", false).is_err(),
+        "prompts again"
+    );
 }
 
 #[test]
@@ -217,7 +270,10 @@ fn y_used_ends_the_chain_and_big_content_never_goes_grace() {
     let bob = user(&st, Platform::AndroidKeystore);
     let conv = conversation(&st, &[&alice, &bob]);
     alice.quick_send(&conv, "anchor", true).unwrap();
-    assert_eq!(alice.quick_send(&conv, "1", false).unwrap().grace_index, Some(1));
+    assert_eq!(
+        alice.quick_send(&conv, "1", false).unwrap().grace_index,
+        Some(1)
+    );
     let q = alice.quick_send(&conv, "2", false).unwrap();
     assert_eq!(q.grace_index, Some(2));
     assert_eq!(q.composer, Composer::Strict);
@@ -234,16 +290,24 @@ fn y_used_ends_the_chain_and_big_content_never_goes_grace() {
 fn server_grace_events_end_the_local_chain() {
     let (st, mut alice, _bob, conv) = setup();
     alice.quick_send(&conv, "anchor", true).unwrap();
-    st.borrow_mut().events.entry(alice.api.device_id.clone()).or_default().push(ServerEvent {
-        op: "grace.policy".into(),
-        d: json!({"conversation_id": conv}),
-    });
+    st.borrow_mut()
+        .events
+        .entry(alice.api.device_id.clone())
+        .or_default()
+        .push(ServerEvent {
+            op: "grace.policy".into(),
+            d: json!({"conversation_id": conv}),
+        });
     assert_eq!(alice.composer(&conv), Composer::Strict);
     let a = alice.quick_send(&conv, "anchor 2", true).unwrap();
-    st.borrow_mut().events.entry(alice.api.device_id.clone()).or_default().push(ServerEvent {
-        op: "grace.ended".into(),
-        d: json!({"anchor_assertion_id": a.sent.assertion_id, "reason": "blocked"}),
-    });
+    st.borrow_mut()
+        .events
+        .entry(alice.api.device_id.clone())
+        .or_default()
+        .push(ServerEvent {
+            op: "grace.ended".into(),
+            d: json!({"anchor_assertion_id": a.sent.assertion_id, "reason": "blocked"}),
+        });
     assert_eq!(alice.composer(&conv), Composer::Strict);
     assert_eq!(alice.last_grace_end_reason(), Some("blocked"));
     assert!(alice.device.status().grace.is_none());
@@ -301,10 +365,17 @@ fn require_verification_ends_incoming_chains_at_once() {
     bob.require_verification(&conv, true).unwrap();
     let set = st.borrow().policy_sets.last().cloned().unwrap();
     assert_eq!((set["x"].clone(), set["y"].clone()), (json!(0), json!(0)));
-    assert_eq!(set["action_assertion"]["signed_payload"]["mgmt_type"], "GRACE_POLICY_SET");
+    assert_eq!(
+        set["action_assertion"]["signed_payload"]["mgmt_type"],
+        "GRACE_POLICY_SET"
+    );
     assert_eq!(
         bob.store.effective_policy(&conv).unwrap(),
-        LocalPolicy { x: 0, y: 0, policy_version: 2 }
+        LocalPolicy {
+            x: 0,
+            y: 0,
+            policy_version: 2
+        }
     );
     // A grace message already in flight is not rendered.
     alice.quick_send(&conv, "in flight", false).unwrap();

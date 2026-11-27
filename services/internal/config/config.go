@@ -40,6 +40,9 @@ type Config struct {
 	// BAVCaller is the BAV caller name (PULSE_BAV_CALLER, default "pulsed");
 	// its HMAC key is the keystore secret bav-caller-<name>.
 	BAVCaller string
+	// BlobDir is the filesystem blob store root (PULSE_BLOB_DIR; S3/CDN
+	// stand-in). Default: "blobs" next to KeyDir.
+	BlobDir string
 }
 
 // DevEndpoints reports whether dev-only HTTP endpoints (clock advance, dev
@@ -129,6 +132,10 @@ func Load() (Config, error) {
 		PublicURL:       strings.TrimRight(get("PULSE_PUBLIC_URL"), "/"),
 		BAVURL:          strings.TrimRight(get("PULSE_BAV_URL"), "/"),
 		BAVCaller:       get("PULSE_BAV_CALLER"),
+		BlobDir:         get("PULSE_BLOB_DIR"),
+	}
+	if c.BlobDir == "" && c.KeyDir != "" {
+		c.BlobDir = filepath.Join(filepath.Dir(filepath.Clean(c.KeyDir)), "blobs")
 	}
 	if c.BAVCaller == "" {
 		c.BAVCaller = "pulsed"

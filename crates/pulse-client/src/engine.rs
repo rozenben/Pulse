@@ -550,9 +550,10 @@ impl<A: Api> Client<A> {
         };
         // Only a native credential can anchor grace (web/WebAuthn cannot).
         let grant = match (&env.envelope.format, &env.payload) {
-            (pulse_core::envelope::Format::Native, pulse_core::payload::SignedPayload::Single(a)) => {
-                a.grace.clone()
-            }
+            (
+                pulse_core::envelope::Format::Native,
+                pulse_core::payload::SignedPayload::Single(a),
+            ) => a.grace.clone(),
             _ => None,
         };
         Ok(Verified {
@@ -757,7 +758,8 @@ impl<A: Api> Client<A> {
             if let Some(l) = self.store.grace_link(&m.message_id)? {
                 // Linked only if the anchor itself is stored and verified.
                 if let Some(a) = self.store.message(&l.anchor_message_id)? {
-                    if a.status == MessageStatus::Verified && a.conversation_id == m.conversation_id {
+                    if a.status == MessageStatus::Verified && a.conversation_id == m.conversation_id
+                    {
                         links.insert(m.message_id.clone(), l);
                     }
                 }
