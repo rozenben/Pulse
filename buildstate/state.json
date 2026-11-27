@@ -247,6 +247,22 @@
     {
       "e": "M15: done (spend so far $117.49)",
       "t": "2026-11-27T22:17:51Z"
+    },
+    {
+      "e": "M16: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T22:17:54Z"
+    },
+    {
+      "e": "M16: reviewer requested 3 change(s)",
+      "t": "2026-11-27T22:35:31Z"
+    },
+    {
+      "e": "M16: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T22:35:31Z"
+    },
+    {
+      "e": "M16: done (spend so far $126.02)",
+      "t": "2026-11-27T22:38:20Z"
     }
   ],
   "fixups": 0,
@@ -540,6 +556,7 @@
     "M15": {
       "attempts": 2,
       "base_commit": "d80328bb3307f747545fb073e9ca6dbd843b45b5",
+      "commit": "6d87462b4b6c49f008fcefec1d8a54ebe33b7279",
       "feedback": null,
       "finished_at": "2026-11-27T22:17:51Z",
       "last_review": {
@@ -556,16 +573,36 @@
       "spend_usd": 12.411208,
       "stage": null,
       "status": "done"
+    },
+    "M16": {
+      "attempts": 2,
+      "base_commit": "6d87462b4b6c49f008fcefec1d8a54ebe33b7279",
+      "feedback": null,
+      "finished_at": "2026-11-27T22:38:20Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "Approved from reading the diff, DESIGN \u00a710.4/\u00a711.6/\u00a711.7 and the existing `gated.Executor`; I did not re-run anything beyond the supplied verify output.\n\n**What I checked**\n- **Gated writes:** create, edit and comment all go through `gated.Executor.Run`, with target and `content_hash` derived from the received body. The domain row and the assertion-row check share one transaction.\n- **Stale `base_version`:** the check runs after the BAV inside the row-locked transaction, so `VERSION_CONFLICT` carries `challenge_consumed` via `withNextChallenge`.\n- **Schema:** `assertion_id` is `NOT NULL UNIQUE` on `posts`, `post_revisions` and `comments`. Insert triggers require a matching `action_assertions` row (type, author, content hash). The schema tests exercise NULL, ghost id, wrong type, wrong hash and reuse.\n- **Negative tests:** they run against the real BAV. Skips are disabled by `PULSE_REQUIRE_INFRA=1` / `PULSE_REQUIRE_BAV=1` in `test-social`. The tamper tests use hand-written JCS, independent of the server's hash helpers.\n- **Roles:** `pulse_social` and `pulse_graph` each have write grants only on their own tables, and `TestSocialRoleGrants` checks the cross-denials (42501).\n\n**Non-blocking**\n1. **Non-member comment returns 404, not `FORBIDDEN_TARGET`.** A non-member or non-friend commenting on a post they cannot see gets 404 (documented in `DEVIATIONS.md`). Only the blocked-commenter and non-member-post paths return `FORBIDDEN_TARGET`. I read the criterion as satisfied by those, but a strict reading would want 403 for comments on group posts too.\n2. **Weak replay assertion in `TestStaleBaseVersionConsumesChallenge`.** The resubmission only asserts `Status != 200`, which a second `VERSION_CONFLICT` would also satisfy. Assert `409 CHALLENGE_ALREADY_USED` instead.\n3. **Over-broad read grant.** `GRANT SELECT ON ALL TABLES IN SCHEMA public TO pulse_social, pulse_graph` lets the social and graph roles read sessions, OTP and outbox tables. Narrow it to what each role needs (own tables, `users`, `blocks`, `friendships`, `action_assertions`).\n4. **No membership-add path for groups.** Only the creator can ever be a member, so the \"member can post\" case is only tested for the creator.\n5. **Graph limiter fails open when nil.** `graph.Service.limit` skips the rate limit if `Limiter` is nil; the social service requires one. Require it in `graph.New` as well.\n6. **Role isolation is by convention.** Other services still use the owner connection, and the single dev process assumes roles with `SET LOCAL ROLE`. This is documented.\n7. **Migration number.** The file is `0010_social.sql`, not `0006_social.sql` as the deliverable names it, because 0006 was taken. This is documented.",
+        "verdict": "approve"
+      },
+      "last_summary": "I fixed the three M16 review findings; `make test-social` passes (social, graph, migrations and the messaging check).\n\n1. **Revision history no longer leaks restricted text.** `GET /v1/posts/{id}/revisions` now checks each revision against the audience that revision was signed with, using the same `graph.CanSee` rules. A viewer who isn't the author doesn't receive revisions they couldn't have seen; these are omitted rather than redacted. The author still sees every revision. A new test creates an ONLY_ME post, edits it to PUBLIC, and checks that a stranger does not get the first-draft text, while the public text and the author's full history are still returned.\n\n2. **Tamper tests now cover edits and comments.** The new tests hash hand-written canonical JSON instead of calling the server's own hash functions, so dropping `text` or `base_version` from the server's hash would fail them. A known-answer test also pins the server's hash functions to those strings. The tests expect 422 `ASSERTION_PAYLOAD_MISMATCH` and no new `post_revisions` or `comments` row for:\n   - edit text changed after signing;\n   - a `base_version` in the body that differs from the signed one;\n   - an edit signed for post A sent to post B by the same author;\n   - comment text changed after signing.\n   An untampered edit is checked to still succeed.\n\n3. **The schema test now actually exercises the uniqueness rule on `post_revisions`.** It seeds a POST_EDIT assertion and inserts revision 2 with it, which succeeds. It then inserts revision 3 with the same assertion id and the same content hash and requires exactly error 23505 (unique violation). With the type and hash matching, only the uniqueness constraint can reject that insert, so removing it would now fail the test.\n\nFiles changed: `services/internal/social/reads.go`, the new `services/internal/social/social_tamper_test.go`, and `services/migrations/social_schema_test.go`.",
+      "last_verify": "$ make test-social\nexit 0 (11s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet\ncd services && gofmt -l internal/social internal/graph internal/db | (! grep .) && \\\n\tgo vet ./internal/social/ ./internal/graph/ ./internal/db/ && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 ./internal/social/ ./internal/graph/ ./migrations/ && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 -run TestBlockKillSwitchEndFrameAndNewAnchor ./internal/messaging/\nok  \tpulse/services/internal/social\t7.150s\nok  \tpulse/services/internal/graph\t0.840s\nok  \tpulse/services/migrations\t2.227s\nok  \tpulse/services/internal/messaging\t1.717s\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5"
+      },
+      "spend_usd": 8.530339,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 89.555058,
+    "implementer": 93.405188,
     "planner": 5.460783,
-    "reviewer": 22.470769
+    "reviewer": 27.150977
   },
-  "spend_usd": 117.486611,
+  "spend_usd": 126.016949,
   "version": 1
 }

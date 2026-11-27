@@ -73,6 +73,10 @@ const (
 	HandleTaken Code = "HANDLE_TAKEN"
 	// OTPInvalid: wrong, expired or already-used onboarding code (§6.3).
 	OTPInvalid Code = "OTP_INVALID"
+	// ReplyDepthExceeded: a reply to a reply (comments are one level deep).
+	ReplyDepthExceeded Code = "REPLY_DEPTH_EXCEEDED"
+	// RestoreExpired: the 30-day soft-delete restore window has passed.
+	RestoreExpired Code = "RESTORE_EXPIRED"
 )
 
 var statusOf = map[Code]int{
@@ -92,7 +96,7 @@ var statusOf = map[Code]int{
 	CallNotRinging: 410, CallPlaceHashMismatch: 422, CallNotPermitted: 403,
 	BadRequest: 400, NotFound: 404, MethodNotAllowed: 405,
 	PayloadTooLarge: 413, Internal: 500, Conflict: 409, HandleTaken: 409,
-	OTPInvalid: 400,
+	OTPInvalid: 400, ReplyDepthExceeded: 422, RestoreExpired: 410,
 }
 
 // Status returns the fixed HTTP status for a code (500 for unknown codes).

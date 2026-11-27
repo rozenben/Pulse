@@ -27,6 +27,7 @@ import (
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/grace"
+	"pulse/services/internal/graph"
 	"pulse/services/internal/keydir"
 	"pulse/services/internal/keystore"
 	"pulse/services/internal/messaging"
@@ -36,6 +37,7 @@ import (
 	"pulse/services/internal/redisx"
 	"pulse/services/internal/server"
 	"pulse/services/internal/session"
+	"pulse/services/internal/social"
 	"pulse/services/migrations"
 )
 
@@ -158,6 +160,15 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	graphSvc, err := graph.New(graph.Deps{Pool: pool, Clock: clk, Gateway: gw, Limiter: limiter,
+		OnBlock: graceSvc.OnBlock})
+	if err != nil {
+		return err
+	}
+	socialSvc, err := social.New(social.Deps{Pool: pool, Clock: clk, Exec: exec, Gateway: gw, Limiter: limiter})
+	if err != nil {
+		return err
+	}
 
 	archiveKey, err := ks.SigningKey("audit-archive")
 	if err != nil {
@@ -181,7 +192,8 @@ func run(args []string) error {
 	handler := server.New(server.Deps{
 		Reaper: jobs,
 		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc, Gateway: gw, Keys: keySvc,
-		Mounts: []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount},
+		Mounts: []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount,
+			graphSvc.Mount, socialSvc.Mount},
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err

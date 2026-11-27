@@ -37,6 +37,7 @@ import (
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/grace"
+	"pulse/services/internal/graph"
 	"pulse/services/internal/jcs"
 	"pulse/services/internal/keydir"
 	"pulse/services/internal/messaging"
@@ -45,6 +46,7 @@ import (
 	"pulse/services/internal/ratelimit"
 	"pulse/services/internal/server"
 	"pulse/services/internal/session"
+	"pulse/services/internal/social"
 	"pulse/services/internal/testenv"
 	"pulse/simdriver"
 )
@@ -161,7 +163,16 @@ func New(t testing.TB, o Options) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounts := []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount}
+	graphSvc, err := graph.New(graph.Deps{Pool: pool, Clock: clk, Gateway: gw, Limiter: limiter,
+		OnBlock: graceSvc.OnBlock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	socialSvc, err := social.New(social.Deps{Pool: pool, Clock: clk, Exec: s.Exec, Gateway: gw, Limiter: limiter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mounts := []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount, graphSvc.Mount, socialSvc.Mount}
 	for _, m := range o.Mounts {
 		m := m
 		mounts = append(mounts, func(mux *http.ServeMux, g *gateway.Gateway) { m(s, mux, g) })

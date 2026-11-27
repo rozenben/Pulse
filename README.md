@@ -255,6 +255,36 @@ make test-grace  # BAV grace suite + real-stack WebSocket tests
 make test-grace-client  # M15: client quick-send state machine, fallback, recipient chain checks
 ```
 
+### Social graph and content (M16: `services/internal/{graph,social}`)
+
+Session-only graph endpoints (no assertion; rate-limited):
+`POST /v1/friends/requests {user_id}`, `POST /v1/friends/requests/{user_id}/accept|decline`,
+`DELETE /v1/friends/{user_id}`, `GET /v1/friends`, `POST /v1/follows {followee_id}`,
+`DELETE /v1/follows/{id}`, `GET /v1/follows`, `POST /v1/blocks {user_id}`,
+`DELETE /v1/blocks/{user_id}`, `GET /v1/blocks`, `POST /v1/groups {name}`, `POST /v1/pages {name}`.
+A block removes follows and the friendship in both directions and ends grace chains.
+
+Gated content (server recomputes `content_hash` from the request body):
+
+- `POST /v1/posts {container_id (usr_/grp_/page_), text, media[], audience}` — `POST_CREATE`
+  (target `timeline`/`group`/`page`), hash `JCS({text, media, audience})`.
+- `PATCH /v1/posts/{id} {base_version, text, media[], audience}` — `POST_EDIT` (target `post`),
+  hash adds `base_version`. A stale version is `409 VERSION_CONFLICT` with
+  `challenge_consumed: true`. Every revision is a `post_revisions` row with its own assertion.
+- `POST /v1/comments {post_id, parent_comment_id?, text, media[]}` — `COMMENT_CREATE`
+  (target `post`, or `comment` for a reply). Replies are one level (`422 REPLY_DEPTH_EXCEEDED`).
+- Session-only: `DELETE /v1/posts/{id}`, `DELETE /v1/comments/{id}` and `POST …/restore`
+  (30 days, then `410 RESTORE_EXPIRED`); reads `GET /v1/posts/{id}[/revisions|/comments]`,
+  `GET /v1/users/{id}/posts`, `GET /v1/groups/{id}/posts`.
+
+Schema triggers refuse any `posts`/`post_revisions`/`comments` row whose `assertion_id`
+has no matching verified `action_assertions` row (type, author, content hash). Writes run under
+the `pulse_social` / `pulse_graph` DB roles, each granted only its own tables.
+
+```
+make test-social
+```
+
 ### Device simulator (`pulse-sim`)
 
 A software phone standing in for the native iOS/Android apps (see

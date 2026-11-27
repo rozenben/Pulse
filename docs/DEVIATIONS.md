@@ -441,3 +441,28 @@ These fill gaps the design leaves open; each picks the stricter option.
 - **Forged-chain tests** use a test-held ASK and GK for a rogue sender (the
   simulator refuses to sign out-of-policy chains). Capsules for these tests
   still travel over the sender device's real ratchet session.
+
+
+## M16: social graph, posts, edits and comments
+
+- **Migration number.** The milestone names `migrations/0006_social.sql`; 0006 was already
+  taken (`0006_keys.sql`), so the social schema is `services/migrations/0010_social.sql`.
+- **Containers are minimal.** Groups (`social_groups`, `social_group_members`) and pages
+  (`pages`) exist only as far as posting permissions need: profile = own timeline only,
+  group = member, page = owner. Group membership changes are out of scope here.
+- **Trigger instead of FK to `action_assertions`.** Non-message assertions are purged after
+  13 months while posts are durable, so a FK would block the purge. Instead a BEFORE INSERT
+  trigger requires a matching verified assertion row (same type, author and content hash,
+  single, batch index 0) at write time; content columns are immutable except through a new,
+  individually asserted revision. `assertion_id` is `NOT NULL UNIQUE` on all three tables.
+- **DB roles.** `pulse_social` and `pulse_graph` are `NOLOGIN` roles that the single dev
+  process assumes with `SET LOCAL ROLE` inside its write transactions; each is granted write
+  only on its own tables (neither can write assertion tables). Production would use separate
+  login roles per service. Other services still use the owner connection (see earlier notes).
+- **Blocked commenter.** A comment on a post whose author has a block with the commenter is
+  `403 FORBIDDEN_TARGET`; other invisible posts (friends-only, deleted) return `404` so their
+  existence does not leak. Blocked users get 404 on reads.
+- **New problem codes.** `422 REPLY_DEPTH_EXCEEDED` (reply to a reply) and
+  `410 RESTORE_EXPIRED` (restore after 30 days); the design names none for these.
+- **Block endpoints moved** from the grace service to the graph service (same paths); grace
+  receives an `OnBlock` hook to end chains.

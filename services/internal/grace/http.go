@@ -21,8 +21,6 @@ import (
 func (s *Service) Mount(mux *http.ServeMux, gw *gateway.Gateway) {
 	gw.HandleGated(mux, "POST /v1/grace/policy", s.httpSetPolicy)
 	gw.HandleRead(mux, "GET /v1/conversations/{id}/grace", s.httpEffective)
-	gw.HandleRead(mux, "POST /v1/blocks", s.httpBlock)
-	gw.HandleRead(mux, "DELETE /v1/blocks/{user_id}", s.httpUnblock)
 	if s.d.DevEndpoints && s.d.Limits != nil {
 		mux.HandleFunc("POST /v1/dev/grace/limits", s.httpDevLimits)
 	}
@@ -146,60 +144,14 @@ func (s *Service) httpEffective(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// httpBlock is POST /v1/blocks {user_id} (session-only, §2.3). A block ends
-// grace chains between the two users in both directions at once (INV-26).
-func (s *Service) httpBlock(w http.ResponseWriter, r *http.Request) {
-	p, ok := principal(w, r)
-	if !ok {
-		return
-	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
-	if err != nil {
-		fail(w, r, problem.New(problem.BadRequest, "unreadable body"))
-		return
-	}
-	var b struct {
-		UserID string `json:"user_id"`
-	}
-	if err := decodeStrict(raw, &b); err != nil {
-		fail(w, r, err)
-		return
-	}
-	other, err := ids.ParseKind(b.UserID, ids.User)
-	if err != nil || other == p.UserID {
-		fail(w, r, problem.New(problem.BadRequest, "user_id must name another user"))
-		return
-	}
-	if _, err := s.d.Pool.Exec(r.Context(), `INSERT INTO blocks (blocker_id, blocked_id, created_at)
-		SELECT $1, u.id, $3 FROM users u WHERE u.id = $2 ON CONFLICT DO NOTHING`, p.UserID, other, s.now()); err != nil {
-		fail(w, r, err)
-		return
-	}
-	me, them := ids.Wire(ids.User, p.UserID), ids.Wire(ids.User, other)
-	ctx := context.WithoutCancel(r.Context())
+// OnBlock is the graph service's block hook: a block ends grace chains
+// between the two users in both directions at once (INV-26). The block
+// endpoints themselves live in services/graph.
+func (s *Service) OnBlock(ctx context.Context, blocker, blocked ids.UUID) {
+	me, them := ids.Wire(ids.User, blocker), ids.Wire(ids.User, blocked)
+	ctx = context.WithoutCancel(ctx)
 	s.endChains(ctx, bavclient.GraceEndRequest{UserID: me, PeerUserID: them, Reason: "blocked"})
 	s.endChains(ctx, bavclient.GraceEndRequest{UserID: them, PeerUserID: me, Reason: "blocked"})
-	// The response is the same whether or not the user exists.
-	gateway.WriteJSON(w, http.StatusOK, map[string]any{"blocked_user_id": them})
-}
-
-// httpUnblock is DELETE /v1/blocks/{user_id}.
-func (s *Service) httpUnblock(w http.ResponseWriter, r *http.Request) {
-	p, ok := principal(w, r)
-	if !ok {
-		return
-	}
-	other, err := ids.ParseKind(r.PathValue("user_id"), ids.User)
-	if err != nil {
-		fail(w, r, problem.New(problem.BadRequest, "user id is malformed"))
-		return
-	}
-	if _, err := s.d.Pool.Exec(r.Context(), `DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2`,
-		p.UserID, other); err != nil {
-		fail(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // httpDevLimits is POST /v1/dev/grace/limits {x_max, y_max} (dev/test

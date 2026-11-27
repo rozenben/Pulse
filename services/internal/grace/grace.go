@@ -8,8 +8,8 @@
 //     grace.policy frames sync the user's devices and their DIRECT peers.
 //   - GET /v1/conversations/{id}/grace: the peer's effective policy, its
 //     current policy_version and the X_eff / Y_eff a sender may request.
-//   - POST /v1/blocks and DELETE /v1/blocks/{user_id} (session-only): a
-//     block ends grace chains between the two users in both directions.
+//   - OnBlock (wired as the graph service's block hook): a block ends
+//     grace chains between the two users in both directions.
 //   - POST /v1/dev/grace/limits (dev/test only): the runtime system
 //     maximums; (0, 0) is the kill switch.
 //
