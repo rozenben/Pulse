@@ -191,6 +191,9 @@ def run(max_milestones=0, budget_usd=0.0):
     state = State()
     state.data["paused"] = None
     try:
+        bal = llm.balance()
+        if bal is not None and bal < config.MIN_BALANCE_USD:
+            raise llm.OutOfFunds(f"wallet balance ${bal:.2f} is below the ${config.MIN_BALANCE_USD:.2f} floor")
         plan = planner.ensure_plan(state)
         if not state.data.get("plan_committed"):
             state.data["plan_committed"] = True
@@ -204,6 +207,9 @@ def run(max_milestones=0, budget_usd=0.0):
                 return config.EXIT_PROGRESS
             if max_milestones and count >= max_milestones:
                 return config.EXIT_PROGRESS
+            bal = llm.balance()
+            if bal is not None and bal < config.MIN_BALANCE_USD:
+                raise llm.OutOfFunds(f"wallet balance ${bal:.2f} is below the ${config.MIN_BALANCE_USD:.2f} floor")
             m = next_milestone(state, plan)
             if m is None:
                 blocked = [mid for mid, s in state.data["milestones"].items() if s["status"] == "blocked"]

@@ -131,6 +131,9 @@ def call(state, role, *, model, system, messages, tools=None, tool_choice=None,
 
 def probe():
     """Cheap request to see whether the API accepts requests. Returns 'ok', 'funds', 'auth' or 'error: …'."""
+    b = balance()
+    if b is not None and b < config.MIN_BALANCE_USD:
+        return "funds"
     try:
         call(None, "probe", model=config.MODELS["probe"], system="Reply with OK.",
              messages=[{"role": "user", "content": "ping"}], max_tokens=5, thinking=0)
@@ -141,6 +144,14 @@ def probe():
         return "auth"
     except Exception as e:
         return f"error: {e}"
+
+
+def balance():
+    """Available wallet balance in USD (needs the account:read scope), or None if it can't be read."""
+    try:
+        return float(_get_json("/v1/account/balance")["available_usd"])
+    except Exception:
+        return None
 
 
 def account():

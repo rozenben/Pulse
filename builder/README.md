@@ -57,7 +57,7 @@ Shell commands run by the coding agent get an environment with no API key, and t
 ## Durability, pausing and resuming
 
 - `buildstate/state.json`, `plan.json` and `digest.md` are committed with every milestone, so a fresh session can resume from the branch. Logs and per-call usage are local only, in `buildstate/logs/` and `usage.jsonl`.
-- **Out of funds.** When the API reports insufficient funds (HTTP 402, or an error that mentions balance, credit or top-up), the run saves state, commits the work in progress, pushes, and exits with `75`. The next `run` resumes the same milestone at the same stage, and an interrupted attempt does not count against the attempt limit.
+- **Out of funds.** Before each milestone the builder reads the wallet balance (needs the `account:read` scope) and pauses if it is below `PULSE_MIN_BALANCE_USD` (default $3). Likewise, when the API reports insufficient funds (HTTP 402, or an error that mentions balance, credit or top-up), the run saves state, commits the work in progress, pushes, and exits with `75`. The next `run` resumes the same milestone at the same stage, and an interrupted attempt does not count against the attempt limit.
 - Transient errors (overloaded, rate limits, 5xx responses, dropped streams) are retried with backoff.
 
 ## Cost

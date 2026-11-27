@@ -17,8 +17,9 @@ def cmd_doctor(_):
     pr = llm.pricing()
     for role, model in config.MODELS.items():
         check(f"model for {role}: {model}", model in pr, "" if model in pr else "not in the API's model list")
-    acct = llm.account()
-    print(f"  [info] account/balance: {json.dumps(acct)[:300] if acct else 'not readable (key lacks the account:read scope; optional)'}")
+    bal = llm.balance()
+    print(f"  [info] wallet balance: {'$%.2f' % bal if bal is not None else 'not readable (key lacks the account:read scope; optional)'}"
+          f" (builder pauses below ${config.MIN_BALANCE_USD:.2f})")
     from . import gitops
     b = gitops.branch()
     check("on a non-default git branch", b not in ("main", "master"), b)
@@ -55,7 +56,8 @@ def cmd_status(_):
     from .state import State, load_plan
     st, plan = State(), load_plan()
     d = st.data
-    print(f"phase: {d['phase']}   spend: ${d['spend_usd']:.2f} {json.dumps(d['spend_by_role'])}")
+    bal = llm.balance()
+    print(f"phase: {d['phase']}   spend: ${d['spend_usd']:.2f} {json.dumps(d['spend_by_role'])}   wallet: {'$%.2f' % bal if bal is not None else 'n/a'}")
     if d.get("paused"):
         print(f"PAUSED: {d['paused']}")
     if not plan:
