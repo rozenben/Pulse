@@ -54,9 +54,9 @@ def _log(path, record):
 
 def run_agent(state, *, role, model, system_text, task, log_path, max_turns=None):
     system = [{"type": "text", "text": system_text, "cache_control": {"type": "ephemeral"}}]
-    messages = [{"role": "user", "content": task}]
-    nudges = 0
     max_turns = max_turns or config.MAX_AGENT_TURNS
+    messages = [{"role": "user", "content": task + f"\n\n(You have up to {max_turns} tool turns for this attempt.)"}]
+    nudges = 0
     for turn in range(1, max_turns + 1):
         m = llm.call(state, role, model=model, system=system, messages=_with_cache_marker(messages), tools=tools.SCHEMAS)
         content = _blocks(m.content)

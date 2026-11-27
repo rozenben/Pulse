@@ -101,6 +101,7 @@ def run_milestone(state, plan, m):
     resume_stage = ms.get("stage")
     state.save()
     while True:
+        incomplete_note = ""
         if resume_stage in ("verify", "review"):
             stage_start, resume_stage = resume_stage, None
         else:
@@ -122,6 +123,11 @@ def run_milestone(state, plan, m):
             res = run_agent(state, role="implementer", model=model,
                             system_text=_system_text("implementer.md"), task=task, log_path=log)
             ms["last_summary"] = res.summary[:4000]
+            if res.status == "incomplete":
+                incomplete_note = (f"Your previous attempt stopped before calling `finish` ({res.summary[:300]}). "
+                                   "Its files are still in the working tree: continue from them rather than starting over, "
+                                   "and make sure the verify commands exist and pass.\n\n")
+                state.event(f"{m['id']}: attempt {ms['attempts']} stopped before finishing ({res.summary[:80]})")
             if res.status == "blocked":
                 ms.update(status="blocked", blocker=res.blocker or res.summary, stage=None)
                 state.event(f"{m['id']}: BLOCKED: {ms['blocker'][:300]}")
@@ -134,7 +140,7 @@ def run_milestone(state, plan, m):
             ok, report = verify(m)
             ms["last_verify"] = report[-6000:]
             if not ok:
-                ms["feedback"] = "Verification failed:\n" + tools.truncate(report, 10000)
+                ms["feedback"] = incomplete_note + "Verification failed:\n" + tools.truncate(report, 10000)
                 state.event(f"{m['id']}: verification failed")
                 continue
             stage_start = "review"

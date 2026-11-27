@@ -20,7 +20,7 @@ MODELS = {
     "probe": os.environ.get("PULSE_MODEL_PROBE", "claude-haiku-5.5"),
 }
 
-MAX_AGENT_TURNS = int(os.environ.get("PULSE_MAX_AGENT_TURNS", 80))   # tool turns per implementation attempt
+MAX_AGENT_TURNS = int(os.environ.get("PULSE_MAX_AGENT_TURNS", 140))   # tool turns per implementation attempt
 MAX_ATTEMPTS = int(os.environ.get("PULSE_MAX_ATTEMPTS", 4))          # implement→verify→review cycles per milestone
 ESCALATE_AFTER = int(os.environ.get("PULSE_ESCALATE_AFTER", 2))      # failed attempts before switching to the escalation model
 MAX_FIXUPS = int(os.environ.get("PULSE_MAX_FIXUPS", 6))              # extra milestones created to fix final acceptance
