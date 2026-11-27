@@ -18,7 +18,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web \
-        test-sim test-scripts test-platform clean
+        test-sim test-scripts test-platform test-bav build-bav clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -41,7 +41,7 @@ keys: ## Generate dev keys into .dev/keys (gitignored)
 
 build: build-rust build-go build-web ## Build everything
 
-test: dev-up test-scripts test-rust test-wasm test-sim test-go test-web ## All unit + integration tests
+test: dev-up test-scripts build-bav test-rust test-wasm test-sim test-go test-web ## All unit + integration tests
 	@echo "make test: all suites passed"
 
 acceptance: dev-up ## End-to-end scenario suite
@@ -76,6 +76,13 @@ test-sim: ## Device simulator: Rust unit tests + Go driver tests against the CLI
 	cargo test -p pulse-sim --quiet
 	cargo build -p pulse-sim -p pulse-cli --quiet
 	cd tests/simdriver && go test -count=1 ./...
+build-bav: ## Build the BAV binary (target/debug/pulse-bav)
+	cargo build -p pulse-bav --quiet
+test-bav: dev-up build-bav ## BAV: challenge service + VerifyAndConsume (Rust) and the Go bavclient against the real binary
+	scripts/gen-dev-keys.sh
+	cargo test -p pulse-bav --quiet
+	cd services && PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
+		go test -count=1 ./internal/bavclient/ ./internal/jcs/ ./migrations/
 lint-rust:
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets --quiet -- -D warnings

@@ -45,6 +45,9 @@ p256_key kt-log
 secret32 keystore-master.hex
 # TURN credential HMAC secret (§18.2, 10-minute credentials).
 secret32 turn-hmac.hex
+# BAV internal-RPC caller allow-list: one shared HMAC key per caller.
+secret32 bav-caller-pulsed.hex
+secret32 bav-caller-test.hex
 
 # Dev/test attestation root CA. The simulator issues device attestation
 # certificates under it. Production config never trusts it.

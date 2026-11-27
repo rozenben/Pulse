@@ -42,7 +42,7 @@ make help         # all targets
 ```
 
 Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
-`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-platform`, `test-go`, `test-web`, `test-scripts`.
+`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-platform`, `test-bav`, `test-go`, `test-web`, `test-scripts`.
 
 ### Go platform and `pulsed`
 
@@ -82,6 +82,30 @@ and the web client. `assertions.json` is checked byte-for-byte by
 services and tests load automatically (process env vars override it). Tests
 use `pulse_test` and Redis DB 1. Under `make test`, `PULSE_REQUIRE_INFRA=1`
 turns missing infrastructure into a failure instead of a skip.
+
+### BAV (`crates/pulse-bav`)
+
+The Biometric Attestation Verifier is a stand-alone Rust service with an
+internal HTTP/JSON RPC (default `127.0.0.1:7471`, `PULSE_BAV_ADDR`):
+
+| Route | Purpose |
+|---|---|
+| `POST /internal/v1/challenges` | 1–5 challenges (32 B, 120 s) bound to (user, credential, action/mgmt type); ≤ 5 outstanding, 120/min per credential |
+| `POST /internal/v1/verify` | `VerifyAndConsume`: ordered §4.6 checklist, `GETDEL`, `seq` CAS, idempotency, persist with `bav_receipt_sig`, 5 s verification token, `next_challenge` |
+| `POST /internal/v1/credentials/invalidate` | Push invalidation of the ≤ 5 s credential status cache |
+| `GET /internal/v1/health`, `/internal/v1/keys` | Liveness; receipt and token public keys (SPKI) |
+
+Every request must carry `X-Pulse-Caller`, `X-Pulse-Ts` and
+`X-Pulse-Sig = HMAC-SHA256(.dev/keys/bav-caller-<name>.hex, ts\nMETHOD\npath\nhex(sha256(body)))`;
+unknown callers get `401 CALLER_UNAUTHORIZED`. Go write services use
+`services/internal/bavclient`, which accepts a verdict only as an unexpired
+(< 5 s) token bound to the digest it recomputed itself, and turns every
+transport or token failure into `503 BAV_UNAVAILABLE`.
+
+```sh
+make test-bav                                    # Rust checklist tests + Go client against the real binary
+PULSE_ENV=dev cargo run -q -p pulse-bav          # reads .dev/env and .dev/keys
+```
 
 ### Device simulator (`pulse-sim`)
 

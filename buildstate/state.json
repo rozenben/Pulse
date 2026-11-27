@@ -83,6 +83,30 @@
     {
       "e": "M05: done (spend so far $24.06)",
       "t": "2026-11-27T17:59:17Z"
+    },
+    {
+      "e": "M06: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T17:59:20Z"
+    },
+    {
+      "e": "M06: verification failed",
+      "t": "2026-11-27T18:19:46Z"
+    },
+    {
+      "e": "M06: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T18:19:46Z"
+    },
+    {
+      "e": "M06: reviewer requested 3 change(s)",
+      "t": "2026-11-27T18:28:55Z"
+    },
+    {
+      "e": "M06: implement, attempt 3/4 with claude-fable-5.2",
+      "t": "2026-11-27T18:28:55Z"
+    },
+    {
+      "e": "M06: done (spend so far $37.91)",
+      "t": "2026-11-27T18:33:52Z"
     }
   ],
   "fixups": 0,
@@ -167,6 +191,7 @@
     "M05": {
       "attempts": 1,
       "base_commit": "8c0a1132f1832b0623e15c648db0cb6c18bfb64f",
+      "commit": "041ebfff6a023257e0dedc5deaf45e866063da0e",
       "feedback": null,
       "finished_at": "2026-11-27T17:59:17Z",
       "last_review": {
@@ -182,16 +207,37 @@
       "spend_usd": 3.703329,
       "stage": null,
       "status": "done"
+    },
+    "M06": {
+      "attempts": 3,
+      "base_commit": "041ebfff6a023257e0dedc5deaf45e866063da0e",
+      "feedback": null,
+      "finished_at": "2026-11-27T18:33:52Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "Every M06 acceptance criterion is met in code and covered by negative tests that exercise the real checks. I read the full diff plus the truncated Go client, token verifier, migration and their tests, and spot-checked the pre-existing `pulse-core` envelope and signature paths; I did not re-run anything beyond the supplied `make test-bav` result.\n\nWhat I confirmed:\n- **Checklist order** in `verify.rs::verify_inner` matches \u00a74.6: schema, actor, credential, byte-equal JCS reconstruction, `GETDEL`, freshness, low-S signature, seq CAS, idempotency, persist.\n- **Rejections** go to `pulse.audit` only; no assertion or consumed-challenge row is written.\n- **Durable backstop** is the `consumed_challenges` primary key plus `UNIQUE (challenge_id, batch_index)`, and `durable_backstop_rejects_reuse_after_redis_restore` proves the constraint fires when Redis is bypassed.\n- **Credential states**: all five ineligible states are rejected at both verify and issuance in the Rust tests.\n- **Go client**: refuses expired, over-5-second, wrong-digest, wrong-audience, foreign-key and high-S tokens, and fails closed to `503 BAV_UNAVAILABLE`.\n- **Production policy**: `DEV_TEST_ATTESTED` credentials and the dev clock route are refused when `PULSE_ENV` is production or unset.\n- **Secrets**: caller, receipt and token keys are generated into the gitignored `.dev/keys`.\n\nNon-blocking observations:\n1. **Challenge burn before binding check.** `redis_store.rs::consume` deletes the challenge before `verify_inner` checks its binding or the signature. Any enrolled user who learns another user's `challenge_id` can burn it. IDs are unguessable, so this is a denial-of-service only; a Lua check-then-delete on user and credential would close it.\n2. **False regression flag after Redis restore.** If Redis loses a consumption and the same envelope is retried, the `GETDEL` succeeds and the seq CAS then fails, flagging the credential and returning `ASSERTION_COUNTER_REGRESSION`. Consulting `consumed_challenges` for an identical digest before the CAS would return the stored result instead.\n3. **Unreachable step 9 same-digest branch.** The same-digest idempotency path in `verify_inner` cannot be reached, because an identical digest implies the same consumed challenge and is already served by `challenge_miss`. It is harmless.\n4. **Audit detail text.** `assertion.rejected` events include `e.detail`, which for malformed envelopes carries serde or core error text and may echo client-supplied field names. Consider a fixed detail per code to keep INV-43 airtight.\n5. **Go integration coverage.** `TestBAVIntegrationRejections` omits `HOLD`, and for the other ineligible states asserts only that issuance returns some error. The Rust suite covers the exact codes; tightening the Go test would be cheap.\n6. **Integration test skip.** `integration_test.go` skips when the binary is absent unless `PULSE_REQUIRE_BAV=1`. `make test-bav` sets it; `make test` builds the binary first, but setting the variable in `test-go` as well would guarantee no silent skip.\n7. **Second JCS implementation.** `services/internal/jcs` duplicates the Rust canonicalizer. Divergence fails closed through a digest mismatch, but cross-implementation test vectors would be worth adding.",
+        "verdict": "approve"
+      },
+      "last_summary": "All three review points are addressed with new tests, and `make test-bav` passes (Rust: 20 existing + 8 new BAV tests; Go: bavclient, jcs and migrations packages). I did not mutation-test the new tests (e.g. by removing the clamp or a constraint) to confirm each one fails when its guard is removed.\n\nOne real gap surfaced while writing them: in production config, challenge issuance still handed a challenge to a `DEV_TEST_ATTESTED` credential (verify already refused it). `issue_inner` in `verify.rs` now returns `ATTESTATION_REJECTED` for it.\n\n**1. Credential status cache (INV-19)** \u2014 `crates/pulse-bav/tests/hardening.rs`, plus one Go test against the real binary:\n- **Push invalidation:** with a 5 s cache, accept once, set the credential to REVOKED or FROZEN, confirm the stale status is still served, call the invalidate route, then both issuance and verify are rejected at once and the row count stays at 1.\n- **TTL expiry:** with a 300 ms cache and no invalidate, both are rejected after the TTL has elapsed.\n- **Cap:** a configured 60 s TTL is capped at 5 s in `CredCache`, in `App::new`, and in the `PULSE_BAV_CRED_CACHE_MS` config clamp.\n- **Go:** `TestBAVIntegrationCacheInvalidation` starts the BAV with `PULSE_BAV_CRED_CACHE_MS=60000` and exercises `InvalidateCredential` the same way.\n\n**2. Durable single-use backstop and 0003 constraints (INV-5, INV-10)**\n- **BAV:** after an accepted assertion, the `chal:{id}` Redis record is restored and the burnt marker deleted; a different, validly signed payload on that challenge gets `CHALLENGE_ALREADY_USED` and there is still exactly one assertion row. The test asserts the error detail that only `Db::persist`'s unique-violation mapping produces, so it does reach the database constraint.\n- **Schema:** new `services/migrations/assertions_schema_test.go` covers both assertion tables: duplicate `challenge_id`, duplicate `(user_id, client_action_id)`, duplicate primary key, NULL `bav_receipt_sig`, `uv_verified = false`, out-of-range `batch_index`, and UPDATE refused by the immutability trigger (with `resource_id` write-once). It also checks the `consumed_challenges` and `assertion_idempotency` primary keys.\n\n**3. Fail-closed and production policy (INV-2, INV-13)**\n- **Dead Redis / dead Postgres:** an `App` pointed at an unreachable store returns `BAV_UNAVAILABLE` from both `issue_challenges` and `verify_and_consume` and writes no row. In the dead-Postgres case the same assertion is accepted afterwards by a healthy BAV; that follow-up is not done for the dead-Redis case.\n- **Production env:** a `DEV_TEST_ATTESTED` credential gets `ATTESTATION_REJECTED` on verify and issuance with no row written; `POST /internal/v1/dev/clock` returns `NOT_FOUND` and leaves the offset at 0.\n\nSmall supporting changes to make this testable: `Config::from_lookup` (injectable variable lookup), `CredCache::ttl()`, `rpc::route` made public, an `app_with(env, cache_ms, db, redis)` test helper, and `startBAV` accepting extra env vars. README and `docs/DEVIATIONS.md` were not updated in this pass.\n\nThe new Rust test file takes about 8 s, which I assume is mostly connection timeouts in the dead-store tests.",
+      "last_verify": "$ make test-bav\nexit 0 (11s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\ncargo build -p pulse-bav --quiet\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo test -p pulse-bav --quiet\n\nrunning 1 test\n.\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 20 tests\n....................\ntest result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s\n\n\nrunning 8 tests\n........\ntest result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.22s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\ncd services && PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 ./internal/bavclient/ ./internal/jcs/ ./migrations/\nok  \tpulse/services/internal/bavclient\t1.002s\nok  \tpulse/services/internal/jcs\t0.004s\nok  \tpulse/services/migrations\t0.959s\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5",
+        "3": "claude-fable-5.2"
+      },
+      "spend_usd": 13.851131,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 12.468587,
+    "implementer": 21.312129,
     "planner": 5.460783,
-    "reviewer": 6.133825
+    "reviewer": 11.141414
   },
-  "spend_usd": 24.063196,
+  "spend_usd": 37.914328,
   "version": 1
 }

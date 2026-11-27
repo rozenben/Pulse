@@ -171,3 +171,39 @@ These fill gaps the design leaves open; each picks the stricter option.
 - **User status** keeps the §10.1 values; account freeze is `users.frozen_at`
   rather than a status value, so a freeze never alters the onboarding state
   machine (hold clocks keep running, INV-16).
+
+## 8. BAV choices (crates/pulse-bav, M06)
+
+- **Transport.** The BAV's gRPC/mTLS interface (§8.3) is an internal
+  HTTP/JSON RPC on loopback. Caller allow-listing uses one shared HMAC key per
+  caller (`.dev/keys/bav-caller-<name>.hex`) over timestamp, method, path and
+  body hash, ±30 s, constant-time comparison. It stands in for SPIFFE identities.
+- **Migration number.** The assertion tables live in
+  `services/migrations/0003_assertions.sql` (0002 was already taken by
+  sessions in M05).
+- **Verification token** (`PULSE-BAV-VT-v1`): JCS claims plus an ECDSA P-256
+  signature from the `bav-vtoken` key, lifetime 5 s, bound to `digest`,
+  caller (`aud`), user, device, credential and action type. The Go client
+  refuses a token at or after `exp_ms`, a token with a lifetime over 5 s, or
+  one whose claims do not match its own recomputed digest. It also refuses a
+  token minted for another caller.
+- **Receipt** (`PULSE-BAV-RCPT-v1`): ECDSA P-256 by `bav-receipt` over
+  `JCS({v, assertion_id, batch_index, digest, content_hash, verified_at})`.
+  There is one receipt per stored row.
+- **Challenge records.** `chal:{id}` is consumed by `GETDEL`. A short-lived
+  `chal:burnt:{id}` marker and the durable `consumed_challenges` row
+  distinguish a replay (`409 CHALLENGE_ALREADY_USED`, or the stored result for
+  an identical digest) from an expired challenge (`410`) and an unknown one
+  (`404`). A challenge whose binding (user, credential, type) differs is
+  reported as `CHALLENGE_UNKNOWN`, the stricter reading, because it reveals
+  nothing about challenges issued to others. An endpoint type that differs
+  from the signed type is `403 ASSERTION_ACTION_MISMATCH`.
+- **Ineligible credentials** cannot obtain challenges either, which is
+  stricter than the design: a PENDING/HOLD credential gets
+  `CREDENTIAL_ON_HOLD`, and a frozen, invalidated or revoked one gets
+  `CREDENTIAL_REVOKED`.
+- **Counter regression** sets `credentials.flagged_at` and publishes
+  `credential.counter_regression` to `pulse.security` for user notification.
+- **Rejections** publish `assertion.rejected` to `pulse.audit`. The event
+  carries the code, the ids and the action type only, never the signature,
+  the payload or content. No assertion or consumed-challenge row is written.

@@ -13,12 +13,15 @@
 //! * [`envelope`] — the §11.2 wire envelope;
 //! * [`sealed`] — Sealed Content `C`, padding, commitment, Key Capsule (§7.2, D-19);
 //! * [`evidence`] — the §17.9 evidence tuple and byte-exact rebuild of `C`;
+//! * [`cose`] — canonical COSE_Key storage form of credential keys;
+//! * [`receipt`] — BAV receipt (`bav_receipt_sig`) format;
 //! * [`verify`] — recipient checks 1–4 of §7.3 and grace-chain links (§5.6.3).
 
 #![forbid(unsafe_code)]
 
 pub mod attestation;
 pub mod content;
+pub mod cose;
 pub mod digest;
 pub mod encoding;
 pub mod enrollment;
@@ -28,6 +31,7 @@ pub mod evidence;
 pub mod ids;
 pub mod jcs;
 pub mod payload;
+pub mod receipt;
 pub mod sealed;
 pub mod sig;
 pub mod types;

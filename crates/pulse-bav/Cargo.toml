@@ -6,5 +6,30 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "pulse-bav"
+path = "src/main.rs"
+
 [dependencies]
 pulse-core.workspace = true
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "pem", "std", "alloc"] }
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+subtle = "2"
+rand_core = { version = "0.6", features = ["getrandom"] }
+uuid = { version = "1", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+postgres = { version = "0.19", features = ["with-uuid-1", "with-serde_json-1"] }
+r2d2 = "0.8"
+r2d2_postgres = "0.18"
+redis = { version = "0.27", default-features = false, features = ["r2d2", "script"] }
+tiny_http = "0.12"
+log = "0.4"
+
+[dev-dependencies]
