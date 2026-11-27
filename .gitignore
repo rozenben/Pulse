@@ -1,0 +1,6 @@
+# pulse-builder runtime files (state.json, plan.json and digest.md are committed on purpose)
+buildstate/logs/
+buildstate/usage.jsonl
+buildstate/pricing.json
+buildstate/*.tmp
+__pycache__/

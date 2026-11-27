@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Entry point: builder/pb <command> [options]. See builder/README.md.
+exec env PYTHONPATH="$(cd "$(dirname "$0")" && pwd)" python3 -m pulse_builder "$@"
