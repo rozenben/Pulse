@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 use std::net::TcpStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pulse_core::encoding::{b64url_encode, Sha256Hash};
 use pulse_core::ledger::{verify_credentials_response, LedgerView};
@@ -18,7 +18,9 @@ use tungstenite::client::IntoClientRequest;
 use tungstenite::http::HeaderValue;
 use tungstenite::{Message, WebSocket};
 
-use crate::api::{Api, Challenge, ConversationInfo, InboxItem, Incoming, Notice, SendAck};
+use crate::api::{
+    Api, Challenge, ConversationInfo, GraceInfo, InboxItem, Incoming, Notice, SendAck, ServerEvent,
+};
 use crate::error::{ClientError, Result};
 
 const WS_TIMEOUT: Duration = Duration::from_secs(15);
@@ -31,7 +33,10 @@ pub struct HttpApi {
     ws: Option<WebSocket<TcpStream>>,
     /// Frames that arrived while waiting for another reply.
     buffered: Vec<Incoming>,
+    /// Unsolicited grace frames (`grace.ended`, `grace.policy`).
+    events: Vec<ServerEvent>,
     next_id: u64,
+    started: Instant,
 }
 
 fn now_ms() -> i64 {
@@ -68,7 +73,9 @@ impl HttpApi {
             dpop,
             ws: None,
             buffered: Vec::new(),
+            events: Vec::new(),
             next_id: 1,
+            started: Instant::now(),
         }
     }
 
@@ -195,6 +202,15 @@ impl HttpApi {
                 self.buffered.push(Incoming::Notice(n));
                 Ok(true)
             }
+            Some(op @ ("grace.ended" | "grace.policy"))
+                if f["id"].as_str().unwrap_or("").is_empty() =>
+            {
+                self.events.push(ServerEvent {
+                    op: op.to_string(),
+                    d: f["d"].clone(),
+                });
+                Ok(true)
+            }
             _ => Ok(false),
         }
     }
@@ -217,6 +233,59 @@ impl HttpApi {
                 }
                 return Ok(f);
             }
+        }
+    }
+
+    /// Send one raw frame on this session's WebSocket and wait for its
+    /// reply (used by tests to model a stolen token on another connection).
+    pub fn raw_request(&mut self, op: &str, d: Value) -> Result<Value> {
+        let id = self.send_frame(op, d)?;
+        self.await_reply(&id)
+    }
+
+    fn ws_ack(&mut self, op: &str, body: &Value) -> Result<SendAck> {
+        let f = self.raw_request(op, body.clone())?;
+        if f["op"] != "message.ack" {
+            return Err(transport(format!("expected message.ack, got {}", f["op"])));
+        }
+        Ok(serde_json::from_value(f["d"].clone())?)
+    }
+
+    /// Read whatever frames are already waiting (bounded, short timeout)
+    /// and buffer them. Errors are ignored: a dead socket shows up at the
+    /// next request, and the server has ended the chain on close anyway.
+    fn poll_idle(&mut self) {
+        let Some(ws) = self.ws.as_mut() else { return };
+        let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(30)));
+        for _ in 0..64 {
+            let Some(ws) = self.ws.as_mut() else { break };
+            match ws.read() {
+                Ok(Message::Text(t)) => {
+                    if let Ok(f) = serde_json::from_str::<Value>(&t) {
+                        let _ = self.buffer(&f);
+                    }
+                }
+                Ok(Message::Close(_)) => {
+                    self.ws = None;
+                    break;
+                }
+                Ok(_) => continue,
+                Err(tungstenite::Error::Io(e))
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    break
+                }
+                Err(_) => {
+                    self.ws = None;
+                    break;
+                }
+            }
+        }
+        if let Some(ws) = self.ws.as_mut() {
+            let _ = ws.get_ref().set_read_timeout(Some(WS_TIMEOUT));
         }
     }
 
@@ -360,6 +429,46 @@ impl Api for HttpApi {
     fn ack_notice(&mut self, item_id: &str) -> Result<()> {
         let id = self.send_frame("notice.ack", json!({"item_id": item_id}))?;
         self.await_reply(&id).map(|_| ())
+    }
+
+    fn monotonic_ms(&self) -> i64 {
+        self.started.elapsed().as_millis() as i64
+    }
+
+    fn submit_anchor(&mut self, body: &Value) -> Result<SendAck> {
+        self.ws_ack("message.send", body)
+    }
+
+    fn submit_grace(&mut self, body: &Value) -> Result<SendAck> {
+        self.ws_ack("message.send_grace", body)
+    }
+
+    fn grace_end(&mut self) -> Result<()> {
+        if self.ws.is_none() {
+            // No socket, no chain: the server already ended it on close.
+            return Ok(());
+        }
+        self.raw_request("grace.end", json!({})).map(|_| ())
+    }
+
+    fn grace_info(&mut self, conversation_id: &str) -> Result<GraceInfo> {
+        let v = self.call(
+            "GET",
+            &format!("/v1/conversations/{conversation_id}/grace"),
+            None,
+            &[200],
+        )?;
+        Ok(serde_json::from_value(v)?)
+    }
+
+    fn set_grace_policy(&mut self, body: &Value) -> Result<Value> {
+        self.call("POST", "/v1/grace/policy", Some(body), &[200, 201])
+    }
+
+    fn take_events(&mut self) -> Vec<ServerEvent> {
+        // Pick up frames that arrived while idle (non-blocking poll).
+        self.poll_idle();
+        std::mem::take(&mut self.events)
     }
 }
 

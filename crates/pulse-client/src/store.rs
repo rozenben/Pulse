@@ -114,6 +114,10 @@ pub enum Direction {
 pub struct Sealed {
     pub text: String,
     pub evidence: EvidenceTuple,
+    /// For grace messages: the rest of the §17.9 grace evidence (the
+    /// anchor assertion and the chain back to it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace: Option<crate::store_grace::GraceEvidence>,
 }
 
 /// A stored message (decrypted).
@@ -160,7 +164,7 @@ pub struct Tombstone {
 
 /// The store.
 pub struct Store {
-    conn: Connection,
+    pub(crate) conn: Connection,
     key: [u8; 32],
 }
 
@@ -214,6 +218,7 @@ impl Store {
     fn init(conn: Connection, key: [u8; 32]) -> Result<Self> {
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         conn.execute_batch(SCHEMA)?;
+        conn.execute_batch(crate::store_grace::GRACE_SCHEMA)?;
         Ok(Store { conn, key })
     }
 
@@ -319,6 +324,11 @@ impl Store {
 
     pub fn message(&self, message_id: &str) -> Result<Option<StoredMessage>> {
         Ok(self.query("WHERE message_id = ?1", [message_id])?.pop())
+    }
+
+    /// The stored message carrying `assertion_id` (e.g. a grace anchor).
+    pub fn message_by_assertion(&self, assertion_id: &str) -> Result<Option<StoredMessage>> {
+        Ok(self.query("WHERE assertion_id = ?1", [assertion_id])?.pop())
     }
 
     pub fn message_by_digest(&self, digest: &str) -> Result<Option<StoredMessage>> {

@@ -35,6 +35,7 @@ fn msg(id: &str, seq: i64) -> StoredMessage {
                 batch_index: None,
                 bav_receipt_sig: None,
             },
+            grace: None,
         }),
     }
 }

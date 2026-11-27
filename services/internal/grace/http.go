@@ -120,10 +120,29 @@ func (s *Service) httpEffective(w http.ResponseWriter, r *http.Request) {
 	if !accepted {
 		xe, ye = 0, 0
 	}
+	// The caller's own policy for this chat and its head version, so a
+	// client can sync its local copy (tighten-only) and sign the next
+	// GRACE_POLICY_SET with head + 1.
+	ox, oy, found, err := s.policyRow(ctx, p.UserID, conv.String())
+	if err == nil && !found {
+		if ox, oy, found, err = s.policyRow(ctx, p.UserID, ScopeDefault); err == nil && !found {
+			ox, oy = DefaultX, DefaultY
+		}
+	}
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	ownVer, err := head(ctx, s.d.Pool, p.UserID, false)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
 	gateway.WriteJSON(w, http.StatusOK, map[string]any{
 		"conversation_id": ids.Wire(ids.Conversation, conv), "peer_user_id": ids.Wire(ids.User, peer),
 		"recipient_policy": map[string]int{"x": x, "y": y}, "policy_version": ver,
 		"x_eff": xe, "y_eff": ye,
+		"own_policy": map[string]any{"x": ox, "y": oy, "policy_version": ownVer},
 	})
 }
 

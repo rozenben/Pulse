@@ -399,7 +399,7 @@ These fill gaps the design leaves open; each picks the stricter option.
 - **Names chosen by this build.** `GET /v1/conversations/{id}/grace`, the
   `grace.policy` / `grace.ended` frames and the `sender_cap` scope are not in
   the design.
-- **Deferred to M15.** Client behaviour, grace capsule cross-binding and the
+- **Deferred to M15 (now done, see the M15 section).** Client behaviour, grace capsule cross-binding and the
   recipient chain checks (§5.6.3).
 - **Expiry test location.** The stack test clock does not reach the BAV
   process, so the non-sliding X window is tested in the Rust suite
@@ -409,3 +409,35 @@ These fill gaps the design leaves open; each picks the stricter option.
   digest returns the original result without re-enqueueing (INV-10).
 - **Oversize grace content** (> 4 KB sealed) returns `413 PAYLOAD_TOO_LARGE`
   and ends the chain; the design names no code.
+
+## M15 — Grace client behaviour and recipient chain verification
+
+- **Policy sync is tighten-only.** The client keeps its own copy of its
+  incoming grace policy (default 60 s / 5, version 1). It adopts the
+  server-reported value (`own_policy` in `GET /v1/conversations/{id}/grace`)
+  only when the version is newer *and* the values are no looser than the
+  local copy. A server can therefore never widen what a recipient accepts.
+  The stricter reading is taken because §5.6.3 makes the recipient's own
+  policy authoritative.
+- **Locally ended chains drop late grace messages.** After "Require
+  verification", any local policy change or a newer anchor from the same
+  credential, this device drops grace messages of the old chain with
+  `GRACE_CHAIN_ENDED`, even if the server forwarded them before it saw the
+  change. They are reported and never rendered.
+- **Grace sends use the WebSocket only.** Anchors that ask for a grant go out
+  as WS `message.send`, and grace follow-ups as `message.send_grace` on the
+  same connection. A send with no grant request uses `POST /v1/messages`.
+- **Fallback.** On any `GRACE_*` error, or a simulator-side
+  expiry/limit/not-active error, the client destroys the GK, prompts once and
+  resends the *same* sealed content `C` as a `MESSAGE_SEND`. That send asks
+  for a new grant, so it becomes the next anchor. If the biometric fails,
+  nothing is sent.
+- **Client chain-breakers** are implemented as specified: background, leaving
+  the chat (sends `grace.end`), lock (also makes the GK unusable in the
+  simulator), a wall-clock jump of more than 5 s against the monotonic clock,
+  the 2 s margin before expiry, Y used, content over 4 KB, composing in
+  another chat, "End now", and the `grace.ended`/`grace.policy` server frames.
+  Every breaker destroys the GK.
+- **Forged-chain tests** use a test-held ASK and GK for a rogue sender (the
+  simulator refuses to sign out-of-policy chains). Capsules for these tests
+  still travel over the sender device's real ratchet session.

@@ -204,6 +204,27 @@ A simulator-side client that does what the phone app does for 1:1 messages.
 make test-client-messaging  # engine tests (in-memory hostile server) + CLI end to end against gateway, messaging service and BAV
 ```
 
+### Grace client (M15)
+
+`crates/pulse-client/src/grace*.rs` implements the sender's composer state
+machine (Strict / Prompting / Grace). It also implements:
+
+- the GK pre-generated on chat open;
+- the client chain-breakers (background, leave chat → `grace.end`, lock,
+  clock jump > 5 s, 2 s margin, Y used, > 4 KB, "End now");
+- the fallback, which resends the same `C` as a `MESSAGE_SEND` that becomes
+  the new anchor;
+- the recipient's §5.6.3 checks against its own policy copy. Grace messages
+  render as "Grace · linked to verified message HH:MM:SS" and are never
+  shown with the shield.
+
+CLI:
+
+```
+pulse-client --server … --device … --token … --db … quick-send --conversation C --text a --text b --biometric-ok
+pulse-client … require-verification --conversation C --biometric-ok
+```
+
 ### Grace period (M14)
 
 After one biometric-signed `MESSAGE_SEND` (the *anchor*) a native credential may
@@ -231,6 +252,7 @@ chain state, atomic compare-and-set) and `services/internal/{grace,messaging,gat
 
 ```sh
 make test-grace  # BAV grace suite + real-stack WebSocket tests
+make test-grace-client  # M15: client quick-send state machine, fallback, recipient chain checks
 ```
 
 ### Device simulator (`pulse-sim`)

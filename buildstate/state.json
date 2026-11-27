@@ -227,6 +227,26 @@
     {
       "e": "M14: done (spend so far $105.08)",
       "t": "2026-11-27T21:43:28Z"
+    },
+    {
+      "e": "M15: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T21:43:30Z"
+    },
+    {
+      "e": "M15: verification failed",
+      "t": "2026-11-27T21:53:02Z"
+    },
+    {
+      "e": "M15: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T21:53:02Z"
+    },
+    {
+      "e": "M15: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T21:59:58Z"
+    },
+    {
+      "e": "M15: done (spend so far $117.49)",
+      "t": "2026-11-27T22:17:51Z"
     }
   ],
   "fixups": 0,
@@ -498,6 +518,7 @@
     "M14": {
       "attempts": 3,
       "base_commit": "9ff79a9f0b9235fcdd4fa93afca548ce95ad7405",
+      "commit": "d80328bb3307f747545fb073e9ca6dbd843b45b5",
       "feedback": null,
       "finished_at": "2026-11-27T21:43:28Z",
       "last_review": {
@@ -515,16 +536,36 @@
       "spend_usd": 19.741251,
       "stage": null,
       "status": "done"
+    },
+    "M15": {
+      "attempts": 2,
+      "base_commit": "d80328bb3307f747545fb073e9ca6dbd843b45b5",
+      "feedback": null,
+      "finished_at": "2026-11-27T22:17:51Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All six acceptance criteria are met by code and by tests that would fail if the check were removed. I read the diff, `pulse-core/src/verify.rs` (grant, link and content checks), the simulator's lock/end-grace paths and the M14 real-stack socket-binding test.\n\n**Criteria and where they are covered**\n- **Grace status linked to the anchor, never the shield:** `timeline::build` skips any grace row without a link to a stored, verified anchor in the same conversation. Covered by `grace.rs` (fake server) and `TestClientQuickSendGraceEndToEnd` (real gateway and BAV).\n- **Missing anchor, broken link, index > y_max, client_ts beyond x_s, non-text:** each has a negative test in `grace_forged.rs` using a rogue ASK/GK, alongside a well-formed baseline that is accepted. Each asserts a drop, a report and nothing rendered.\n- **Grant looser than local policy:** `check_grant` runs against the device's own policy copy. Tested with the rogue sender and with an honest sender against an over-granting server.\n- **Fallback after any `GRACE_*` error:** tested for all five codes, with the same `content_hash` resent as `MESSAGE_SEND` and becoming the new anchor. Without the biometric, nothing is sent.\n- **Lock and leave chat:** lock destroys the GK and a later `sign_grace` fails. Leaving sends `grace.end`; the real-stack test confirms the Redis chain key is gone.\n- **Stolen token on another connection:** the Rust test `stolen_session_on_another_connection_cannot_produce_grace` only exercises the `FakeApi`'s own model of connection binding, so on its own it would be a mock-asserting test. The criterion is carried by `TestGraceBoundToAnchorSocket`, which runs in this verify target against the real gateway and BAV with `PULSE_REQUIRE_*=1` (no skips).\n\n**Non-blocking**\n1. **Build harness changed in this diff.** `builder/` raises `MAX_AGENT_TURNS` from 80 to 140 and edits the implementer prompt and pipeline. If the operator made these, fine; if the implementer agent did, it altered its own budget, and that should be reverted and made by the operator instead. Product code is unaffected either way.\n2. **Stolen-token Rust test.** Either drive it through `HttpApi::raw_request` against the real stack (the helper was added but is unused by any test), or rename it to say it tests the client's fallback after a server `GRACE_NOT_ACTIVE`.\n3. **`record_anchor` does not check the conversation is DIRECT.** A recipient would accept a grace chain anchored in a group if a malicious server and sender cooperated. The server enforces INV-21 today; a recipient-side check would add defence in depth.\n4. **`store.advance_chain` ignores a failed compare-and-set.** It does not check that the conditional UPDATE changed a row.\n5. **No `services/internal/grace` tests.** The `own_policy` addition to `http.go` is exercised only indirectly, through the client end-to-end test.\n6. **Fallback is only tested with forced errors on the fake server.** A real-stack case (for example, a policy change mid-chain followed by quick-send) would strengthen it.",
+        "verdict": "approve"
+      },
+      "last_summary": "M15 (grace client behaviour and recipient chain verification) is built, and `make test-grace-client` now exists and passes. It runs 26 pulse-client test-suite cases plus a real-stack Go test.\n\n**What was built (in `crates/pulse-client`)**\n- **Composer and sending (`grace.rs`, `grace_send.rs`):** the composer has three states: Strict, Prompting and Grace. Opening a direct chat pre-generates the Grace Key (GK). Each of these ends the chain and destroys the GK:\n  - backgrounding the app, locking the device, or pressing \"End now\";\n  - leaving the chat, or composing in another chat (both send `grace.end`);\n  - a wall-clock jump of more than 5 s, or reaching 2 s before expiry;\n  - using up the Y message limit, or content over 4 KB;\n  - a `grace.ended` or `grace.policy` frame from the server.\n- **Fallback:** on any `GRACE_*` error, the client prompts once and resends the same sealed content `C` as a `MESSAGE_SEND`. That send becomes the new anchor. If the biometric fails, nothing is sent.\n- **Policy (`grace_policy.rs`):** the client keeps its own policy copy and only adopts a server-reported policy if it is tighter. It also covers signing a `GRACE_POLICY_SET`, the \"Require verification\" action (grace off for one chat, which ends incoming chains at once) and an \"always verify my messages\" setting.\n- **Recipient checks (`grace_recv.rs`):** every \u00a75.6.3 check runs against the device's own policy copy. Failures are dropped and reported (`GRACE_ANCHOR_MISSING`, `GRACE_CHAIN_ENDED`, `GRACE_POLICY_EXCEEDED`, `GRACE_CHAIN_INVALID`, \u2026) and never rendered.\n- **Storage (`store_grace.rs`):** chain cursors, the links from grace messages to their anchors, the local policy copy, and the grace evidence for both sender and recipient.\n- **Timeline:** grace messages show \"Grace \u00b7 linked to verified message HH:MM:SS\" with a link to the anchor, never the verified shield.\n- **Transport and CLI:** sends over the WebSocket, plus new `quick-send` and `require-verification` CLI subcommands. The server's grace info endpoint now also returns the caller's own policy (`services/internal/grace/http.go`).\n\n**Tests**\n- **`tests/grace.rs` (13 tests, against an in-memory fake server):** rendering with the anchor link; fallback for all five `GRACE_*` codes; fallback refused without the biometric; lock makes the GK unusable; leaving the chat sends `grace.end` and destroys the GK; each client chain-breaker; \"always verify\"; \"Require verification\".\n- **Stolen token:** this is tested only against the fake server, which models the connection binding. A genuine grace frame replayed with alice's token on another connection gets `GRACE_NOT_ACTIVE`, nothing is queued, and alice's next send falls back to a prompt. Against the real server, the existing M14 test `TestGraceBoundToAnchorSocket` covers this.\n- **`tests/grace_forged.rs` (9 tests):** a rogue sender signs chains that the simulator would refuse to produce. One test checks that a well-formed rogue chain is accepted. The others check that each bad case is dropped and reported: missing anchor, broken link, index above `y_max`, `client_ts` beyond `x_s`, non-text content, and a GK signature relabelled as `MESSAGE_SEND`.\n- **Looser server grant:** a grant wider than the recipient's own policy is not rendered, tested both with the rogue sender and with an honest sender.\n- **Real stack:** `TestClientQuickSendGraceEndToEnd` drives the real client binary against the real gateway and BAV. The first message anchors and the next two go as grace. The recipient renders them linked to the anchor. After the recipient turns on \"Require verification\", the sender gets no grant.\n\n**Other changes:** the `test-grace-client` target is in the Makefile. The README and `docs/DEVIATIONS.md` (new M15 section) record the choices made, including: policy sync only ever tightens, late grace messages of a chain the recipient has already ended are dropped, and grace sends go over the WebSocket only.",
+      "last_verify": "$ make test-grace-client\nexit 0 (44s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo test -p pulse-client --quiet\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 16 tests\n................\ntest result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s\n\n\nrunning 13 tests\n.............\ntest result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s\n\n\nrunning 9 tests\n.........\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s\n\n\nrunning 4 tests\n....\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\ncargo build -p pulse-bav -p pulse-sim -p pulse-cli -p pulse-client --quiet\ncd services && gofmt -l internal/grace internal/messaging | (! grep .) && go vet ./internal/grace/ ./internal/messaging/ && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_REQUIRE_CLIENT=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 ./internal/grace/ ./internal/messaging/\n?   \tpulse/services/internal/grace\t[no test files]\nok  \tpulse/services/internal/messaging\t41.023s\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5"
+      },
+      "spend_usd": 12.411208,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 78.841728,
+    "implementer": 89.555058,
     "planner": 5.460783,
-    "reviewer": 20.772892
+    "reviewer": 22.470769
   },
-  "spend_usd": 105.075403,
+  "spend_usd": 117.486611,
   "version": 1
 }

@@ -26,12 +26,18 @@
 pub mod api;
 pub mod engine;
 pub mod error;
+pub mod grace;
+pub mod grace_policy;
+pub mod grace_recv;
+pub mod grace_send;
 pub mod http;
 pub mod ledger;
 pub mod store;
+pub mod store_grace;
 pub mod timeline;
 
 pub use api::{Api, ControlItem, InboxItem, Incoming, SendAck};
 pub use engine::{Client, ItemOutcome};
 pub use error::{ClientError, Result};
+pub use grace::{Composer, QuickSend};
 pub use store::{MessageStatus, Store};

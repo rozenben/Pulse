@@ -56,6 +56,25 @@ enum Cmd {
     },
     /// Print the security reports of dropped messages.
     Reports,
+    /// Quick send (§5.6.5): open the chat, send each `--text` in order on one
+    /// WebSocket connection (the first prompts and may anchor a grace chain;
+    /// later ones go as grace while it lasts, falling back to a prompted send
+    /// of the same sealed content on any grace error), then leave the chat.
+    QuickSend {
+        #[arg(long)]
+        conversation: String,
+        #[arg(long, required = true)]
+        text: Vec<String>,
+        #[arg(long, default_value_t = false)]
+        biometric_ok: bool,
+    },
+    /// "Require verification": incoming grace Off for one chat (signed).
+    RequireVerification {
+        #[arg(long)]
+        conversation: String,
+        #[arg(long, default_value_t = false)]
+        biometric_ok: bool,
+    },
     /// Delete one of your own messages for everyone (E2EE control).
     Delete {
         #[arg(long)]
@@ -77,6 +96,23 @@ fn run(cli: Cli) -> Result<Value, ClientError> {
         Cmd::Sync => json!({ "items": client.sync()? }),
         Cmd::Timeline { conversation } => json!({ "entries": client.timeline(&conversation)? }),
         Cmd::Reports => json!({ "reports": client.store().reports()? }),
+        Cmd::QuickSend {
+            conversation,
+            text,
+            biometric_ok,
+        } => {
+            client.open_chat(&conversation)?;
+            let mut sends = Vec::with_capacity(text.len());
+            for t in &text {
+                sends.push(client.quick_send(&conversation, t, biometric_ok)?);
+            }
+            client.leave_chat(&conversation);
+            json!({ "sends": sends })
+        }
+        Cmd::RequireVerification {
+            conversation,
+            biometric_ok,
+        } => client.require_verification(&conversation, biometric_ok)?,
         Cmd::Delete { message } => json!({ "control_id": client.delete_for_everyone(&message)? }),
     })
 }

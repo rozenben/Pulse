@@ -5,9 +5,12 @@
 //! Missing `conversation_seq` values between the first and last seq this
 //! device knows are shown as "N messages were not delivered".
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
 use crate::store::{Direction, MessageStatus, StoredMessage};
+use crate::store_grace::GraceLink;
 
 /// Badge for the shield (strict) case.
 pub const BADGE_VERIFIED: &str = "Biometrically verified";
@@ -30,6 +33,9 @@ pub enum Entry {
         text: String,
         badge: String,
         client_ts: i64,
+        /// For grace messages only: the link to the anchor (§5.6.7 rail).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        grace: Option<GraceRef>,
     },
     Deleted {
         message_id: String,
@@ -41,6 +47,30 @@ pub enum Entry {
         missing: i64,
         text: String,
     },
+}
+
+/// How a grace message hangs from its anchor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GraceRef {
+    pub anchor_message_id: String,
+    pub anchor_assertion_id: String,
+    pub grace_index: u32,
+    pub y_max: u32,
+    /// Seconds after the anchor's signed `client_ts`.
+    pub seconds_after: i64,
+    /// "Sent without a new biometric check, 23 s after the verified message above (2 of 5)".
+    pub detail: String,
+}
+
+/// `HH:MM:SS` (UTC) of a millisecond timestamp.
+pub fn hms(ms: i64) -> String {
+    let s = ms.div_euclid(1000).rem_euclid(86_400);
+    format!("{:02}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
+}
+
+/// Grace badge: "Grace · linked to verified message 14:02:11".
+pub fn grace_badge(anchor_client_ts: i64) -> String {
+    format!("{BADGE_GRACE} {}", hms(anchor_client_ts))
 }
 
 /// Badge text for a status.
@@ -62,10 +92,18 @@ pub fn gap_text(n: i64) -> String {
 }
 
 /// Build the timeline of one conversation from its stored rows (in seq order).
-pub fn build(rows: &[StoredMessage]) -> Vec<Entry> {
+///
+/// `links` maps grace message ids to their verified anchor; a grace row
+/// without a link is never rendered (INV-27), and no grace row ever gets
+/// the shield badge.
+pub fn build(rows: &[StoredMessage], links: &HashMap<String, GraceLink>) -> Vec<Entry> {
     let mut out = Vec::with_capacity(rows.len());
     let mut last: Option<i64> = None;
     for m in rows {
+        let link = links.get(&m.message_id);
+        if m.status == MessageStatus::Grace && link.is_none() {
+            continue;
+        }
         if let (Some(prev), Some(seq)) = (last, m.conversation_seq) {
             if seq > prev + 1 {
                 out.push(Entry::Gap {
@@ -87,8 +125,25 @@ pub fn build(rows: &[StoredMessage]) -> Vec<Entry> {
                 sender_credential_id: m.sender_credential_id.clone(),
                 assertion_id: m.assertion_id.clone(),
                 text: c.text.clone(),
-                badge: badge(m.status).into(),
+                badge: match (m.status, link) {
+                    (MessageStatus::Grace, Some(l)) => grace_badge(l.anchor_client_ts),
+                    (s, _) => badge(s).into(),
+                },
                 client_ts: m.client_ts,
+                grace: link.filter(|_| m.status == MessageStatus::Grace).map(|l| {
+                    let after = (m.client_ts - l.anchor_client_ts).div_euclid(1000);
+                    GraceRef {
+                        anchor_message_id: l.anchor_message_id.clone(),
+                        anchor_assertion_id: l.anchor_assertion_id.clone(),
+                        grace_index: l.grace_index,
+                        y_max: l.y_max,
+                        seconds_after: after,
+                        detail: format!(
+                            "Sent without a new biometric check, {after} s after the verified message above ({} of {})",
+                            l.grace_index, l.y_max
+                        ),
+                    }
+                }),
             },
             None => Entry::Deleted {
                 message_id: m.message_id.clone(),

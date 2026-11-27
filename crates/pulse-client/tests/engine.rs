@@ -104,6 +104,9 @@ fn item(
         assertion_id: id(IdKind::Assertion),
         bav_receipt_sig: String::new(),
         capsule: serde_json::to_value(capsule).unwrap(),
+        action_type: None,
+        anchor_assertion_id: None,
+        grace_index: None,
     }
 }
 

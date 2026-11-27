@@ -85,16 +85,16 @@ pub struct ControlBody {
 
 /// A recipient device of a send (from the verified ledgers).
 #[derive(Debug, Clone)]
-struct Target1 {
-    credential_id: String,
-    device_id: String,
+pub(crate) struct Target1 {
+    pub(crate) credential_id: String,
+    pub(crate) device_id: String,
 }
 
 /// A verification failure: stable code + detail.
-struct Drop(String, String);
+pub(crate) struct Drop(pub(crate) String, pub(crate) String);
 
 impl Drop {
-    fn new(code: &str, detail: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &str, detail: impl Into<String>) -> Self {
         Drop(code.into(), detail.into())
     }
 }
@@ -106,7 +106,7 @@ impl From<verify::VerifyError> for Drop {
 }
 
 /// Either a drop (report) or a hard error (leave pending).
-enum Fail {
+pub(crate) enum Fail {
     Drop(Drop),
     Hard(ClientError),
 }
@@ -125,6 +125,8 @@ struct Verified {
     client_ts: i64,
     text: String,
     evidence: EvidenceTuple,
+    /// A grace grant on a native single `MESSAGE_SEND` (a candidate anchor).
+    grant: Option<pulse_core::payload::GraceGrant>,
 }
 
 /// The client: one simulated device, its local store and a transport.
@@ -134,9 +136,11 @@ pub struct Client<A: Api> {
     device_path: Option<PathBuf>,
     pub store: Store,
     ledgers: LedgerCache,
+    /// Sender-side quick-send state (§5.6.5, §5.6.7).
+    pub(crate) grace: crate::grace::GraceState,
 }
 
-fn new_uuid7(now_ms: i64) -> String {
+pub(crate) fn new_uuid7(now_ms: i64) -> String {
     let mut r = [0u8; 10];
     OsRng.fill_bytes(&mut r);
     pulse_core::ids::uuid_v7(now_ms.max(0) as u64, r).to_string()
@@ -152,7 +156,7 @@ pub fn live_window(c: &LedgerCredential) -> LiveWindow {
 
 /// Peer identity of a ledgered credential (whether or not still live; the
 /// liveness at the assertion time is check 3's business).
-fn peer_of(view: &LedgerView, c: &LedgerCredential) -> Option<PeerIdentity> {
+pub(crate) fn peer_of(view: &LedgerView, c: &LedgerCredential) -> Option<PeerIdentity> {
     Some(PeerIdentity {
         user_id: view.user_id.clone(),
         device_id: c.device_id.clone(),
@@ -173,16 +177,21 @@ impl<A: Api> Client<A> {
         {
             return invalid("device is not bound to a server identity (user, credential, device)");
         }
+        let mut device = device;
+        // App start: a chain from a previous run is dead (the app was
+        // killed and its socket is gone, §5.6.5). Destroy its GK.
+        device.end_grace();
         Ok(Client {
             api,
             device,
             device_path,
             store,
             ledgers: LedgerCache::new(),
+            grace: crate::grace::GraceState::default(),
         })
     }
 
-    fn me(&self) -> (String, String, String) {
+    pub(crate) fn me(&self) -> (String, String, String) {
         let i = self.device.identity().expect("checked in new");
         (
             i.user_id.clone(),
@@ -191,7 +200,7 @@ impl<A: Api> Client<A> {
         )
     }
 
-    fn persist_device(&self) -> Result<()> {
+    pub(crate) fn persist_device(&self) -> Result<()> {
         if let Some(p) = &self.device_path {
             self.device.save(p)?;
         }
@@ -208,7 +217,7 @@ impl<A: Api> Client<A> {
         self.ledgers.invalidate();
     }
 
-    fn ledger(&mut self, user_id: &str, need: Option<&str>) -> Result<LedgerView> {
+    pub(crate) fn ledger(&mut self, user_id: &str, need: Option<&str>) -> Result<LedgerView> {
         self.ledgers.get(&mut self.api, &self.store, user_id, need)
     }
 
@@ -216,7 +225,7 @@ impl<A: Api> Client<A> {
     /// except this one, with an E2EE session established from a bundle
     /// verified against the same ledger. Credentials without a bundle are
     /// left out (the server reports them as missing capsules).
-    fn delivery_targets(&mut self, conversation_id: &str) -> Result<Vec<Target1>> {
+    pub(crate) fn delivery_targets(&mut self, conversation_id: &str) -> Result<Vec<Target1>> {
         let (me_user, me_cred, _) = self.me();
         let info = self.api.conversation(conversation_id)?;
         if !info.members.contains(&me_user) {
@@ -337,6 +346,7 @@ impl<A: Api> Client<A> {
             content: Some(Sealed {
                 text: text.into(),
                 evidence,
+                grace: None,
             }),
         };
         // An idempotent retry returns the original message: keep one row.
@@ -375,7 +385,7 @@ impl<A: Api> Client<A> {
         Ok(out)
     }
 
-    fn report(&mut self, item: &InboxItem, d: Drop) -> Result<ItemOutcome> {
+    pub(crate) fn report(&mut self, item: &InboxItem, d: Drop) -> Result<ItemOutcome> {
         let r = Report {
             message_id: item.message_id.clone(),
             conversation_id: item.conversation_id.clone(),
@@ -391,7 +401,7 @@ impl<A: Api> Client<A> {
         Ok(ItemOutcome::Dropped { report: r })
     }
 
-    fn ack(&mut self, message_id: &str) -> bool {
+    pub(crate) fn ack(&mut self, message_id: &str) -> bool {
         // A failed ack is retried at the next sync (the item is redelivered
         // and recognised as a duplicate of a verified, stored message).
         self.api.ack(message_id).is_ok()
@@ -426,6 +436,9 @@ impl<A: Api> Client<A> {
                 message_id: m.message_id,
                 acked,
             });
+        }
+        if crate::grace_recv::is_grace_item(item) {
+            return self.process_grace(item);
         }
         let snapshot = self.device.e2ee_store_ref().cloned();
         match self.verify(item) {
@@ -535,6 +548,13 @@ impl<A: Api> Client<A> {
             bav_receipt_sig: (!item.bav_receipt_sig.is_empty())
                 .then(|| item.bav_receipt_sig.clone()),
         };
+        // Only a native credential can anchor grace (web/WebAuthn cannot).
+        let grant = match (&env.envelope.format, &env.payload) {
+            (pulse_core::envelope::Format::Native, pulse_core::payload::SignedPayload::Single(a)) => {
+                a.grace.clone()
+            }
+            _ => None,
+        };
         Ok(Verified {
             digest,
             content_hash: capsule.content_hash,
@@ -542,6 +562,7 @@ impl<A: Api> Client<A> {
             client_ts: common.client_ts,
             text,
             evidence,
+            grant,
         })
     }
 
@@ -562,6 +583,7 @@ impl<A: Api> Client<A> {
             .is_some_and(|t| t.sender_user_id == item.sender_user_id);
         let (my_user, _, _) = self.me();
         let now = self.api.now_ms();
+        let grant = v.grant.clone();
         let rec = StoredMessage {
             message_id: item.message_id.clone(),
             conversation_id: item.conversation_id.clone(),
@@ -584,10 +606,14 @@ impl<A: Api> Client<A> {
             content: (!deleted).then_some(Sealed {
                 text: v.text,
                 evidence: v.evidence,
+                grace: None,
             }),
         };
         // Evidence and ratchet state are durable before the ack (INV-34).
         self.store.insert_message(&rec)?;
+        if let Some(g) = grant {
+            self.record_anchor(&rec, &item.assertion, g)?;
+        }
         self.persist_device()?;
         let acked = self.ack(&item.message_id);
         Ok(ItemOutcome::Accepted {
@@ -725,6 +751,18 @@ impl<A: Api> Client<A> {
     /// The rendered timeline of a conversation (verified messages,
     /// deletions and "N messages were not delivered" gaps).
     pub fn timeline(&self, conversation_id: &str) -> Result<Vec<Entry>> {
-        Ok(timeline::build(&self.store.messages(conversation_id)?))
+        let rows = self.store.messages(conversation_id)?;
+        let mut links = std::collections::HashMap::new();
+        for m in rows.iter().filter(|m| m.status == MessageStatus::Grace) {
+            if let Some(l) = self.store.grace_link(&m.message_id)? {
+                // Linked only if the anchor itself is stored and verified.
+                if let Some(a) = self.store.message(&l.anchor_message_id)? {
+                    if a.status == MessageStatus::Verified && a.conversation_id == m.conversation_id {
+                        links.insert(m.message_id.clone(), l);
+                    }
+                }
+            }
+        }
+        Ok(timeline::build(&rows, &links))
     }
 }

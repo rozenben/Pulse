@@ -8,7 +8,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use pulse_client::api::{Challenge, ConversationInfo, Incoming, Notice};
+use pulse_client::api::{
+    Challenge, ConversationInfo, GraceAck, GraceInfo, Incoming, Notice, OwnPolicy, PolicyValues,
+    ServerEvent,
+};
 use pulse_client::{Api, Client, ClientError, InboxItem, Result, SendAck, Store};
 use pulse_core::encoding::{b64url_encode, Sha256Hash};
 use pulse_core::enrollment::Platform;
@@ -40,6 +43,32 @@ pub struct State {
     pub notice_acked: Vec<(String, String)>,
     pub controls: Vec<Value>,
     pub ledger_fetches: usize,
+    /// Monotonic clock (ms). Tests move it with `now` unless they model a
+    /// wall-clock jump.
+    pub mono: i64,
+    /// What the server says the recipient's effective grace limits are
+    /// (x_eff, y_eff, policy_version); `None` = grace off.
+    pub grant: Option<(u32, u32, u64)>,
+    /// The caller's own policy as reported by `grace_info`.
+    pub own_policy: Option<OwnPolicy>,
+    /// Force the next grace submission to fail with this `GRACE_*` code.
+    pub force_grace_error: Option<String>,
+    /// Server chain state per credential device: (connection, anchor, conversation, next_index, y_max).
+    pub chains: HashMap<String, ServerChain>,
+    pub events: HashMap<String, Vec<ServerEvent>>,
+    pub grace_ends: Vec<String>,
+    pub policy_sets: Vec<Value>,
+    pub grace_submissions: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct ServerChain {
+    pub connection: u64,
+    pub anchor_assertion_id: String,
+    pub conversation_id: String,
+    pub next_index: u32,
+    pub y_max: u32,
+    pub expires_at: i64,
 }
 
 pub type Shared = Rc<RefCell<State>>;
@@ -48,6 +77,68 @@ pub struct FakeApi {
     pub st: Shared,
     pub user_id: String,
     pub device_id: String,
+    /// WebSocket connection id (a stolen token gets a new connection).
+    pub connection: u64,
+}
+
+fn api_err(status: u16, code: &str) -> ClientError {
+    ClientError::Api {
+        status,
+        code: code.into(),
+        detail: code.into(),
+    }
+}
+
+impl FakeApi {
+    fn enqueue(&self, body: &Value, assertion: Value, grace: Option<(&str, u32)>) -> SendAck {
+        let mut s = self.st.borrow_mut();
+        let conv = body["conversation_id"].as_str().unwrap().to_string();
+        let seq = {
+            let n = s.next_seq.entry(conv.clone()).or_insert(1);
+            *n += 1;
+            *n - 1
+        };
+        let message_id = id(IdKind::Message);
+        let assertion_id = id(IdKind::Assertion);
+        let c = body["ciphertext"].as_str().unwrap().to_string();
+        let now = s.now;
+        for e in body["recipient_envelopes"].as_array().unwrap() {
+            let dev = e["device_id"].as_str().unwrap().to_string();
+            let item = InboxItem {
+                item_id: id(IdKind::Message),
+                message_id: message_id.clone(),
+                conversation_id: conv.clone(),
+                conversation_seq: seq,
+                sender_user_id: self.user_id.clone(),
+                sender_device_id: self.device_id.clone(),
+                server_ts: now,
+                sealed_content: c.clone(),
+                content_hash: String::new(),
+                assertion: assertion.clone(),
+                assertion_id: assertion_id.clone(),
+                bav_receipt_sig: "receipt".into(),
+                capsule: e["capsule"].clone(),
+                action_type: Some(if grace.is_some() { "MESSAGE_SEND_GRACE" } else { "MESSAGE_SEND" }.into()),
+                anchor_assertion_id: grace.map(|g| g.0.to_string()),
+                grace_index: grace.map(|g| g.1),
+            };
+            s.inbox
+                .entry(dev)
+                .or_default()
+                .push(Incoming::Message(item));
+        }
+        SendAck {
+            message_id,
+            conversation_id: conv,
+            conversation_seq: seq,
+            server_ts: now,
+            assertion_id,
+            bav_receipt_sig: Some("receipt".into()),
+            missing_capsules: vec![],
+            next_challenge: None,
+            grace: None,
+        }
+    }
 }
 
 impl Api for FakeApi {
@@ -101,49 +192,7 @@ impl Api for FakeApi {
         })
     }
     fn submit_message(&mut self, body: &Value) -> Result<SendAck> {
-        let mut s = self.st.borrow_mut();
-        let conv = body["conversation_id"].as_str().unwrap().to_string();
-        let seq = {
-            let n = s.next_seq.entry(conv.clone()).or_insert(1);
-            *n += 1;
-            *n - 1
-        };
-        let message_id = id(IdKind::Message);
-        let assertion_id = id(IdKind::Assertion);
-        let c = body["ciphertext"].as_str().unwrap().to_string();
-        let now = s.now;
-        for e in body["recipient_envelopes"].as_array().unwrap() {
-            let dev = e["device_id"].as_str().unwrap().to_string();
-            let item = InboxItem {
-                item_id: id(IdKind::Message),
-                message_id: message_id.clone(),
-                conversation_id: conv.clone(),
-                conversation_seq: seq,
-                sender_user_id: self.user_id.clone(),
-                sender_device_id: self.device_id.clone(),
-                server_ts: now,
-                sealed_content: c.clone(),
-                content_hash: String::new(),
-                assertion: body["action_assertion"].clone(),
-                assertion_id: assertion_id.clone(),
-                bav_receipt_sig: "receipt".into(),
-                capsule: e["capsule"].clone(),
-            };
-            s.inbox
-                .entry(dev)
-                .or_default()
-                .push(Incoming::Message(item));
-        }
-        Ok(SendAck {
-            message_id,
-            conversation_id: conv,
-            conversation_seq: seq,
-            server_ts: now,
-            assertion_id,
-            bav_receipt_sig: Some("receipt".into()),
-            missing_capsules: vec![],
-            next_challenge: None,
-        })
+        Ok(self.enqueue(body, body["action_assertion"].clone(), None))
     }
     fn submit_control(&mut self, conversation_id: &str, body: &Value) -> Result<Value> {
         let mut s = self.st.borrow_mut();
@@ -198,6 +247,115 @@ impl Api for FakeApi {
         s.notice_acked.push((dev, item_id.into()));
         Ok(())
     }
+    fn monotonic_ms(&self) -> i64 {
+        self.st.borrow().mono
+    }
+    fn submit_anchor(&mut self, body: &Value) -> Result<SendAck> {
+        let mut ack = self.enqueue(body, body["action_assertion"].clone(), None);
+        let offer = body["action_assertion"]["signed_payload"]["grace"].clone();
+        let mut s = self.st.borrow_mut();
+        // A new anchor replaces any previous chain of this credential.
+        s.chains.remove(&self.device_id);
+        if let (false, Some((x_eff, y_eff, pv))) = (offer.is_null(), s.grant) {
+            let x_s = offer["x_s"].as_u64().unwrap() as u32;
+            let y_max = offer["y_max"].as_u64().unwrap() as u32;
+            if x_s <= x_eff && y_max <= y_eff && offer["policy_version"].as_u64() == Some(pv) {
+                let expires_at = ack.server_ts + i64::from(x_s) * 1000;
+                s.chains.insert(
+                    self.device_id.clone(),
+                    ServerChain {
+                        connection: self.connection,
+                        anchor_assertion_id: ack.assertion_id.clone(),
+                        conversation_id: ack.conversation_id.clone(),
+                        next_index: 1,
+                        y_max,
+                        expires_at,
+                    },
+                );
+                ack.grace = Some(GraceAck {
+                    anchor_assertion_id: ack.assertion_id.clone(),
+                    grace_expires_at: expires_at,
+                    x_s,
+                    y_max,
+                    policy_version: pv,
+                    grace_index: None,
+                });
+            }
+        }
+        Ok(ack)
+    }
+    fn submit_grace(&mut self, body: &Value) -> Result<SendAck> {
+        let p = body["grace_assertion"]["signed_payload"].clone();
+        let (anchor, index) = {
+            let mut s = self.st.borrow_mut();
+            s.grace_submissions += 1;
+            if let Some(code) = s.force_grace_error.take() {
+                s.chains.remove(&self.device_id);
+                return Err(api_err(409, &code));
+            }
+            let now = s.now;
+            let ch = match s.chains.get(&self.device_id) {
+                // Connection binding: a stolen token on another socket has no chain.
+                Some(c) if c.connection == self.connection => c.clone(),
+                _ => {
+                    s.chains.remove(&self.device_id);
+                    return Err(api_err(409, "GRACE_NOT_ACTIVE"));
+                }
+            };
+            let idx = p["grace_index"].as_u64().unwrap_or(0) as u32;
+            let fail = if now > ch.expires_at {
+                Some((410, "GRACE_EXPIRED"))
+            } else if idx != ch.next_index || idx > ch.y_max {
+                Some((409, "GRACE_LIMIT_REACHED"))
+            } else if p["anchor_assertion_id"].as_str() != Some(ch.anchor_assertion_id.as_str())
+                || body["conversation_id"].as_str() != Some(ch.conversation_id.as_str())
+            {
+                Some((409, "GRACE_NOT_ACTIVE"))
+            } else {
+                None
+            };
+            if let Some((st, code)) = fail {
+                s.chains.remove(&self.device_id);
+                return Err(api_err(st, code));
+            }
+            s.chains.get_mut(&self.device_id).unwrap().next_index += 1;
+            (ch.anchor_assertion_id, idx)
+        };
+        let mut ack = self.enqueue(body, body["grace_assertion"].clone(), Some((&anchor, index)));
+        ack.grace = None;
+        Ok(ack)
+    }
+    fn grace_end(&mut self) -> Result<()> {
+        let mut s = self.st.borrow_mut();
+        s.chains.remove(&self.device_id);
+        s.grace_ends.push(self.device_id.clone());
+        Ok(())
+    }
+    fn grace_info(&mut self, conversation_id: &str) -> Result<GraceInfo> {
+        let s = self.st.borrow();
+        let (x, y, pv) = s.grant.unwrap_or((0, 0, 0));
+        Ok(GraceInfo {
+            conversation_id: conversation_id.into(),
+            peer_user_id: String::new(),
+            recipient_policy: PolicyValues { x, y },
+            policy_version: pv,
+            x_eff: x,
+            y_eff: y,
+            own_policy: s.own_policy,
+        })
+    }
+    fn set_grace_policy(&mut self, body: &Value) -> Result<Value> {
+        let mut s = self.st.borrow_mut();
+        s.policy_sets.push(body.clone());
+        Ok(json!({"ok": true, "assertion_id": id(IdKind::Assertion)}))
+    }
+    fn take_events(&mut self) -> Vec<ServerEvent> {
+        self.st
+            .borrow_mut()
+            .events
+            .remove(&self.device_id)
+            .unwrap_or_default()
+    }
 }
 
 pub fn new_state() -> Shared {
@@ -242,6 +400,7 @@ pub fn user(st: &Shared, platform: Platform) -> Client<FakeApi> {
         st: st.clone(),
         user_id: u,
         device_id: d,
+        connection: rand_conn(),
     };
     Client::new(api, dev, None, Store::open_in_memory().unwrap()).unwrap()
 }
@@ -294,4 +453,16 @@ pub fn acked(st: &Shared, c: &Client<FakeApi>, message_id: &str) -> bool {
         .acked
         .iter()
         .any(|(d, m)| d == &c.api.device_id && m == message_id)
+}
+
+
+pub fn rand_conn() -> u64 {
+    OsRng.next_u64()
+}
+
+/// Advance both clocks.
+pub fn advance(st: &Shared, ms: i64) {
+    let mut s = st.borrow_mut();
+    s.now += ms;
+    s.mono += ms;
 }

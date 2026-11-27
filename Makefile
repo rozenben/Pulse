@@ -18,7 +18,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web \
-        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-grace test-queue-lifecycle test-client-messaging build-client build-bav clean
+        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-grace test-queue-lifecycle test-client-messaging test-grace-client build-client build-bav clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -137,6 +137,13 @@ test-client-messaging: dev-up ## Client engine: §7.3 recipient checks, evidence
 	cd services && gofmt -l internal/messaging | (! grep .) && go vet ./internal/messaging/ && \
 		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_REQUIRE_CLIENT=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
 		go test -count=1 ./internal/messaging/ ./migrations/
+test-grace-client: dev-up ## Grace client: quick-send state machine, fallback, recipient chain checks (+ real-stack grace tests)
+	scripts/gen-dev-keys.sh
+	cargo test -p pulse-client --quiet
+	cargo build -p pulse-bav -p pulse-sim -p pulse-cli -p pulse-client --quiet
+	cd services && gofmt -l internal/grace internal/messaging | (! grep .) && go vet ./internal/grace/ ./internal/messaging/ && \
+		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_REQUIRE_CLIENT=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
+		go test -count=1 ./internal/grace/ ./internal/messaging/
 test-bav-attest: ## BAV: enrollment attestation, trust profiles and WebAuthn verification
 	scripts/gen-dev-keys.sh
 	cargo test -p pulse-bav --quiet --test attest --test webauthn

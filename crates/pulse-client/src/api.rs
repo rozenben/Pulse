@@ -30,6 +30,14 @@ pub struct InboxItem {
     pub bav_receipt_sig: String,
     /// Double Ratchet message carrying the Key Capsule for this device.
     pub capsule: Value,
+    /// Routing hints for grace messages (untrusted: the engine decides
+    /// from the signed payload, never from these).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_assertion_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace_index: Option<u32>,
 }
 
 /// A `notice` frame body.
@@ -76,6 +84,62 @@ pub struct SendAck {
     pub missing_capsules: Vec<String>,
     #[serde(default)]
     pub next_challenge: Option<Value>,
+    /// Grace grant accepted by the BAV for an anchor (WS only), or the
+    /// chain position for a grace message. `None` = no grant.
+    #[serde(default)]
+    pub grace: Option<GraceAck>,
+}
+
+/// The `grace` member of a `message.ack` (§5.6.4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GraceAck {
+    pub anchor_assertion_id: String,
+    /// Server time (ms) at which the chain ends: acceptance + `x_s`.
+    pub grace_expires_at: i64,
+    pub x_s: u32,
+    pub y_max: u32,
+    pub policy_version: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace_index: Option<u32>,
+}
+
+/// A recipient's grace policy values (x seconds, y messages; Off = 0/0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyValues {
+    pub x: u32,
+    pub y: u32,
+}
+
+/// The caller's own policy head as reported by the server (untrusted).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnPolicy {
+    pub x: u32,
+    pub y: u32,
+    pub policy_version: u64,
+}
+
+/// `GET /v1/conversations/{id}/grace` (untrusted; the BAV recomputes it
+/// and the recipient's clients check every grant against their own copy).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GraceInfo {
+    #[serde(default)]
+    pub conversation_id: String,
+    #[serde(default)]
+    pub peer_user_id: String,
+    pub recipient_policy: PolicyValues,
+    /// The peer's current policy version (goes into the grant).
+    pub policy_version: u64,
+    pub x_eff: u32,
+    pub y_eff: u32,
+    #[serde(default)]
+    pub own_policy: Option<OwnPolicy>,
+}
+
+/// A server-pushed grace event (`grace.ended`, `grace.policy`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ServerEvent {
+    pub op: String,
+    pub d: Value,
 }
 
 /// Conversation as needed for sending (current members only).
@@ -119,4 +183,20 @@ pub trait Api {
     fn ack(&mut self, message_id: &str) -> Result<()>;
     /// `notice.ack` for a processed notice or control item.
     fn ack_notice(&mut self, item_id: &str) -> Result<()>;
+
+    /// Monotonic clock (ms, arbitrary origin) used to detect wall-clock
+    /// jumps (§5.6.5).
+    fn monotonic_ms(&self) -> i64;
+    /// WS `message.send` (only a WebSocket anchor can carry a grant).
+    fn submit_anchor(&mut self, body: &Value) -> Result<SendAck>;
+    /// WS `message.send_grace` on the same connection as the anchor.
+    fn submit_grace(&mut self, body: &Value) -> Result<SendAck>;
+    /// WS `grace.end` (session-only, best effort).
+    fn grace_end(&mut self) -> Result<()>;
+    /// `GET /v1/conversations/{id}/grace`.
+    fn grace_info(&mut self, conversation_id: &str) -> Result<GraceInfo>;
+    /// `POST /v1/grace/policy` (a `GRACE_POLICY_SET` gated write).
+    fn set_grace_policy(&mut self, body: &Value) -> Result<Value>;
+    /// Drain server-pushed grace events received so far.
+    fn take_events(&mut self) -> Vec<ServerEvent>;
 }
