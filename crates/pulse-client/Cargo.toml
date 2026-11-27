@@ -1,0 +1,28 @@
+[package]
+name = "pulse-client"
+description = "Pulse client messaging engine: send/receive pipelines, §7.3 recipient verification, evidence store (M13)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pulse-client"
+path = "src/bin/pulse-client.rs"
+
+[dependencies]
+pulse-core.workspace = true
+pulse-sim = { path = "../pulse-sim" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+ureq = { version = "2", default-features = false, features = ["json"] }
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chacha20poly1305 = "0.10"
+rand_core = { version = "0.6", features = ["getrandom"] }
+clap = { version = "4", features = ["derive"] }
+thiserror = "1"
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+
+[dev-dependencies]
+tempfile = "3"

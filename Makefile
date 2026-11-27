@@ -18,7 +18,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web \
-        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-queue-lifecycle build-bav clean
+        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-queue-lifecycle test-client-messaging build-client build-bav clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -41,7 +41,7 @@ keys: ## Generate dev keys into .dev/keys (gitignored)
 
 build: build-rust build-go build-web ## Build everything
 
-test: dev-up test-scripts build-bav test-rust test-wasm test-sim test-go test-web ## All unit + integration tests
+test: dev-up test-scripts build-bav build-client test-rust test-wasm test-sim test-go test-web ## All unit + integration tests
 	@echo "make test: all suites passed"
 
 acceptance: dev-up ## End-to-end scenario suite
@@ -119,6 +119,16 @@ test-queue-lifecycle: dev-up ## Queue lifecycle: reaper, backstop, dormancy, ret
 		go vet ./internal/messaging/... ./internal/server/ ./internal/stacktest/ ./cmd/... && \
 		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
 		go test -count=1 ./internal/messaging/... ./migrations/
+build-client: ## Build the client messaging engine CLI (target/debug/pulse-client)
+	cargo build -p pulse-client --quiet
+test-client-messaging: dev-up ## Client engine: §7.3 recipient checks, evidence store, badges, gaps, delete control; CLI end to end against the real stack
+	scripts/gen-dev-keys.sh
+	cargo test -p pulse-client --quiet
+	cargo test -p pulse-core --quiet --test ratchet
+	cargo build -p pulse-bav -p pulse-sim -p pulse-cli -p pulse-client --quiet
+	cd services && gofmt -l internal/messaging | (! grep .) && go vet ./internal/messaging/ && \
+		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_REQUIRE_CLIENT=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
+		go test -count=1 ./internal/messaging/ ./migrations/
 test-bav-attest: ## BAV: enrollment attestation, trust profiles and WebAuthn verification
 	scripts/gen-dev-keys.sh
 	cargo test -p pulse-bav --quiet --test attest --test webauthn

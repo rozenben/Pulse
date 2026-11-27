@@ -6,6 +6,7 @@ members = [
     "crates/pulse-bav",
     "crates/pulse-sim",
     "crates/pulse-wasm",
+    "crates/pulse-client",
 ]
 
 [workspace.package]

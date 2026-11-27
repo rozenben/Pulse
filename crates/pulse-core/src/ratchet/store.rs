@@ -27,6 +27,8 @@ pub const STORE_VERSION: u32 = 1;
 pub const SPK_RETAINED: usize = 3;
 /// Maximum one-time prekeys generated per call (matches the directory).
 pub const MAX_OPK_BATCH: usize = 100;
+/// Plaintext prefix of E2EE control messages (domain separation from capsules).
+pub const CONTROL_PREFIX: &[u8] = b"PULSE-CTRL-v1\0";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct StoredSpk {
@@ -231,6 +233,36 @@ impl SessionStore {
         s.encrypt(&capsule.to_bytes())
     }
 
+    /// Encrypt an E2EE control message (e.g. delete-for-everyone) for a
+    /// peer. The plaintext is domain-separated from capsules with
+    /// [`CONTROL_PREFIX`], so a control can never be accepted as a capsule
+    /// and vice versa.
+    pub fn encrypt_control(
+        &mut self,
+        peer_credential_id: &str,
+        body: &[u8],
+    ) -> Result<RatchetMessage> {
+        let Some(s) = self.sessions.get_mut(peer_credential_id) else {
+            return ratchet_err(format!("no session with {peer_credential_id}"));
+        };
+        let mut pt = CONTROL_PREFIX.to_vec();
+        pt.extend_from_slice(body);
+        s.encrypt(&pt)
+    }
+
+    /// Decrypt a control message from `peer`; same all-or-nothing rules as
+    /// [`decrypt_capsule`](Self::decrypt_capsule).
+    pub fn decrypt_control(
+        &mut self,
+        peer: &PeerIdentity,
+        msg: &RatchetMessage,
+    ) -> Result<Vec<u8>> {
+        self.decrypt_with(peer, msg, |pt| match pt.strip_prefix(CONTROL_PREFIX) {
+            Some(b) => Ok(b.to_vec()),
+            None => ratchet_err("not a control message"),
+        })
+    }
+
     /// Decrypt a capsule from `peer` (taken from the sender's verified
     /// ledger). All-or-nothing: on failure no session, prekey or chain
     /// state changes; a one-time prekey is deleted only once a message
@@ -240,13 +272,27 @@ impl SessionStore {
         peer: &PeerIdentity,
         msg: &RatchetMessage,
     ) -> Result<Capsule> {
+        self.decrypt_with(peer, msg, |pt| {
+            if pt.starts_with(CONTROL_PREFIX) {
+                return ratchet_err("control message where capsule expected");
+            }
+            Capsule::from_bytes(pt)
+        })
+    }
+
+    fn decrypt_with<T>(
+        &mut self,
+        peer: &PeerIdentity,
+        msg: &RatchetMessage,
+        parse: impl Fn(&[u8]) -> Result<T>,
+    ) -> Result<T> {
         if let Some(pk) = &msg.prekey {
             let existing = self
                 .sessions
                 .get(&peer.credential_id)
                 .filter(|s| s.base_key == pk.ek);
             if existing.is_none() {
-                return self.accept_prekey_message(peer, msg);
+                return self.accept_prekey_message(peer, msg, parse);
             }
         }
         let Some(s) = self.sessions.get(&peer.credential_id) else {
@@ -256,16 +302,17 @@ impl SessionStore {
             return ratchet_err("session is bound to another identity");
         }
         let mut next = s.clone();
-        let capsule = Capsule::from_bytes(&next.decrypt(msg)?)?;
+        let out = parse(&next.decrypt(msg)?)?;
         self.sessions.insert(peer.credential_id.clone(), next);
-        Ok(capsule)
+        Ok(out)
     }
 
-    fn accept_prekey_message(
+    fn accept_prekey_message<T>(
         &mut self,
         peer: &PeerIdentity,
         msg: &RatchetMessage,
-    ) -> Result<Capsule> {
+        parse: impl Fn(&[u8]) -> Result<T>,
+    ) -> Result<T> {
         let pk = msg.prekey.as_ref().expect("prekey message");
         parse_x(&pk.ek)?;
         let Some(spk) = self.spks.iter().find(|s| s.key_id == pk.spk_id) else {
@@ -286,11 +333,11 @@ impl SessionStore {
             peer,
         )?;
         let mut s = Session::new_responder(peer.clone(), sk, ad, &spk.secret.0, pk);
-        let capsule = Capsule::from_bytes(&s.decrypt(msg)?)?;
+        let out = parse(&s.decrypt(msg)?)?;
         if let Some(id) = pk.opk_id {
             self.opks.remove(&id);
         }
         self.sessions.insert(peer.credential_id.clone(), s);
-        Ok(capsule)
+        Ok(out)
     }
 }

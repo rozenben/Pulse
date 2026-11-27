@@ -3,6 +3,7 @@ package messaging
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -129,6 +130,7 @@ type sendResult struct {
 	SetSize     int
 	Missing     []string
 	Ignored     []string
+	Receipt     string // bav_receipt_sig, b64url
 	fresh       bool
 	assertionID ids.UUID
 }
@@ -150,6 +152,8 @@ func (r *sendResult) body() map[string]any {
 		"delivery_set_size":  r.SetSize,
 		"missing_capsules":   missing,
 		"ignored_envelopes":  ignored,
+		// The sender keeps it in its evidence tuple (§17.9).
+		"bav_receipt_sig": r.Receipt,
 	}
 }
 
@@ -239,7 +243,7 @@ func (s *Service) persist(ctx context.Context, tx pgx.Tx, p session.Principal, p
 		return nil, fmt.Errorf("insert queued message: %w", err)
 	}
 	res := &sendResult{MessageID: msgID, ConvID: pr.convID, Seq: seq, ServerTs: now, SetSize: len(set),
-		fresh: true, assertionID: v.AssertionUUID}
+		Receipt: receipt, fresh: true, assertionID: v.AssertionUUID}
 	inSet := map[ids.UUID]bool{}
 	day := now.UTC().Format("2006-01-02")
 	for _, d := range set {
@@ -330,6 +334,12 @@ func (s *Service) lookup(ctx context.Context, q gated.Querier, v *gated.Verified
 	if err != nil {
 		return nil, false, err
 	}
+	var receipt []byte
+	if err := q.QueryRow(ctx, `SELECT bav_receipt_sig FROM message_assertions
+		WHERE assertion_id = $1 AND batch_index = 0`, v.AssertionUUID).Scan(&receipt); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, err
+	}
+	r.Receipt = base64.RawURLEncoding.EncodeToString(receipt)
 	rows, err := s.d.Pool.Query(ctx, `SELECT device_id FROM device_inbox
 		WHERE message_id = $1 AND capsule IS NULL ORDER BY device_id`, r.MessageID)
 	if err != nil {

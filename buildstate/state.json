@@ -179,6 +179,30 @@
     {
       "e": "M12: done (spend so far $74.88)",
       "t": "2026-11-27T20:27:31Z"
+    },
+    {
+      "e": "M13: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T20:27:34Z"
+    },
+    {
+      "e": "M13: verification failed",
+      "t": "2026-11-27T20:39:25Z"
+    },
+    {
+      "e": "M13: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T20:39:25Z"
+    },
+    {
+      "e": "M13: verification failed",
+      "t": "2026-11-27T20:52:04Z"
+    },
+    {
+      "e": "M13: implement, attempt 3/4 with claude-fable-5.2",
+      "t": "2026-11-27T20:52:04Z"
+    },
+    {
+      "e": "M13: done (spend so far $85.33)",
+      "t": "2026-11-27T20:57:33Z"
     }
   ],
   "fixups": 0,
@@ -408,6 +432,7 @@
     "M12": {
       "attempts": 1,
       "base_commit": "e927d6363cfc045339c0fe4d347958482f48fc55",
+      "commit": "8e22b52243c85d31df7e8b4c9ac447dddc71846e",
       "feedback": null,
       "finished_at": "2026-11-27T20:27:31Z",
       "last_review": {
@@ -423,16 +448,37 @@
       "spend_usd": 4.084176,
       "stage": null,
       "status": "done"
+    },
+    "M13": {
+      "attempts": 3,
+      "base_commit": "8e22b52243c85d31df7e8b4c9ac447dddc71846e",
+      "feedback": null,
+      "finished_at": "2026-11-27T20:57:33Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All six acceptance criteria are met in code and covered by negative tests that would fail if the check were removed. I read the diff plus `pulse-core/src/verify.rs`, the gateway `HandleRead` mount and the queue FK cascades; I did not re-run anything beyond the supplied verify output.\n\n**Criteria \u2192 evidence**\n- **Verified then acked:** `engine.rs::accept` stores the message, persists the device, then acks. `alice_to_bob_verified_then_acked` and Go `TestClientEndToEnd` (real gateway, messaging service and BAV) cover it; the Go test also confirms the queue empties only after the ack.\n- **Forged by unledgered key:** `forged_signature_by_unledgered_key_is_dropped_and_reported` asserts the drop, the report, no stored row, no timeline entry, no ack, and that redelivery is still dropped.\n- **Session not cross-bound:** `capsule_on_a_session_not_bound_to_the_signer_is_dropped` re-wraps a genuine capsule on another user's session and gets `CAPSULE_SESSION_MISMATCH`.\n- **Wrong target / commit mismatch:** separate tests for each, plus a content-hash swap. The commit test recomputes the hashes so that check 2, not check 1, has to catch it.\n- **Revoked before assertion time:** `credential_revoked_before_assertion_time_fails_check_3` gets `CREDENTIAL_NOT_LIVE` from `LiveWindow::contains` in `verify.rs`.\n- **Gap:** `timeline::build` emits \"N messages were not delivered\"; tested in Rust and in the Go end-to-end run.\n\n**Other checks**\n- The Go client tests cannot silently skip in the verify target, because it sets `PULSE_REQUIRE_CLIENT=1`.\n- `POST /v1/conversations/{id}/control` is session-scoped and members-only, and only deletes a queued message whose `sender_user_id` is the caller. `TestControlEndpointAuthorization` covers non-member and non-sender. The new route and the `bav_receipt_sig` response field are documented in `DEVIATIONS.md`.\n- No secrets committed; the store key is generated at runtime with mode 0600.\n\n**Non-blocking suggestions**\n- `Client::sync` returns `Err` on a malformed `message.control` notice, and `process_control` does the same when the ledger fetch fails. A hostile server can use one bad notice to stall the whole sync. Consider drop-and-report (or skip) per item instead.\n- `process_message` treats any earlier report for a `message_id` as final, including `LEDGER_FORK` / `LEDGER_INVALID`. A transient ledger problem therefore becomes a permanent drop for that message. This is fail-closed and acceptable, but worth documenting or revisiting.\n- `process_message` loads every report on every item (`store.reports()` then `find`). An indexed lookup by `message_id` would be better.\n- Gap detection only covers the range between the first and last locally known seq. Leading or trailing gaps need a server high-water mark; consider this when history and queue reads are integrated.\n- `HttpApi::conversation` lists all conversations and filters client-side; fine for dev.\n- `timeline.rs` defines the grace badge as \"Grace \u00b7 linked to verified message\". Check it against the \u00a75.6.7 wording when the grace recipient checks land in M15.\n- Recipients do not verify `bav_receipt_sig` (not required by \u00a77.3). It is stored unverified in the evidence tuple; backup import (M22) must verify it.",
+        "verdict": "approve"
+      },
+      "last_summary": "M13 is complete: `make test-client-messaging` now exists and exits 0. The previous attempt had left the client crate working but without the Makefile target.\n\nWhat the target runs:\n- **Engine tests (16) against an in-memory hostile server.** These cover all six acceptance criteria: Alice\u2192Bob is verified and then acked; a message signed by an unledgered key is dropped, reported and neither rendered nor acked; a capsule on a session not cross-bound to the signer is dropped; a wrong conversation target and a commit mismatch are dropped; a credential revoked before the assertion timestamp fails check 3; a missing `conversation_seq` shows as \"N messages were not delivered\". They also cover a content-hash mismatch, forged and replayed delete controls, a forked ledger, and an assertion replayed under a new message id.\n- **Store tests (4).** Text and evidence are encrypted at rest and tamper-evident, a wrong key cannot read, and the schema has no \"unverified\" status.\n- **CLI end to end against the real gateway, messaging service and BAV** (new this attempt, in `services/internal/messaging/client_e2e_integration_test.go`):\n  - a failed biometric sends nothing;\n  - send, verify, ack, and the server queue empties;\n  - delete-before-delivery drops the queued message and Bob sees a gap;\n  - Bob replies and Alice verifies it;\n  - delete-after-delivery becomes a tombstone on Bob's side;\n  - content tampered in the database is dropped, reported and left unacked.\n- **Control endpoint authorization** (also new): a non-member gets 403, a member who is not the sender cannot drop a queued message, and the sender can.\n- The existing messaging and migration suites, plus the core ratchet tests.\n\nServer-side changes that come with the client:\n- `POST /v1/conversations/{id}/control` is a new session-only route that relays the E2EE delete control and drops the caller's own still-queued message.\n- `POST /v1/messages` responses now include `bav_receipt_sig`, so the sender can keep a full evidence tuple.\n\nOther changes this attempt: `build-client` added and wired into `make test`; clippy and formatting fixes in `pulse-client` and `control.go`; README and `docs/DEVIATIONS.md` sections for M13.\n\nNot run: the full `make test`. The workspace clippy and `go vet ./...` are clean.\n\nThe store and badge text already carry `GRACE` and `RESTORED` statuses, but the grace-chain recipient checks and backup import are left to M15 and M22.",
+      "last_verify": "$ make test-client-messaging\nexit 0 (20s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo test -p pulse-client --quiet\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 16 tests\n................\ntest result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s\n\n\nrunning 4 tests\n....\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\ncargo test -p pulse-core --quiet --test ratchet\n\nrunning 9 tests\n.........\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s\n\ncargo build -p pulse-bav -p pulse-sim -p pulse-cli -p pulse-client --quiet\ncd services && gofmt -l internal/messaging | (! grep .) && go vet ./internal/messaging/ && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_REQUIRE_CLIENT=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 ./internal/messaging/ ./migrations/\nok  \tpulse/services/internal/messaging\t17.892s\nok  \tpulse/services/migrations\t1.017s\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5",
+        "3": "claude-fable-5.2"
+      },
+      "spend_usd": 10.459096,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 52.270082,
+    "implementer": 61.778173,
     "planner": 5.460783,
-    "reviewer": 17.144191
+    "reviewer": 18.095196
   },
-  "spend_usd": 74.875057,
+  "spend_usd": 85.334152,
   "version": 1
 }

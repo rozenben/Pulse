@@ -344,3 +344,29 @@ fn opk_batch_limits() {
     let spk = d.store.rotate_signed_prekey();
     assert_eq!(spk.key_id, 2);
 }
+
+#[test]
+fn control_messages_are_domain_separated_from_capsules() {
+    let (mut a, mut b) = pair();
+    let (ap, bp) = (a.peer(), b.peer());
+    let m0 = a.send(&b.cred.clone(), &capsule(1), 1);
+    assert_eq!(b.store.decrypt_capsule(&ap, &m0).unwrap(), capsule(1));
+    let c = a
+        .store
+        .encrypt_control(&b.cred, b"{\"type\":\"DELETE\"}")
+        .unwrap();
+    // A control can never be accepted as a capsule, and consumes no state.
+    assert!(b.store.decrypt_capsule(&ap, &c).is_err());
+    assert_eq!(
+        b.store.decrypt_control(&ap, &c).unwrap(),
+        b"{\"type\":\"DELETE\"}"
+    );
+    // A capsule can never be accepted as a control.
+    let m1 = a.send(&b.cred.clone(), &capsule(2), 2);
+    assert!(b.store.decrypt_control(&ap, &m1).is_err());
+    assert_eq!(b.store.decrypt_capsule(&ap, &m1).unwrap(), capsule(2));
+    // Reply direction works too.
+    let r = b.store.encrypt_control(&a.cred, b"x").unwrap();
+    assert_eq!(a.store.decrypt_control(&bp, &r).unwrap(), b"x");
+    assert!(a.store.encrypt_control("cred_unknown", b"x").is_err());
+}

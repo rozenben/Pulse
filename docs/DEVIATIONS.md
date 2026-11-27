@@ -349,3 +349,28 @@ These fill gaps the design leaves open; each picks the stricter option.
   that write those rows (M16 onward).
 - **Dev endpoint** `POST /v1/dev/jobs/queue-tick` runs one pass. It returns
   404 in production.
+
+## M13 — Client messaging engine
+
+- **Control endpoint.** The design says message delete is an E2EE control
+  message but names no route. This build uses
+  `POST /v1/conversations/{id}/control` (session-only, members only). The
+  server relays opaque per-device ratchet messages as `CONTROL` inbox items
+  and, if `drop_message_id` names a still-queued message **sent by the
+  caller**, deletes it. Recipients apply a delete only when the control
+  arrived on the E2EE session cross-bound to the verified sender of the
+  target message; a server-forged control is rejected and reported.
+- **Sender receipt.** `POST /v1/messages` responses now include
+  `bav_receipt_sig` so the sender can keep a complete evidence tuple (§17.9).
+- **Local store key.** The SQLite store key is a file (`<db>.key`, 0600)
+  standing in for a Keychain/Keystore-wrapped key. Routing metadata (ids,
+  sequence numbers, status) is stored in the clear; text and evidence are
+  encrypted per row.
+- **Ledger pinning (stricter reading).** The client pins each verified ledger
+  and refuses a later view that is not an extension of it (fork ⇒ messages
+  dropped and reported), and refuses an assertion replayed under a new
+  `message_id`.
+- **Transport.** The CLI speaks plain `http://`/`ws://` only (dev stack); TLS
+  termination is out of scope for the container build.
+- **Grace and restored statuses** exist in the store and badge text; the
+  grace-chain recipient checks arrive in M15 and import in M22.

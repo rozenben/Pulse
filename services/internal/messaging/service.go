@@ -115,6 +115,7 @@ func (s *Service) Mount(mux *http.ServeMux, gw *gateway.Gateway) {
 	gw.HandleRead(mux, "POST /v1/conversations/{id}/accept", s.httpAccept)
 	gw.HandleRead(mux, "GET /v1/conversations", s.httpListConversations)
 	gw.HandleRead(mux, "GET /v1/conversations/{id}/messages", s.httpQueue)
+	gw.HandleRead(mux, "POST /v1/conversations/{id}/control", s.httpControl)
 }
 
 func (s *Service) now() time.Time { return s.d.Clock.Now().UTC().Truncate(time.Microsecond) }

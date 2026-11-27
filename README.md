@@ -180,6 +180,30 @@ reconciliation or the canary fails).
 make test-queue-lifecycle   # reaper, backstop, dormancy, revocation release, retention + archive, reconciliation, canary
 ```
 
+### Client messaging engine (`crates/pulse-client`, M13)
+
+A simulator-side client that does what the phone app does for 1:1 messages.
+
+- **Send:** seal `P` into `C`, sign `MESSAGE_SEND` with the ASK (one biometric
+  prompt), only then encrypt one Key Capsule per recipient device, submit, and
+  keep the sender's own evidence tuple (including `bav_receipt_sig`).
+- **Receive:** the five §7.3 checks run independently of the server against
+  the sender's verified, pinned device ledger. A failure is dropped and
+  written to the local security report; it is never rendered and never acked.
+  A message is acked only after it is stored with its evidence tuple.
+- **Store:** SQLite, with text and evidence sealed per row
+  (XChaCha20-Poly1305, key in `<db>.key`, mode 0600). Status is `VERIFIED`,
+  `GRACE` or `RESTORED`; there is no "unverified" state.
+- **Timeline:** badges, delete-for-everyone tombstones (an E2EE control
+  message relayed by `POST /v1/conversations/{id}/control`, session-only), and
+  `conversation_seq` gaps shown as "N messages were not delivered".
+- **CLI:** `pulse-client --server URL --device FILE --token AT --db FILE
+  send|sync|timeline|reports|delete`; each command prints one JSON document.
+
+```sh
+make test-client-messaging  # engine tests (in-memory hostile server) + CLI end to end against gateway, messaging service and BAV
+```
+
 ### Device simulator (`pulse-sim`)
 
 A software phone standing in for the native iOS/Android apps (see
