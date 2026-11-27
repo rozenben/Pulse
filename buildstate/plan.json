@@ -608,6 +608,79 @@
       ]
     },
     {
+      "id": "M23",
+      "title": "Web client I: WASM core, WebAuthn enrollment, gated social writes",
+      "phase": "Phase 3",
+      "goal": "TypeScript web client that enrolls a WebAuthn credential and posts, comments and reacts, tested with Chromium's virtual authenticator.",
+      "design_sections": [
+        "4.2",
+        "4.4",
+        "4.6",
+        "5.3",
+        "11.6",
+        "11.8"
+      ],
+      "deliverables": [
+        "web/: Vite + React app, pulse-wasm integration for canonical payloads and digests, onboarding (OTP from dev outbox), WebAuthn create/get with userVerification required",
+        "Auth service WebAuthn enrollment path (dev allow-listed AAGUID, uv_biometric_assured=false) and flow-A approval by a simulator primary",
+        "Feed, post, edit, comment, reaction UI with awaiting-verification state",
+        "web/e2e Playwright suite using CDP WebAuthn.addVirtualAuthenticator; Makefile target test-web",
+        "`make run`: starts Postgres/Redis, the BAV, pulsed and the web dev server in one command, prints the URL (http://localhost:5173 or similar) and where to read OTP codes (a dev outbox page in the web app); `make stop` stops them",
+        "Dev-mode WebAuthn policy that accepts real platform authenticators (Touch ID, Windows Hello, Android) on http://localhost with userVerification required, still labelled uv_biometric_assured=false; production config unchanged"
+      ],
+      "acceptance_criteria": [
+        "With isUserVerified=true the user enrolls and creates a post, comment and reaction that appear after server acceptance",
+        "With isUserVerified=false the write is rejected (ASSERTION_UV_MISSING or client-side failure) and nothing is persisted",
+        "A replayed captured request is rejected; a body tampered via route interception is rejected with ASSERTION_PAYLOAD_MISMATCH",
+        "A cancelled prompt leaves a draft and sends nothing",
+        "A WebAuthn credential cannot anchor grace (ack grace:null)",
+        "The digest computed in the browser equals the Rust test vector",
+        "`make run` brings the stack up from a clean checkout after `make setup`, and a scripted Playwright run against it enrolls and posts (proves the manual path works)"
+      ],
+      "verify_commands": [
+        "make test-web"
+      ],
+      "depends_on": [
+        "M18"
+      ]
+    },
+    {
+      "id": "M24",
+      "title": "Web client II: messaging, verification badges, device and grace settings UI",
+      "phase": "Phase 3",
+      "goal": "Web messaging with client-side verification via WASM and the security-state UI of \u00a75.6.7.",
+      "design_sections": [
+        "5.6.7",
+        "5.6.8",
+        "7.3",
+        "6.10",
+        "14.2"
+      ],
+      "deliverables": [
+        "web/: 1:1 chat send/receive over WebSocket with ratchet and verification in WASM, IndexedDB evidence store",
+        "Badges: verified shield, grace chain-link linked to anchor, needs-verification; never a shield on grace",
+        "Settings: device list, veto alert button, quick-send policy (Off/Default/Custom) signing GRACE_POLICY_SET, Verified activity list",
+        "Playwright scenarios against simulator peers; Makefile target test-web-messaging",
+        "`make demo-peer`: runs a simulated user (pulse-sim) that accepts a conversation from a named web user and replies with biometric-signed messages, so one person can try chat alone; README section 'Try it in your browser'"
+      ],
+      "acceptance_criteria": [
+        "A web user and a simulator user exchange messages; each side shows the verified badge only after local verification",
+        "Grace messages from a simulator render with the grace badge and aria-label ending 'grace, linked to verified message'",
+        "An invalid forwarded message is not rendered in the DOM",
+        "Setting quick-send Off from the web ends the simulator's live chain (next grace send fails)",
+        "Badge states differ by text and glyph, not colour only (DOM assertions)",
+        "UV=false blocks message send from the web",
+        "With `make run` and `make demo-peer`, a web user exchanges verified messages with the demo peer (Playwright)"
+      ],
+      "verify_commands": [
+        "make test-web-messaging"
+      ],
+      "depends_on": [
+        "M23",
+        "M15"
+      ]
+    },
+    {
       "id": "M19",
       "title": "Device model II: flows B and C, hold, veto, freeze, lost mode, recovery contacts",
       "phase": "Phase 2",
@@ -740,74 +813,6 @@
       "depends_on": [
         "M21",
         "M20",
-        "M15"
-      ]
-    },
-    {
-      "id": "M23",
-      "title": "Web client I: WASM core, WebAuthn enrollment, gated social writes",
-      "phase": "Phase 3",
-      "goal": "TypeScript web client that enrolls a WebAuthn credential and posts, comments and reacts, tested with Chromium's virtual authenticator.",
-      "design_sections": [
-        "4.2",
-        "4.4",
-        "4.6",
-        "5.3",
-        "11.6",
-        "11.8"
-      ],
-      "deliverables": [
-        "web/: Vite + React app, pulse-wasm integration for canonical payloads and digests, onboarding (OTP from dev outbox), WebAuthn create/get with userVerification required",
-        "Auth service WebAuthn enrollment path (dev allow-listed AAGUID, uv_biometric_assured=false) and flow-A approval by a simulator primary",
-        "Feed, post, edit, comment, reaction UI with awaiting-verification state",
-        "web/e2e Playwright suite using CDP WebAuthn.addVirtualAuthenticator; Makefile target test-web"
-      ],
-      "acceptance_criteria": [
-        "With isUserVerified=true the user enrolls and creates a post, comment and reaction that appear after server acceptance",
-        "With isUserVerified=false the write is rejected (ASSERTION_UV_MISSING or client-side failure) and nothing is persisted",
-        "A replayed captured request is rejected; a body tampered via route interception is rejected with ASSERTION_PAYLOAD_MISMATCH",
-        "A cancelled prompt leaves a draft and sends nothing",
-        "A WebAuthn credential cannot anchor grace (ack grace:null)",
-        "The digest computed in the browser equals the Rust test vector"
-      ],
-      "verify_commands": [
-        "make test-web"
-      ],
-      "depends_on": [
-        "M18"
-      ]
-    },
-    {
-      "id": "M24",
-      "title": "Web client II: messaging, verification badges, device and grace settings UI",
-      "phase": "Phase 3",
-      "goal": "Web messaging with client-side verification via WASM and the security-state UI of \u00a75.6.7.",
-      "design_sections": [
-        "5.6.7",
-        "5.6.8",
-        "7.3",
-        "6.10",
-        "14.2"
-      ],
-      "deliverables": [
-        "web/: 1:1 chat send/receive over WebSocket with ratchet and verification in WASM, IndexedDB evidence store",
-        "Badges: verified shield, grace chain-link linked to anchor, needs-verification; never a shield on grace",
-        "Settings: device list, veto alert button, quick-send policy (Off/Default/Custom) signing GRACE_POLICY_SET, Verified activity list",
-        "Playwright scenarios against simulator peers; Makefile target test-web-messaging"
-      ],
-      "acceptance_criteria": [
-        "A web user and a simulator user exchange messages; each side shows the verified badge only after local verification",
-        "Grace messages from a simulator render with the grace badge and aria-label ending 'grace, linked to verified message'",
-        "An invalid forwarded message is not rendered in the DOM",
-        "Setting quick-send Off from the web ends the simulator's live chain (next grace send fails)",
-        "Badge states differ by text and glyph, not colour only (DOM assertions)",
-        "UV=false blocks message send from the web"
-      ],
-      "verify_commands": [
-        "make test-web-messaging"
-      ],
-      "depends_on": [
-        "M23",
         "M15"
       ]
     },

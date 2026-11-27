@@ -2,7 +2,7 @@
 import json, time
 from . import config, gitops, llm, planner, tools
 from .agent import run_agent
-from .state import State, save_plan
+from .state import State, load_plan, save_plan
 
 REVIEW_TOOL = {
     "name": "submit_review",
@@ -220,6 +220,7 @@ def run(max_milestones=0, budget_usd=0.0):
             bal = llm.balance()
             if bal is not None and bal < config.MIN_BALANCE_USD:
                 raise llm.OutOfFunds(f"wallet balance ${bal:.2f} is below the ${config.MIN_BALANCE_USD:.2f} floor")
+            plan = load_plan() or plan  # pick up plan edits (reordering, new milestones) between milestones
             m = next_milestone(state, plan)
             if m is None:
                 blocked = [mid for mid, s in state.data["milestones"].items() if s["status"] == "blocked"]
