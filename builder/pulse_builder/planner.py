@@ -36,27 +36,44 @@ def _design_block():
     return f"<design_document>\n{config.DESIGN.read_text()}\n</design_document>"
 
 
+DONE_MARK = "<!-- digest complete -->"
+
+
 def ensure_digest(state):
+    """Write the digest; if a previous call was cut off by the output limit, continue it instead of restarting."""
     p = config.STATE_DIR / "digest.md"
-    if p.exists():
-        return p.read_text()
-    state.event("planning: writing the implementation digest")
-    m = llm.call(state, "planner", model=config.MODELS["planner"],
-                 system=[{"type": "text", "text": prompt("constraints.md"), "cache_control": {"type": "ephemeral"}}],
-                 messages=[{"role": "user", "content": [
-                     {"type": "text", "text": _design_block(), "cache_control": {"type": "ephemeral"}},
-                     {"type": "text", "text": prompt("digest_task.md")}]}],
-                 max_tokens=24_000)
-    text = "".join(b.text for b in m.content if b.type == "text").strip()
-    if len(text) < 2000:
-        raise RuntimeError(f"digest too short ({len(text)} chars, stop={m.stop_reason})")
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(text + "\n")
-    return text
+    text = p.read_text() if p.exists() else ""
+    if DONE_MARK in text:
+        return text.replace(DONE_MARK, "").strip()
+    system = [{"type": "text", "text": prompt("constraints.md"), "cache_control": {"type": "ephemeral"}}]
+    for _ in range(4):
+        state.event("planning: " + ("continuing" if text else "writing") + " the implementation digest")
+        content = [{"type": "text", "text": _design_block(), "cache_control": {"type": "ephemeral"}},
+                   {"type": "text", "text": prompt("digest_task.md")}]
+        if text:
+            content.append({"type": "text", "text": "Your previous output was cut off by the length limit. Here it is:\n<draft>\n" + text
+                            + "\n</draft>\nContinue EXACTLY from the last character of the draft, without repeating anything. Output only the continuation."})
+        # Thinking off: this is a writing task, and the model overruns thinking budgets on long writing.
+        m = llm.call(state, "planner", model=config.MODELS["planner"], system=system,
+                     messages=[{"role": "user", "content": content}], max_tokens=32_000, thinking=0)
+        text += "".join(b.text for b in m.content if b.type == "text")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        if m.stop_reason != "max_tokens":
+            p.write_text(text.rstrip() + "\n\n" + DONE_MARK + "\n")
+            return text.strip()
+    raise RuntimeError("digest still incomplete after 4 continuations")
 
 
 def validate(plan):
-    ms = plan["milestones"]
+    ms = plan.get("milestones")
+    if isinstance(ms, str):  # some models serialize nested arrays as a JSON string
+        try:
+            ms = plan["milestones"] = json.loads(ms)
+        except ValueError:
+            return ["milestones is not valid JSON"]
+    if not isinstance(ms, list) or not ms:
+        return ["milestones is missing or empty"]
     ids = [m["id"] for m in ms]
     errors = []
     if len(set(ids)) != len(ids):
@@ -86,16 +103,13 @@ def ensure_plan(state):
     feedback = None
     for attempt in range(3):
         msgs = [{"role": "user", "content": content + ([{"type": "text", "text": feedback}] if feedback else [])}]
-        # Forced tool choice is incompatible with extended thinking, so the first try uses thinking + auto.
-        if attempt == 0:
-            m = llm.call(state, "planner", model=config.MODELS["planner"], system=system, messages=msgs,
-                         tools=[PLAN_TOOL], max_tokens=24_000)
-        else:
-            m = llm.call(state, "planner", model=config.MODELS["planner"], system=system, messages=msgs,
-                         tools=[PLAN_TOOL], tool_choice={"type": "tool", "name": "submit_plan"}, thinking=0, max_tokens=24_000)
+        m = llm.call(state, "planner", model=config.MODELS["planner"], system=system, messages=msgs, tools=[PLAN_TOOL],
+                     tool_choice={"type": "tool", "name": "submit_plan"}, thinking=0, max_tokens=32_000)
         use = next((b for b in m.content if b.type == "tool_use" and b.name == "submit_plan"), None)
-        if not use:
-            feedback = "You did not call submit_plan. Call it now with the complete plan."
+        if m.stop_reason == "max_tokens" or not use:
+            feedback = ("Your plan was cut off by the output length limit. Submit it again, complete, keeping every "
+                        "milestone's fields brief (one line per criterion, at most 6 criteria and 3 verify commands each).")
+            state.event("planning: plan was cut off, retrying more concisely")
             continue
         plan = use.input
         errors = validate(plan)

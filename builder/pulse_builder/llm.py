@@ -97,8 +97,8 @@ def call(state, role, *, model, system, messages, tools=None, tool_choice=None,
         kw["tools"] = tools
     if tool_choice:
         kw["tool_choice"] = tool_choice
-    if thinking:
-        kw["thinking"] = {"type": "enabled", "budget_tokens": thinking}
+    # Some models think by default when the field is omitted, so "off" must be explicit.
+    kw["thinking"] = {"type": "enabled", "budget_tokens": thinking} if thinking else {"type": "disabled"}
     delay, last = 5, None
     for _ in range(8):
         try:
