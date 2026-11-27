@@ -983,6 +983,37 @@
       ]
     },
     {
+      "id": "M30",
+      "title": "Docker packaging: images and docker compose for the full stack",
+      "phase": "4",
+      "goal": "Run the whole Pulse system with one `docker compose up`: Postgres 16, Redis 7, the Rust BAV, the Go services (pulsed: gateway, auth/device, messaging, social, calls, KT, audit) and the web client, wired together with health checks, so a developer can try the system on any machine with Docker.",
+      "design_sections": [
+        "8",
+        "9"
+      ],
+      "deliverables": [
+        "deploy/docker/bav.Dockerfile, pulsed.Dockerfile, web.Dockerfile: multi-stage builds, pinned base image versions, non-root runtime user, no secrets or keys baked in",
+        "docker-compose.yml at the repo root: postgres:16, redis:7, a one-shot keys/migrate init service, bav, pulsed, web; named volumes; health checks and depends_on conditions; only the web and API ports published",
+        ".dockerignore excluding .dev, target, node_modules, buildstate, builder",
+        "scripts/docker-smoke.sh: build, up, wait healthy, enroll a simulated device with pulse-sim against the published API, send a biometric-signed message and a like, confirm an unsigned write is rejected, then tear down",
+        "Makefile targets docker-build, docker-up, docker-down and test-docker; docs/DOCKER.md with quick start, env vars, ports, and troubleshooting"
+      ],
+      "acceptance_criteria": [
+        "`docker compose config -q` passes, and every service has a health check",
+        "Images run as non-root, use pinned base versions, and contain no keys or .dev data (checked by a script that greps the Dockerfiles and build context rules)",
+        "Dev keys are generated at first start into a volume, never committed or copied into an image",
+        "The dev attestation root is enabled only through compose's explicit dev profile/env, never by default in an image",
+        "`make test-docker` runs the static checks here; when a Docker daemon is reachable it also runs scripts/docker-smoke.sh end to end, and when none is reachable it says so clearly and exits 0 after the static checks",
+        "docs/DOCKER.md lets someone start the stack from a clean clone with docker compose up"
+      ],
+      "verify_commands": [
+        "make test-docker"
+      ],
+      "depends_on": [
+        "M29"
+      ]
+    },
+    {
       "id": "FINAL",
       "title": "System acceptance suite and documentation",
       "phase": "Final",
@@ -1013,7 +1044,8 @@
       ],
       "depends_on": [
         "M24",
-        "M29"
+        "M29",
+        "M30"
       ]
     }
   ],
