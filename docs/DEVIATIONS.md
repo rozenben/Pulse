@@ -27,7 +27,7 @@ here. Interpretive resolutions of ambiguities in the design are in
 
 | Production component | Stand-in | Notes |
 |---|---|---|
-| **Native iOS app** (Secure Enclave, LocalAuthentication, App Attest) and **native Android app** (StrongBox/TEE, BiometricPrompt, Key Attestation) | **Device simulator** library + CLI (`crates/pulse-devsim`) holding P-256 keys in software | Models the biometric gate with an explicit `biometric_ok` input, the UV flag, and key invalidation on a biometric-set change. Produces exactly the Action Assertions a real device would. |
+| **Native iOS app** (Secure Enclave, LocalAuthentication, App Attest) and **native Android app** (StrongBox/TEE, BiometricPrompt, Key Attestation) | **Device simulator** library + CLI (`crates/pulse-sim`, CLI `pulse-sim`, Go driver `tests/simdriver`) holding P-256 keys in software | Models the biometric gate with an explicit `biometric_ok` input, the UV flag, and key invalidation on a biometric-set change. Produces exactly the Action Assertions a real device would. |
 | Platform attestation roots (Apple, Google) | A **dev "test attestation root"** CA generated into `.dev/keys/test-attestation-root.{key,crt}` | Trusted only when `PULSE_ENV` is `dev` or `test`. An unset `PULSE_ENV` defaults to `production`, which never trusts it. Simulator keys are therefore distinguishable from phones **only** by attestation policy. |
 | Web **companion** (phone signs) | **TypeScript WebAuthn web client** that signs directly (`userVerification: "required"`), tested with Playwright + Chromium's CDP virtual authenticator | See D-15. Enrolled under a dev allow-listed AAGUID with `uv_biometric_assured: false`; cannot anchor grace. |
 
@@ -93,3 +93,41 @@ These fill gaps the design leaves open; each picks the stricter option.
 - **WASM toolchain.** `scripts/build-wasm.sh` adds the `wasm32-unknown-unknown`
   target and installs `wasm-bindgen-cli 0.2.100` from crates.io if missing
   (no wasm-pack). Outputs (`crates/pulse-wasm/pkg-node`, `web/pkg`) are gitignored.
+
+## 6. Device simulator choices (pulse-sim, M04)
+
+- **Dev attestation formats.** Real Android Key Attestation (ASN.1
+  `KeyDescription`, OID 1.3.6.1.4.1.11129.2.1.17) and Apple App Attest (CBOR
+  attestation object, Apple root) cannot be produced here. The simulator issues
+  a root → intermediate → leaf X.509 chain under the dev **test attestation
+  root** with the leaf carrying the ASK public key and a dev extension whose
+  value is a DER OCTET STRING holding JCS JSON:
+  `1.3.6.1.4.1.32473.1.1` (android-key-like: `attestation_challenge`,
+  security levels, hardware/software authorization lists incl.
+  `user_auth_type`, `invalidated_by_biometric_enrollment`,
+  `unlocked_device_required`, root of trust, patch level, application id) and
+  `1.3.6.1.4.1.32473.1.2` (app-attest-like: `nonce`, `app_id`, `environment`,
+  `key_storage`). 32473 is the RFC 5612 documentation PEN, so these OIDs can
+  never collide with production ones. The App-Attest-like `nonce` is
+  `SHA-256(authData ‖ SHA-256(enrollment_challenge ‖ public_key))`; the
+  simulated authData omits the COSE credential key (the key is in the leaf).
+  `key_storage`/`attestation_security_level = SOFTWARE` marks the software-key
+  negative variant; further negative variants are untrusted-root,
+  wrong-challenge, no-user-auth, unverified-boot and wrong-app.
+- **E2EE identity key** is Ed25519 (signing) instead of a Curve25519/XEdDSA
+  identity key; X25519 is used for the signed prekey. Encodings:
+  `"ed25519:"|"x25519:" + b64url(32 B)`.
+- **Enrollment binding (§6.8).** One biometric prompt; the ASK signs
+  `SHA-256("PULSE-ENROLL-v1" ‖ 0x00 ‖ JCS(binding))` (prehash, low-S) where the
+  binding is `{v, enrollment_challenge, platform, credential_public_key, e2ee,
+  device, dpop_jkt}`. The identity key counter-signs
+  `"PULSE-E2EE-XSIG-v1" ‖ 0x00 ‖ ASK SPKI DER` (Ed25519); the signed prekey
+  signature covers `"PULSE-SPK-v1" ‖ 0x00 ‖ key_id (u32 BE) ‖ x25519`.
+- **Biometric gate.** 5 consecutive failures lock biometry out; device
+  `unlock` (passcode) clears the lockout but authorizes nothing (INV-12). A
+  locked device refuses both the ASK and the GK.
+- **Client-only grace enders.** `background`, `grace-end`, Y exhausted and the
+  client expiry (2 s before X) are modelled; the clock-jump (> 5 s) ender is
+  implemented with the client messaging engine (M15).
+- **`force_seq`** is a test-only request field that makes the simulator sign
+  with a rolled-back counter, for counter-regression negative tests.

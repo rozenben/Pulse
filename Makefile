@@ -12,13 +12,13 @@ export GOTOOLCHAIN := local
 # make test treats missing Postgres/Redis as a failure, not a skip.
 export PULSE_REQUIRE_INFRA := 1
 
-GO_MODULES := ./services/... ./tests/acceptance/...
+GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
 
 .PHONY: help setup dev-up dev-down keys build test acceptance lint secret-scan \
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web \
-        test-scripts clean
+        test-sim test-scripts clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -41,7 +41,7 @@ keys: ## Generate dev keys into .dev/keys (gitignored)
 
 build: build-rust build-go build-web ## Build everything
 
-test: dev-up test-scripts test-rust test-wasm test-go test-web ## All unit + integration tests
+test: dev-up test-scripts test-rust test-wasm test-sim test-go test-web ## All unit + integration tests
 	@echo "make test: all suites passed"
 
 acceptance: dev-up ## End-to-end scenario suite
@@ -71,6 +71,11 @@ build-wasm: ## Build pulse-wasm for Node (pkg-node) and the web client (web/pkg)
 	scripts/build-wasm.sh
 test-wasm: build-wasm ## Node smoke test: WASM reproduces Rust vectors
 	node crates/pulse-wasm/tests/smoke.mjs
+test-sim: ## Device simulator: Rust unit tests + Go driver tests against the CLI
+	scripts/gen-dev-keys.sh
+	cargo test -p pulse-sim --quiet
+	cargo build -p pulse-sim -p pulse-cli --quiet
+	cd tests/simdriver && go test -count=1 ./...
 lint-rust:
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets --quiet -- -D warnings

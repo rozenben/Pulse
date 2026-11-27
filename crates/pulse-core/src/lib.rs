@@ -17,9 +17,11 @@
 
 #![forbid(unsafe_code)]
 
+pub mod attestation;
 pub mod content;
 pub mod digest;
 pub mod encoding;
+pub mod enrollment;
 pub mod envelope;
 pub mod error;
 pub mod evidence;

@@ -1,0 +1,30 @@
+[package]
+name = "pulse-sim"
+description = "Pulse device simulator: software P-256 ASK behind a modelled biometric gate, Grace Keys, test attestations (M04)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pulse-sim"
+path = "src/bin/pulse-sim.rs"
+
+[dependencies]
+pulse-core.workspace = true
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "pem", "std", "alloc"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+rcgen = { version = "0.13", default-features = false, features = ["pem", "ring", "x509-parser", "crypto"] }
+time = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive", "env"] }
+thiserror = "1"
+zeroize = "1"
+base64 = "0.22"
+
+[dev-dependencies]
+x509-parser = { version = "0.16", features = ["verify"] }
+tempfile = "3"

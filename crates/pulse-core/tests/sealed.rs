@@ -142,7 +142,13 @@ fn commitment_binds_plaintext_even_with_valid_aead() {
     let mut pt = p.clone();
     pt.extend_from_slice(&sec.r);
     let ct = XChaCha20Poly1305::new((&sec.k_c).into())
-        .encrypt(&XNonce::from(sec.iv), Payload { msg: &pt, aad: &aad })
+        .encrypt(
+            &XNonce::from(sec.iv),
+            Payload {
+                msg: &pt,
+                aad: &aad,
+            },
+        )
         .unwrap();
     let mut c = vec![0x01u8];
     c.extend_from_slice(&wrong_commit);

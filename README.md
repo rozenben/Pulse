@@ -18,7 +18,8 @@ A social app that combines WhatsApp-style private and group messaging with a Fac
 | `crates/pulse-cli` | `pulse-cli canonicalize \| digest \| verify \| verify-envelope \| content-hash \| seal \| open \| evidence-rebuild` over the core |
 | `crates/pulse-wasm` | wasm-bindgen wrapper (built by `scripts/build-wasm.sh` into `crates/pulse-wasm/pkg-node` and `web/pkg`) |
 | `crates/pulse-bav` | Rust Biometric Attestation Verifier (BAV) |
-| `crates/pulse-devsim` | Rust device simulator (software P-256 keys, modelled biometric gate) |
+| `crates/pulse-sim` | Rust device simulator library + `pulse-sim` CLI: software ASK/GK/DPoP/E2EE keys, modelled biometric gate, seq counter, dev test attestations |
+| `tests/simdriver/` | Go module `pulse/simdriver`: typed wrapper around the `pulse-sim` CLI for Go tests |
 | `services/` | Go module `pulse/services`: gateway, auth/device, messaging, posts, graph, feed, media, notifications, calls (see `services/README.md`) |
 | `web/` | TypeScript web client (WebAuthn, `userVerification: "required"`) |
 | `tests/acceptance/` | Go module `pulse/acceptance`: end-to-end scenario runner |
@@ -41,7 +42,7 @@ make help         # all targets
 ```
 
 Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
-`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-go`, `test-web`, `test-scripts`.
+`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-go`, `test-web`, `test-scripts`.
 
 ### Core crate and CLI
 
@@ -67,6 +68,37 @@ and the web client. `assertions.json` is checked byte-for-byte by
 services and tests load automatically (process env vars override it). Tests
 use `pulse_test` and Redis DB 1. Under `make test`, `PULSE_REQUIRE_INFRA=1`
 turns missing infrastructure into a failure instead of a skip.
+
+### Device simulator (`pulse-sim`)
+
+A software phone standing in for the native iOS/Android apps (see
+`docs/DEVIATIONS.md` §6). State lives in a JSON file (mode 0600); every
+command prints JSON on stdout, and errors print
+`{"error":{"code","message"}}` with exit status 1.
+
+```sh
+make test-sim                                    # Rust unit tests + Go driver tests (tests/simdriver)
+S="--state /tmp/phone.json"
+pulse-sim $S init --platform android|ios [--name N] [--force]
+pulse-sim $S enroll-material --challenge <b64url32> [--variant genuine|software-key|untrusted-root|wrong-challenge|no-user-auth|unverified-boot|wrong-app] --biometric-ok true
+pulse-sim $S bind --user-id usr_… --credential-id cred_… [--device-id dev_…]
+pulse-sim $S sign-action --biometric-ok true req.json   # SingleRequest: action_type, target, content_hash, challenge_id, challenge[, grace{x_s,y_max,policy_version}]
+pulse-sim $S sign-mgmt   --biometric-ok true req.json   # same with mgmt_type
+pulse-sim $S sign-batch  --biometric-ok true req.json   # {actions:[…1–10], challenge_id, challenge}
+pulse-sim $S sign-grace req.json                        # {anchor_assertion_id, content_hash[, content_len]} (Grace Key, no biometric)
+pulse-sim $S status | lock | unlock | background | grace-end | pregen-gk | biometric-change
+pulse-sim $S dpop-proof --htm POST --htu https://…/v1/actions/challenge [--ath …] [--nonce …]
+```
+
+`--biometric-ok false` models a failed match: no signature, `seq` unchanged;
+5 failures lock biometry out until `unlock` (the passcode only re-enables
+biometry; it never authorizes). `biometric-change` permanently invalidates the
+ASK (`ask_status: INVALIDATED`, signing fails with `KEY_INVALIDATED`). The
+Grace Key signs without a prompt but refuses while the device is locked and is
+destroyed at chain end. `--now-ms` overrides the device clock. Attestations
+are issued under `.dev/keys/test-attestation-root.*` (override with
+`--root-dir` or `PULSE_TEST_ATTESTATION_DIR`). Go tests use
+`tests/simdriver` (binary from `PULSE_SIM_BIN` or `target/debug/pulse-sim`).
 
 ### Dev keys and the test attestation root
 
