@@ -131,3 +131,43 @@ These fill gaps the design leaves open; each picks the stricter option.
   implemented with the client messaging engine (M15).
 - **`force_seq`** is a test-only request field that makes the simulator sign
   with a rolled-back counter, for counter-regression negative tests.
+
+## 7. Platform foundation choices (services/internal, M05)
+
+- **Access tokens** are ES256 JWTs (`typ: at+jwt`, signed with the dev
+  `session-signing` key) carrying the token-family id, scope and
+  `cnf.jkt` (RFC 9449). They are only pointers: every use re-reads the
+  `session_families` row, so revocation, sign-out and refresh-reuse take
+  effect immediately rather than at token expiry (stricter than stateless
+  JWTs).
+- **DPoP on every request.** Both `Authorization: DPoP <t>` (RFC 9449) and
+  `Bearer <t>` (§11.1 wording) are parsed, but a DPoP proof with matching
+  `htm`, `htu`, `ath`, `iat` within ±60 s, an unseen `jti` and the family's
+  key thumbprint is always required; a bearer token without a proof is
+  `401 SESSION_INVALID`. The refresh endpoint (`POST /v1/sessions/refresh`)
+  requires a proof without `ath`.
+- **Replay cache** for DPoP `jti` lives in Redis (`dpop:jti:{jkt}:{jti}`,
+  SET NX); when Redis is unreachable it falls back to an in-process cache so
+  reads continue during a Redis outage (INV-2). Writes still fail closed at
+  the BAV.
+- **Refresh tokens** are opaque 256-bit values stored as SHA-256 hashes,
+  single-use, one generation per rotation. Presenting a used token revokes the
+  whole family (`REFRESH_REUSE`) and publishes `session.refresh_reuse` to the
+  `pulse.security` stream for user alerting. A refresh attempt with a proof
+  from the wrong key is rejected **without** consuming the token (the
+  presenter has not proved key possession). Refresh-token expiry equals the
+  idle timeout (30 days signing, 14 days companion); onboarding tokens are
+  hard-capped at 24 h (or the earlier hold end).
+- **Scopes.** A session-scope route rejects an onboarding token, and an
+  onboarding-scope route rejects a session token, both with
+  `403 ONBOARDING_SCOPE` (INV-3).
+- **Remote sign-out.** A companion may end only its own session; any signing
+  device may end another device's session of the same user (§6.11).
+- **Test clock.** Services read time from `clock.Clock`. `cmd/pulsed` uses the
+  wall clock under production config and an offset clock in dev/test, exposed
+  by `POST /v1/dev/clock/advance` (bounded to 400 days per call). The
+  `/v1/dev/*` routes (clock, outbox) are not mounted under production config
+  and return problem+json 404. An unset `PULSE_ENV` is production.
+- **User status** keeps the §10.1 values; account freeze is `users.frozen_at`
+  rather than a status value, so a freeze never alters the onboarding state
+  machine (hold clocks keep running, INV-16).

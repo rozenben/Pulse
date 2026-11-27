@@ -8,6 +8,8 @@ package testenv
 
 import (
 	"context"
+	"crypto/rand"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -16,6 +18,8 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"pulse/services/internal/config"
+	"pulse/services/internal/db"
+	"pulse/services/migrations"
 )
 
 func unavailable(t testing.TB, format string, args ...any) {
@@ -77,4 +81,39 @@ func Redis(t testing.TB) *redis.Client {
 	}
 	t.Cleanup(func() { _ = cl.Close() })
 	return cl
+}
+
+// FreshDB creates an empty, uniquely named scratch database next to the test
+// database, applies the embedded migrations, and drops it at cleanup. Use it
+// when a test needs schema-level isolation from other packages running in
+// parallel. Pass migrate=false to get an empty database.
+func FreshDB(t testing.TB, migrate bool) *pgxpool.Pool {
+	t.Helper()
+	admin := Postgres(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var rnd [6]byte
+	_, _ = rand.Read(rnd[:])
+	name := fmt.Sprintf("pulse_t_%x", rnd)
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		t.Fatalf("create scratch db: %v", err)
+	}
+	cfg := admin.Config().Copy()
+	cfg.ConnConfig.Database = name
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("connect scratch db: %v", err)
+	}
+	t.Cleanup(func() {
+		pool.Close()
+		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_, _ = admin.Exec(c, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+	})
+	if migrate {
+		if _, err := db.Migrate(ctx, pool, migrations.FS); err != nil {
+			t.Fatalf("migrate: %v", err)
+		}
+	}
+	return pool
 }

@@ -23,7 +23,7 @@ A social app that combines WhatsApp-style private and group messaging with a Fac
 | `services/` | Go module `pulse/services`: gateway, auth/device, messaging, posts, graph, feed, media, notifications, calls (see `services/README.md`) |
 | `web/` | TypeScript web client (WebAuthn, `userVerification: "required"`) |
 | `tests/acceptance/` | Go module `pulse/acceptance`: end-to-end scenario runner |
-| `scripts/` | `dev-up.sh`, `dev-down.sh`, `gen-dev-keys.sh`, `secret-scan.sh`, `test-scripts.sh` |
+| `scripts/` | `dev-up.sh`, `dev-down.sh`, `gen-dev-keys.sh`, `secret-scan.sh`, `test-scripts.sh`, `pulsed-smoke.sh` |
 | `.dev/` (gitignored) | Postgres data, Redis data, logs, `env` file, dev keys |
 
 ### Prerequisites
@@ -42,7 +42,21 @@ make help         # all targets
 ```
 
 Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
-`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-go`, `test-web`, `test-scripts`.
+`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-platform`, `test-go`, `test-web`, `test-scripts`.
+
+### Go platform and `pulsed`
+
+```sh
+make test-platform                               # migrations, schema CHECKs/unique indexes, DPoP sessions,
+                                                 # events, clock, dev endpoints + pulsed smoke test
+cd services && go run ./cmd/pulsed migrate       # apply migrations to PULSE_DATABASE_URL
+PULSE_HTTP_ADDR=127.0.0.1:8080 go run ./cmd/pulsed   # serve (env from .dev/env; PULSE_ENV=dev)
+curl -X POST -d '{"seconds":3600}' localhost:8080/v1/dev/clock/advance   # dev/test only
+curl 'localhost:8080/v1/dev/outbox?recipient=%2B15550001111'             # dev/test only
+```
+
+Under `PULSE_ENV=production` (also the default when unset) the `/v1/dev/*`
+routes are not mounted (404) and the clock is the wall clock.
 
 ### Core crate and CLI
 

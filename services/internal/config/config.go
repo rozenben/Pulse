@@ -29,6 +29,17 @@ type Config struct {
 	RedisURL        string
 	TestRedisURL    string
 	KeyDir          string
+	// HTTPAddr is the listen address of cmd/pulsed (PULSE_HTTP_ADDR).
+	HTTPAddr string
+	// PublicURL, if set, is the externally visible base URL (scheme://host)
+	// used as the DPoP `htu` origin. Empty means "derive from the request".
+	PublicURL string
+}
+
+// DevEndpoints reports whether dev-only HTTP endpoints (clock advance, dev
+// outbox) may be mounted. Production never mounts them.
+func (c Config) DevEndpoints() bool {
+	return c.Env == EnvDev || c.Env == EnvTest
 }
 
 // TrustsTestAttestationRoot reports whether this environment may trust the
@@ -108,6 +119,11 @@ func Load() (Config, error) {
 		RedisURL:        get("PULSE_REDIS_URL"),
 		TestRedisURL:    get("PULSE_TEST_REDIS_URL"),
 		KeyDir:          get("PULSE_KEY_DIR"),
+		HTTPAddr:        get("PULSE_HTTP_ADDR"),
+		PublicURL:       strings.TrimRight(get("PULSE_PUBLIC_URL"), "/"),
+	}
+	if c.HTTPAddr == "" {
+		c.HTTPAddr = "127.0.0.1:8080"
 	}
 	if c.Env == "" {
 		// Stricter default: an unconfigured process is production and

@@ -18,7 +18,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web \
-        test-sim test-scripts clean
+        test-sim test-scripts test-platform clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -86,6 +86,11 @@ build-go:
 test-go: ## Go unit + integration tests (needs dev-up)
 	go test -count=1 ./services/...
 	go test -count=1 -run 'TestRunner' ./tests/acceptance/...
+	scripts/pulsed-smoke.sh
+test-platform: dev-up ## Go platform: migrations, schema constraints, sessions/DPoP, events, clock, dev endpoints
+	cd services && go vet ./...
+	cd services && go test -count=1 ./internal/... ./migrations/...
+	scripts/pulsed-smoke.sh
 lint-go:
 	@out=$$(gofmt -l services tests); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 	go vet $(GO_MODULES)

@@ -71,6 +71,18 @@
     {
       "e": "M04: done (spend so far $18.98)",
       "t": "2026-11-27T17:42:51Z"
+    },
+    {
+      "e": "M05: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T17:42:53Z"
+    },
+    {
+      "e": "M05: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T17:50:12Z"
+    },
+    {
+      "e": "M05: done (spend so far $24.06)",
+      "t": "2026-11-27T17:59:17Z"
     }
   ],
   "fixups": 0,
@@ -136,6 +148,7 @@
     "M04": {
       "attempts": 1,
       "base_commit": "79df28de04f2003f6c65b87326c85db07fb233e2",
+      "commit": "8c0a1132f1832b0623e15c648db0cb6c18bfb64f",
       "feedback": null,
       "finished_at": "2026-11-27T17:42:51Z",
       "last_review": {
@@ -150,16 +163,35 @@
       },
       "stage": null,
       "status": "done"
+    },
+    "M05": {
+      "attempts": 1,
+      "base_commit": "8c0a1132f1832b0623e15c648db0cb6c18bfb64f",
+      "feedback": null,
+      "finished_at": "2026-11-27T17:59:17Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All six acceptance criteria are met in code and covered by tests that would fail if the check were removed. I read the diff, the truncated part of `schema_test.go`, and `testenv.go`; I did not re-run anything beyond the supplied verify output.\n\n**One thing to look at before merging (not an acceptance criterion):** the diff changes `builder/pulse_builder/llm.py`, which is the build harness, not the product. The change only widens the retry loop to cover raw transport errors (`ConnectionError`, `TimeoutError`, `OSError`, httpx/httpcore/h11/ssl) and looks benign. I can't tell from the diff whether the operator or the implementer made it. If it was the implementer, harness edits should be kept out of milestone commits.\n\n**What I checked against the criteria**\n- **Migrations twice:** `TestMigrationsApplyCleanlyTwice` runs the real embedded migrations on an empty scratch database and asserts the second run applies nothing. There are also tests for a modified migration being refused and a failed one rolling back.\n- **Attestation CHECK:** `TestCredentialAttestationCheck` asserts the named constraint `credentials_attested_not_synced` for `attestation_verified=false`, `backup_eligible=true`, and both.\n- **Unique indexes:** `TestOnePrimaryPerUser` and `TestOneLiveCredentialPerDevice` assert the named indexes fire, and that PENDING, REVOKED and INVALIDATED rows are correctly not counted.\n- **Wrong DPoP \u2192 401:** `TestHTTPSessionAuth` goes through the real handler with a real token and covers other key, wrong path, no proof and no token. `TestWrongDPoPProofRejected` adds wrong method, host, `ath`, stale and future `iat`, and replayed `jti`.\n- **Refresh reuse:** `TestRefreshReuseRevokesFamily` shows that replaying the first refresh token kills the current access token and the newest refresh token, records `REFRESH_REUSE`, and publishes a security event. The HTTP test repeats this end to end.\n- **Production 404:** `TestDevEndpointsByEnv` checks all three dev routes return 404 under production config, even when an advanceable clock is injected. `pulsed-smoke.sh` checks the same against the real binary. An unset `PULSE_ENV` is production, and `pulsed` uses the wall clock there.\n\nNo tests are stubbed, and the Makefile exports `PULSE_REQUIRE_INFRA=1`, so the infrastructure skips in `testenv` become failures. No secrets are committed.\n\n**Non-blocking suggestions**\n- **`session/http.go` `RequestHTU`:** when `PULSE_PUBLIC_URL` is empty, the expected `htu` origin comes from the client-supplied `Host` header, which weakens the DPoP origin binding. Make `PublicURL` mandatory under production config (fail at startup), or use an allow-list of hosts.\n- **`session/auth.go` `Refresh`:** an already-used refresh token presented with a proof from a different key returns 401 without revoking the family. This is documented and defensible, since the presenter has not shown key possession. Still, consider emitting a security event, because it shows the refresh token leaked.\n- **`session/auth.go` `Authenticate`:** the access token's `gen` claim is never compared with the family's current generation, so a pre-rotation access token stays valid until its 15-minute expiry. That is acceptable, but it would be cheap to tighten.\n- **`keystore_test.go` `TestDevKeysLoad`:** it skips when `KeyDir == \"\"` even with `PULSE_REQUIRE_INFRA=1`. Make that a failure under the flag, as the missing-keys branch already is.\n- **`session/dpop.go` `MemoryJTICache`:** it only purges once it holds more than 100k entries, and then scans the whole map on every call while still over that size. Purge periodically instead.\n- **`session/dpop.go` `RedisJTICache.Seen`:** a Redis error that `redisx.IsUnavailable` does not classify makes authentication fail, including for reads. Check that the classification covers pool-timeout errors, so reads continue during a Redis outage (INV-2).\n- **`credentials.attestation_strength`:** the column is nullable and allows `WEBAUTHN_ATTESTED`. Consider making it NOT NULL once enrollment lands in M08.\n- **`ledger_signed` CHECK:** a `REVOKE` with a signer is allowed, which is correct, but nothing in the schema stops a server-unsigned `REVOKE` standing in for what should be a signed one. That has to be enforced in the service in M08.\n- **Dev endpoints:** the `/v1/dev/*` routes are unauthenticated in dev and test. That is fine as long as `pulsed` binds to loopback, which is the default.",
+        "verdict": "approve"
+      },
+      "last_summary": "M05 is finished and `make test-platform` passes, along with `make test-go`, `test-scripts`, `lint-go` and the secret scan. All six acceptance criteria have tests.\n\n**Picked up from the interrupted attempt** (uncommitted): `config`, `db` with an idempotent, checksum-verified migration runner, `redisx`, `problem` (RFC 9457 errors), `clock`, `events` over Redis Streams, `keystore`, `ids`, `testenv.FreshDB`, and the migrations `0001_identity.sql` and `0002_sessions.sql`. The schema includes the Rev 2 credential states and roles, the attestation/backup CHECK, the one-live-credential-per-device and one-primary-per-user indexes, an append-only device ledger and `dev_outbox`. Its tests already passed. I wrote everything below this session.\n\n**Sessions (`services/internal/session`):**\n- **Access tokens** last 15 minutes and are signed with the dev `session-signing` key. They are bound to the device's DPoP key and point at a token family. Every request re-checks that family in Postgres, so revocation takes effect immediately rather than at token expiry.\n- **DPoP proofs** are checked on every request: key type, method, URL, access-token hash, a \u00b160 s timestamp window, the bound key, and a one-time `jti`. The `jti` replay cache is in Redis; if Redis is down it falls back to an in-process cache so reads keep working.\n- **Refresh tokens** are opaque, stored hashed, single-use and rotate within the family. Reusing one revokes the whole family and publishes `session.refresh_reuse` to the security stream so the user can be alerted. A refresh with a proof from the wrong key is rejected without using up the token.\n- **Idle expiry** is 30 days for signing devices and 14 for companions; onboarding tokens are capped at 24 h.\n- **Scopes:** a session route refuses an onboarding token, and the reverse, with 403 `ONBOARDING_SCOPE`.\n- **Routes:** refresh, session list, remote sign-out (a companion can only end its own session) and current session.\n\n**Rest of the process:**\n- `outbox` (dev OTP/notification sink) and `devapi` (clock, clock-advance and outbox endpoints), mounted only in dev/test.\n- `server` assembles the routes; unrouted paths return a problem+json 404.\n- `cmd/pulsed` runs migrations, then serves. `pulsed migrate` only migrates. Production uses the wall clock; dev uses an advanceable clock. An unset `PULSE_ENV` means production.\n\n**Tests:**\n- **DPoP rejections (12 cases):** other key, wrong method, URL or host, missing or wrong token hash, stale or future timestamp, replayed `jti`, garbage proof.\n- **Tokens:** tampered or foreign-key tokens rejected; expiry at 15 minutes.\n- **Refresh:** rotation; reuse revokes the family and emits the event; a stolen token without the key gets nothing.\n- **Expiry:** idle limits per device kind; the onboarding scope and its 24 h cap.\n- **Sign-out:** sign-out permissions; revoking a device ends its sessions.\n- **Over HTTP:** a valid token with a wrong DPoP proof returns 401 `SESSION_INVALID`; an onboarding token gets 403; dev routes return 404 under production config.\n- **Replay cache:** detects replays across processes in Redis; local fallback when Redis is down.\n- **Clock:** unit tests.\n- **Smoke test:** `scripts/pulsed-smoke.sh` starts the real `pulsed` binary under production config (dev routes 404, unauthenticated read 401, ready) and dev config (dev routes 200), then stops it.\n\nI added `test-platform` to the Makefile and the smoke script to `test-go`, so `make test` runs it too. The README, `services/README.md` and `docs/DEVIATIONS.md` \u00a77 describe the session and DPoP design choices. Nothing is left running.",
+      "last_verify": "$ make test-platform\nexit 0 (5s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\ncd services && go vet ./...\ncd services && go test -count=1 ./internal/... ./migrations/...\nok  \tpulse/services/internal/clock\t0.002s\nok  \tpulse/services/internal/config\t0.019s\nok  \tpulse/services/internal/db\t0.753s\n?   \tpulse/services/internal/devapi\t[no test files]\nok  \tpulse/services/internal/events\t0.011s\nok  \tpulse/services/internal/ids\t0.004s\nok  \tpulse/services/internal/keystore\t0.008s\n?   \tpulse/services/internal/outbox\t[no test files]\nok  \tpulse/services/internal/problem\t0.007s\n?   \tpulse/services/internal/redisx\t[no test files]\nok  \tpulse/services/internal/server\t1.283s\nok  \tpulse/services/internal/session\t2.519s\nok  \tpulse/services/internal/testenv\t0.010s\nok  \tpulse/services/migrations\t1.802s\nscripts/pulsed-smoke.sh\n[pulse] pulsed smoke: OK\n",
+      "models": {
+        "1": "claude-opus-5.5"
+      },
+      "spend_usd": 3.703329,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 9.205809,
+    "implementer": 12.468587,
     "planner": 5.460783,
-    "reviewer": 4.318276
+    "reviewer": 6.133825
   },
-  "spend_usd": 18.984869,
+  "spend_usd": 24.063196,
   "version": 1
 }

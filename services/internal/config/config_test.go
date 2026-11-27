@@ -60,3 +60,11 @@ func TestDevTrustsTestRoot(t *testing.T) {
 		t.Fatal("dev should trust the test attestation root")
 	}
 }
+
+func TestDevEndpointsOnlyOutsideProduction(t *testing.T) {
+	for env, want := range map[Env]bool{EnvDev: true, EnvTest: true, EnvProduction: false} {
+		if got := (Config{Env: env}).DevEndpoints(); got != want {
+			t.Errorf("%s: DevEndpoints=%v", env, got)
+		}
+	}
+}
