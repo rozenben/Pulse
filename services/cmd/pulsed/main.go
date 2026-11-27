@@ -26,6 +26,7 @@ import (
 	"pulse/services/internal/events"
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
+	"pulse/services/internal/grace"
 	"pulse/services/internal/keydir"
 	"pulse/services/internal/keystore"
 	"pulse/services/internal/messaging"
@@ -151,6 +152,12 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	graceLimits, _ := verifier.(grace.Limits)
+	graceSvc, err := grace.New(grace.Deps{Pool: pool, Clock: clk, Exec: exec, Gateway: gw,
+		Limits: graceLimits, DevEndpoints: cfg.DevEndpoints()})
+	if err != nil {
+		return err
+	}
 
 	archiveKey, err := ks.SigningKey("audit-archive")
 	if err != nil {
@@ -174,7 +181,7 @@ func run(args []string) error {
 	handler := server.New(server.Deps{
 		Reaper: jobs,
 		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc, Gateway: gw, Keys: keySvc,
-		Mounts: []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount},
+		Mounts: []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount},
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err

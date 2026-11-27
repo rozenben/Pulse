@@ -75,6 +75,9 @@ type Expected struct {
 	Target      *Target        `json:"target,omitempty"`
 	ContentHash string         `json:"content_hash,omitempty"`
 	Items       []ExpectedItem `json:"items,omitempty"`
+	// WSConnectionID is set for an anchor MESSAGE_SEND received on a
+	// WebSocket; grace frames must arrive on this connection (INV-24).
+	WSConnectionID string `json:"ws_connection_id,omitempty"`
 }
 
 // ChallengeRequest asks for 1-5 challenges for (credential, action type).

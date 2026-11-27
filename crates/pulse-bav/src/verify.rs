@@ -89,6 +89,9 @@ pub struct Expected {
     /// Present for batch endpoints only.
     #[serde(default)]
     pub items: Option<Vec<ExpectedItem>>,
+    /// WebSocket connection of an anchor `message.send` (grace binding).
+    #[serde(default)]
+    pub ws_connection_id: Option<String>,
 }
 
 /// `POST /internal/v1/verify`.
@@ -102,7 +105,7 @@ pub struct VerifyRequest {
 
 // ---------------------------------------------------------------- helpers
 
-fn err(code: Code, detail: impl Into<String>) -> BavError {
+pub(crate) fn err(code: Code, detail: impl Into<String>) -> BavError {
     BavError::new(code, detail)
 }
 
@@ -119,17 +122,17 @@ fn parse_kind(s: &str) -> BavResult<AssertionKind> {
     ))
 }
 
-fn parse_id(s: &str, kind: IdKind, what: &str) -> BavResult<Uuid> {
+pub(crate) fn parse_id(s: &str, kind: IdKind, what: &str) -> BavResult<Uuid> {
     PulseId::parse_kind(s, kind)
         .map(|p| p.uuid)
         .map_err(|_| err(Code::AssertionMalformed, format!("bad {what}")))
 }
 
-fn wire(kind: IdKind, u: Uuid) -> String {
+pub(crate) fn wire(kind: IdKind, u: Uuid) -> String {
     PulseId { kind, uuid: u }.to_wire()
 }
 
-fn new_id(kind: IdKind, now_ms: i64) -> PulseId {
+pub(crate) fn new_id(kind: IdKind, now_ms: i64) -> PulseId {
     let mut r = [0u8; 10];
     OsRng.fill_bytes(&mut r);
     PulseId::from_parts(kind, now_ms.max(0) as u64, r)
@@ -215,7 +218,7 @@ impl App {
 // ------------------------------------------------------- credential policy
 
 /// Step 3: credential status, role, attestation and account state.
-fn check_credential(
+pub(crate) fn check_credential(
     app: &App,
     cred: &CredInfo,
     kind: AssertionKind,
@@ -527,7 +530,7 @@ pub struct VerifyOutcome {
     pub next_challenge: Option<ChallengeOut>,
     /// True when an identical retry returned the original result.
     pub replayed: bool,
-    /// Grace grants are evaluated from M14; until then always null.
+    /// Grace grant for an anchor, or grace chain status for a grace message.
     pub grace: Value,
 }
 
@@ -736,7 +739,11 @@ impl App {
             now,
             sign_count,
         )?;
-        self.outcome(caller, exp.session_id.as_deref(), &cred, result, false)
+        // 12. Grace grant (never fails the message).
+        let grace = self.anchor_hook(&rebuilt, &cred, exp, &result);
+        let mut o = self.outcome(caller, exp.session_id.as_deref(), &cred, result, false)?;
+        o.grace = grace;
+        Ok(o)
     }
 }
 

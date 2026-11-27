@@ -43,6 +43,10 @@ pub struct Params {
     pub caller_skew_ms: i64,
     /// Re-attestation interval (§6.13): 180 days.
     pub reattest_ms: i64,
+    /// Grace hard maximum X in seconds (§5.6.1): 120; lower values tighten.
+    pub grace_x_max: u32,
+    /// Grace hard maximum Y (§5.6.1): 10; lower values tighten.
+    pub grace_y_max: u32,
 }
 
 impl Default for Params {
@@ -58,6 +62,8 @@ impl Default for Params {
             consumed_ttl_ms: 86_400_000,
             caller_skew_ms: 30_000,
             reattest_ms: 180 * 86_400_000,
+            grace_x_max: 120,
+            grace_y_max: 10,
         }
     }
 }
@@ -151,6 +157,15 @@ impl Config {
             let ms: i64 = v.parse().map_err(|_| "bad PULSE_BAV_CRED_CACHE_MS")?;
             // Never above 5 s (INV-19).
             params.cred_cache_ttl_ms = ms.clamp(0, 5_000);
+        }
+        // Grace system maximums: configurable downward only (0 = kill switch).
+        if let Some(v) = get("PULSE_GRACE_X_MAX") {
+            let x: u32 = v.parse().map_err(|_| "bad PULSE_GRACE_X_MAX")?;
+            params.grace_x_max = x.min(120);
+        }
+        if let Some(v) = get("PULSE_GRACE_Y_MAX") {
+            let y: u32 = v.parse().map_err(|_| "bad PULSE_GRACE_Y_MAX")?;
+            params.grace_y_max = y.min(10);
         }
         Ok(Config {
             env,

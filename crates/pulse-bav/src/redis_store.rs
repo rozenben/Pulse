@@ -87,12 +87,26 @@ if redis.call('EXISTS', KEYS[1]) == 0 then redis.call('SET', KEYS[1], cur) end
 return 0
 "#;
 
+// Grace chain compare-and-set (§5.6.4 step 9). KEYS[1] = grace:{cred}.
+// ARGV: anchor, ws_conn, expected index, expected prev digest, new digest.
+// Returns 1 if advanced, 0 if index/digest did not match, -1 if the chain is
+// missing or bound to another anchor/connection. The TTL is kept.
+const GRACE_CAS_LUA: &str = r#"
+local h = redis.call('HMGET', KEYS[1], 'anchor', 'ws_conn', 'next_index', 'last_digest')
+if not h[1] then return -1 end
+if h[1] ~= ARGV[1] or h[2] ~= ARGV[2] then return -1 end
+if h[3] ~= ARGV[3] or h[4] ~= ARGV[4] then return 0 end
+redis.call('HSET', KEYS[1], 'next_index', tostring(tonumber(ARGV[3]) + 1), 'last_digest', ARGV[5])
+return 1
+"#;
+
 /// Redis-backed state.
 #[derive(Clone)]
 pub struct RedisStore {
     pool: Pool<Client>,
     issue: std::sync::Arc<Script>,
     seq_cas: std::sync::Arc<Script>,
+    grace_cas: std::sync::Arc<Script>,
 }
 
 impl RedisStore {
@@ -109,6 +123,7 @@ impl RedisStore {
             pool,
             issue: std::sync::Arc::new(Script::new(ISSUE_LUA)),
             seq_cas: std::sync::Arc::new(Script::new(SEQ_CAS_LUA)),
+            grace_cas: std::sync::Arc::new(Script::new(GRACE_CAS_LUA)),
         })
     }
 
@@ -240,5 +255,94 @@ impl RedisStore {
     pub fn getdel(&self, key: &str) -> BavResult<Option<String>> {
         let mut c = self.conn()?;
         Ok(redis::cmd("GETDEL").arg(key).query(&mut *c)?)
+    }
+
+    // ---------------------------------------------------------------- grace
+
+    /// Replace the chain at `key` atomically (one live chain per credential)
+    /// and index it in `sets`.
+    pub fn grace_put(
+        &self,
+        key: &str,
+        fields: &[(&str, String)],
+        ttl_ms: i64,
+        sets: &[String],
+    ) -> BavResult<()> {
+        let mut c = self.conn()?;
+        let mut p = redis::pipe();
+        p.atomic().del(key).ignore();
+        p.hset_multiple(key, fields).ignore();
+        p.pexpire(key, ttl_ms.max(1)).ignore();
+        for s in sets {
+            p.sadd(s, key).ignore();
+            p.pexpire(s, 86_400_000).ignore();
+        }
+        let _: () = p.query(&mut *c)?;
+        Ok(())
+    }
+
+    /// Read a chain (empty map if missing).
+    pub fn grace_get(&self, key: &str) -> BavResult<std::collections::HashMap<String, String>> {
+        let mut c = self.conn()?;
+        Ok(c.hgetall(key)?)
+    }
+
+    /// Delete a chain; true if it existed.
+    pub fn grace_del(&self, key: &str) -> BavResult<bool> {
+        let mut c = self.conn()?;
+        let n: i64 = c.del(key)?;
+        Ok(n > 0)
+    }
+
+    /// Atomic chain advance; see `GRACE_CAS_LUA`.
+    pub fn grace_cas(
+        &self,
+        key: &str,
+        anchor: &str,
+        ws_conn: &str,
+        index: u32,
+        prev: &str,
+        next_digest: &str,
+    ) -> BavResult<i64> {
+        let mut c = self.conn()?;
+        Ok(self
+            .grace_cas
+            .key(key)
+            .arg(anchor)
+            .arg(ws_conn)
+            .arg(index.to_string())
+            .arg(prev)
+            .arg(next_digest)
+            .invoke(&mut *c)?)
+    }
+
+    /// Members of an index set (chain keys, possibly stale).
+    pub fn smembers(&self, set: &str) -> BavResult<Vec<String>> {
+        let mut c = self.conn()?;
+        Ok(c.smembers(set)?)
+    }
+
+    /// Remove stale members from an index set.
+    pub fn srem(&self, set: &str, member: &str) -> BavResult<()> {
+        let mut c = self.conn()?;
+        let _: i64 = c.srem(set, member)?;
+        Ok(())
+    }
+
+    /// Runtime system maximums (kill switch), if set.
+    pub fn grace_sysmax(&self) -> BavResult<Option<(u32, u32)>> {
+        let mut c = self.conn()?;
+        let v: Option<String> = c.get("grace:sysmax")?;
+        Ok(v.and_then(|s| {
+            let (x, y) = s.split_once(',')?;
+            Some((x.parse().ok()?, y.parse().ok()?))
+        }))
+    }
+
+    /// Set the runtime system maximums.
+    pub fn set_grace_sysmax(&self, x: u32, y: u32) -> BavResult<()> {
+        let mut c = self.conn()?;
+        let _: () = c.set("grace:sysmax", format!("{x},{y}"))?;
+        Ok(())
     }
 }

@@ -45,6 +45,9 @@ pub struct SendMessageRequest {
     pub client_action_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_ts: Option<i64>,
+    /// Ask for a grace grant: this message becomes an anchor (§5.6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace: Option<crate::requests::GraceAsk>,
 }
 
 /// One per-device capsule.
@@ -265,7 +268,7 @@ impl Device {
                 challenge: req.challenge.clone(),
                 client_action_id: req.client_action_id.clone(),
                 client_ts: req.client_ts,
-                grace: None,
+                grace: req.grace,
                 force_seq: None,
             },
             biometric_ok,

@@ -28,6 +28,13 @@ pub enum Code {
     BavUnavailable,
     CallerUnauthorized,
     NotFound,
+    GraceNotActive,
+    GraceLimitReached,
+    GraceChainBroken,
+    GracePolicyChanged,
+    GraceExpired,
+    ForbiddenTarget,
+    PayloadTooLarge,
 }
 
 impl Code {
@@ -58,6 +65,13 @@ impl Code {
             BavUnavailable => "BAV_UNAVAILABLE",
             CallerUnauthorized => "CALLER_UNAUTHORIZED",
             NotFound => "NOT_FOUND",
+            GraceNotActive => "GRACE_NOT_ACTIVE",
+            GraceLimitReached => "GRACE_LIMIT_REACHED",
+            GraceChainBroken => "GRACE_CHAIN_BROKEN",
+            GracePolicyChanged => "GRACE_POLICY_CHANGED",
+            GraceExpired => "GRACE_EXPIRED",
+            ForbiddenTarget => "FORBIDDEN_TARGET",
+            PayloadTooLarge => "PAYLOAD_TOO_LARGE",
         }
     }
 
@@ -76,10 +90,13 @@ impl Code {
             | AssertionActionMismatch
             | AssertionSignatureInvalid
             | AssertionUvMissing
-            | AssertionCounterRegression => 403,
+            | AssertionCounterRegression
+            | ForbiddenTarget => 403,
             ChallengeUnknown | NotFound => 404,
-            ChallengeAlreadyUsed | ClientActionIdReused => 409,
-            ChallengeExpired => 410,
+            ChallengeAlreadyUsed | ClientActionIdReused | GraceNotActive | GraceLimitReached
+            | GraceChainBroken | GracePolicyChanged => 409,
+            ChallengeExpired | GraceExpired => 410,
+            PayloadTooLarge => 413,
             AssertionPayloadMismatch => 422,
             AccountFrozen => 423,
             RateLimited => 429,

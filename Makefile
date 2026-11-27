@@ -18,7 +18,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web \
-        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-queue-lifecycle test-client-messaging build-client build-bav clean
+        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-grace test-queue-lifecycle test-client-messaging build-client build-bav clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -112,6 +112,14 @@ test-messaging: dev-up ## Messaging: MESSAGE_SEND, store-and-forward queue, WS d
 	cd services && go vet ./internal/messaging/ ./internal/gateway/ ./internal/server/ ./internal/stacktest/ ./cmd/... && \
 		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
 		go test -count=1 ./internal/messaging/ ./internal/gateway/ ./migrations/
+test-grace: dev-up ## Grace period: policy, anchor grants, chain enforcement (BAV unit + real-stack WS tests)
+	scripts/gen-dev-keys.sh
+	cargo test -p pulse-bav --quiet --test grace
+	cargo test -p pulse-bav --quiet --test webauthn webauthn_credential_never_anchors_grace
+	cargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet
+	cd services && go vet ./internal/grace/ ./internal/messaging/ ./internal/gated/ ./internal/bavclient/ && \
+		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
+		go test -count=1 ./internal/grace/ ./internal/messaging/ ./internal/gated/ ./migrations/
 test-queue-lifecycle: dev-up ## Queue lifecycle: reaper, backstop, dormancy, retention, Merkle archive, reconciliation (real BAV)
 	scripts/gen-dev-keys.sh
 	cargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet

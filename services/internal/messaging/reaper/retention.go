@@ -166,6 +166,7 @@ type RetentionResult struct {
 	MessageAssertions  int64 `json:"message_assertions"`
 	ConsumedChallenges int64 `json:"consumed_challenges"`
 	IdempotencyRecords int64 `json:"idempotency_records"`
+	GraceResults       int64 `json:"grace_results"`
 	SendResults        int64 `json:"send_results"`
 	UnarchivedHeldBack int   `json:"unarchived_held_back"`
 	ReferencedHeldBack int   `json:"referenced_held_back"`
@@ -189,6 +190,7 @@ func (j *Jobs) Purge(ctx context.Context) (RetentionResult, error) {
 		{`DELETE FROM message_send_results WHERE server_ts <= $1`, &res.SendResults},
 		{`DELETE FROM consumed_challenges WHERE consumed_at <= $1`, &res.ConsumedChallenges},
 		{`DELETE FROM assertion_idempotency WHERE created_at <= $1`, &res.IdempotencyRecords},
+		{`DELETE FROM grace_assertion_results WHERE created_at <= $1`, &res.GraceResults},
 	} {
 		tag, err := j.d.Pool.Exec(ctx, p.q, day)
 		if err != nil {

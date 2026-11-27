@@ -36,6 +36,7 @@ import (
 	"pulse/services/internal/events"
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
+	"pulse/services/internal/grace"
 	"pulse/services/internal/jcs"
 	"pulse/services/internal/keydir"
 	"pulse/services/internal/messaging"
@@ -155,7 +156,12 @@ func New(t testing.TB, o Options) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounts := []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount}
+	graceSvc, err := grace.New(grace.Deps{Pool: pool, Clock: clk, Exec: s.Exec, Gateway: gw,
+		Limits: bav.Client, DevEndpoints: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mounts := []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount}
 	for _, m := range o.Mounts {
 		m := m
 		mounts = append(mounts, func(mux *http.ServeMux, g *gateway.Gateway) { m(s, mux, g) })

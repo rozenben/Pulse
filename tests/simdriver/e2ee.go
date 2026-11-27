@@ -55,6 +55,8 @@ type SendMessageRequest struct {
 	Recipients     []string `json:"recipients"`
 	ClientActionID string   `json:"client_action_id,omitempty"`
 	ClientTs       *int64   `json:"client_ts,omitempty"`
+	// Grace asks for a grace grant (the message becomes an anchor).
+	Grace *GraceAsk `json:"grace,omitempty"`
 }
 
 // SentMessage is `{C, assertion, capsules[]}`.

@@ -30,6 +30,11 @@ type InboxItem struct {
 	AssertionID     string          `json:"assertion_id"`
 	BavReceiptSig   string          `json:"bav_receipt_sig"`
 	Capsule         json.RawMessage `json:"capsule"`
+	// Grace follow-ups (MESSAGE_SEND_GRACE) name their anchor; recipients
+	// never render one without it (INV-27).
+	ActionType        string `json:"action_type,omitempty"`
+	AnchorAssertionID string `json:"anchor_assertion_id,omitempty"`
+	GraceIndex        int    `json:"grace_index,omitempty"`
 }
 
 // Notice is an inline NOTICE/CONTROL inbox item.
@@ -70,6 +75,9 @@ func (s *Service) inbox(ctx context.Context, q interface {
 			Assertion     json.RawMessage `json:"assertion"`
 			AssertionID   string          `json:"assertion_id"`
 			BavReceiptSig string          `json:"bav_receipt_sig"`
+			ActionType    string          `json:"action_type"`
+			Anchor        string          `json:"anchor_assertion_id"`
+			GraceIndex    int             `json:"grace_index"`
 		}
 		if err := json.Unmarshal(env, &fwd); err != nil {
 			return nil, fmt.Errorf("inbox: stored envelope: %w", err)
@@ -81,6 +89,7 @@ func (s *Service) inbox(ctx context.Context, q interface {
 			ServerTs: ms(ts), SealedContent: b64.EncodeToString(sealed),
 			ContentHash: "sha256:" + hexs(hash), Assertion: fwd.Assertion, AssertionID: fwd.AssertionID,
 			BavReceiptSig: fwd.BavReceiptSig, Capsule: json.RawMessage(caps),
+			ActionType: fwd.ActionType, AnchorAssertionID: fwd.Anchor, GraceIndex: fwd.GraceIndex,
 		})
 	}
 	return out, rows.Err()

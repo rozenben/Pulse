@@ -136,7 +136,8 @@ fn cache_ttl_is_capped_at_five_seconds() {
                 match k {
                     "PULSE_ENV" => "test",
                     "PULSE_BAV_CRED_CACHE_MS" => ms,
-                    "PULSE_BAV_ADDR" | "PULSE_BAV_WORKERS" => return None,
+                    "PULSE_BAV_ADDR" | "PULSE_BAV_WORKERS" | "PULSE_GRACE_X_MAX"
+                    | "PULSE_GRACE_Y_MAX" => return None,
                     _ => "x",
                 }
                 .to_string(),

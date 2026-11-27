@@ -348,4 +348,173 @@ impl Db {
         tx.commit()?;
         Ok(())
     }
+
+    // ---------------------------------------------------------------- grace
+
+    /// DIRECT-conversation facts the grace checks need: `(kind, accepted,
+    /// actor is a current member, the other current member)`.
+    pub fn grace_conversation(
+        &self,
+        conversation_id: Uuid,
+        actor: Uuid,
+    ) -> BavResult<Option<GraceConversation>> {
+        let row = self.conn()?.query_opt(
+            "SELECT c.kind, c.accepted_at IS NOT NULL,
+                    EXISTS (SELECT 1 FROM conversation_members m
+                             WHERE m.conversation_id = c.id AND m.user_id = $2 AND m.left_at IS NULL),
+                    (SELECT m.user_id FROM conversation_members m
+                      WHERE m.conversation_id = c.id AND m.user_id <> $2 AND m.left_at IS NULL
+                      ORDER BY m.user_id LIMIT 1),
+                    (SELECT count(*) FROM conversation_members m
+                      WHERE m.conversation_id = c.id AND m.left_at IS NULL)
+               FROM conversations c WHERE c.id = $1",
+            &[&conversation_id, &actor],
+        )?;
+        Ok(row.map(|r| {
+            let n: i64 = r.get(4);
+            GraceConversation {
+                direct: r.get::<_, String>(0) == "DIRECT" && n == 2,
+                accepted: r.get(1),
+                actor_member: r.get(2),
+                peer: r.get(3),
+            }
+        }))
+    }
+
+    /// A user's grace policy row for `scope` as `(x, y)`, if set.
+    pub fn grace_policy_row(&self, user: Uuid, scope: &str) -> BavResult<Option<(u32, u32)>> {
+        let row = self.conn()?.query_opt(
+            "SELECT x, y FROM grace_policies WHERE user_id = $1 AND scope = $2",
+            &[&user, &scope],
+        )?;
+        Ok(row.map(|r| (r.get::<_, i32>(0) as u32, r.get::<_, i32>(1) as u32)))
+    }
+
+    /// A user's current policy version (1 = the implicit default policy).
+    pub fn grace_policy_head(&self, user: Uuid) -> BavResult<u64> {
+        let row = self.conn()?.query_opt(
+            "SELECT version FROM grace_policy_heads WHERE user_id = $1",
+            &[&user],
+        )?;
+        Ok(row.map(|r| r.get::<_, i64>(0) as u64).unwrap_or(1))
+    }
+
+    /// Whether either user blocks the other.
+    pub fn blocked_either(&self, a: Uuid, b: Uuid) -> BavResult<bool> {
+        let row = self.conn()?.query_one(
+            "SELECT EXISTS (SELECT 1 FROM blocks
+                             WHERE (blocker_id = $1 AND blocked_id = $2)
+                                OR (blocker_id = $2 AND blocked_id = $1))",
+            &[&a, &b],
+        )?;
+        Ok(row.get(0))
+    }
+
+    /// Stored result of an accepted grace message: `(gk_pub, result)`.
+    pub fn grace_result(&self, assertion_id: Uuid) -> BavResult<Option<(Vec<u8>, Value)>> {
+        let row = self.conn()?.query_opt(
+            "SELECT gk_pub, result FROM grace_assertion_results WHERE assertion_id = $1",
+            &[&assertion_id],
+        )?;
+        Ok(row.map(|r| (r.get(0), r.get(1))))
+    }
+
+    /// Persist an accepted grace message: its own message_assertions row
+    /// linked to the anchor, the idempotency key and the stored result.
+    pub fn persist_grace(&self, g: &GraceRow) -> BavResult<()> {
+        let mut c = self.conn()?;
+        let mut tx = c.transaction()?;
+        let at = to_system_time(g.verified_at_ms);
+        let map_unique = |e: postgres::Error| -> BavError {
+            match is_unique_violation(&e) {
+                Some(cons) if cons.contains("anchor_assertion_id") => {
+                    BavError::new(Code::GraceChainBroken, "grace index already used")
+                }
+                Some(cons) if cons.contains("idempotency") || cons.contains("client_action_id") => {
+                    BavError::new(Code::ClientActionIdReused, "client_action_id already used")
+                }
+                _ => BavError::from(e),
+            }
+        };
+        tx.execute(
+            "INSERT INTO assertion_idempotency (user_id, client_action_id, assertion_id, digest, created_at)
+             VALUES ($1,$2,$3,$4,$5)",
+            &[&g.user_id, &g.client_action_id, &g.assertion_id, &g.digest, &at],
+        )
+        .map_err(map_unique)?;
+        tx.execute(
+            "INSERT INTO message_assertions
+                (assertion_id, batch_index, batch_size, user_id, device_id, credential_id,
+                 challenge_id, action_type, target_type, target_id, content_hash, payload_hash,
+                 signed_payload, format, client_action_id, client_ts, signature,
+                 uv_verified, verified_at, bav_receipt_sig, anchor_assertion_id, grace_index)
+             VALUES ($1,0,1,$2,$3,$4,NULL,'MESSAGE_SEND_GRACE','conversation',$5,$6,$7,$8,
+                     'pulse-grace-v1',$9,$10,$11,FALSE,$12,$13,$14,$15)",
+            &[
+                &g.assertion_id,
+                &g.user_id,
+                &g.device_id,
+                &g.credential_id,
+                &g.target_id,
+                &g.content_hash,
+                &g.digest,
+                &g.signed_payload,
+                &g.client_action_id,
+                &g.client_ts,
+                &g.signature,
+                &at,
+                &g.receipt_sig,
+                &g.anchor_assertion_id,
+                &g.grace_index,
+            ],
+        )
+        .map_err(map_unique)?;
+        tx.execute(
+            "INSERT INTO grace_assertion_results
+                (assertion_id, user_id, anchor_assertion_id, grace_index, digest, gk_pub, result, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+            &[&g.assertion_id, &g.user_id, &g.anchor_assertion_id, &g.grace_index, &g.digest,
+              &g.gk_pub, &g.result, &at],
+        )
+        .map_err(map_unique)?;
+        tx.execute(
+            "UPDATE credentials SET last_used_at = $2 WHERE id = $1",
+            &[&g.credential_id, &at],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+/// See [`Db::grace_conversation`].
+#[derive(Debug, Clone)]
+pub struct GraceConversation {
+    /// DIRECT with exactly two current members.
+    pub direct: bool,
+    /// Not a pending message request.
+    pub accepted: bool,
+    pub actor_member: bool,
+    pub peer: Option<Uuid>,
+}
+
+/// One accepted grace message (all fields of its evidence row).
+#[derive(Debug, Clone)]
+pub struct GraceRow {
+    pub assertion_id: Uuid,
+    pub user_id: Uuid,
+    pub device_id: Uuid,
+    pub credential_id: Uuid,
+    pub target_id: String,
+    pub content_hash: Vec<u8>,
+    pub digest: Vec<u8>,
+    pub signed_payload: Vec<u8>,
+    pub client_action_id: Uuid,
+    pub client_ts: i64,
+    pub signature: Vec<u8>,
+    pub verified_at_ms: i64,
+    pub receipt_sig: Vec<u8>,
+    pub anchor_assertion_id: Uuid,
+    pub grace_index: i16,
+    pub gk_pub: Vec<u8>,
+    pub result: Value,
 }

@@ -374,3 +374,38 @@ These fill gaps the design leaves open; each picks the stricter option.
   termination is out of scope for the container build.
 - **Grace and restored statuses** exist in the store and badge text; the
   grace-chain recipient checks arrive in M15 and import in M22.
+
+## M14 — Grace period (policy, anchor grants, chain enforcement)
+
+- **Migration number.** The grace migration is `0009_grace.sql`, not `0005`
+  as in the plan; earlier milestones had already used 0005–0008.
+- **Single policy-version head (stricter reading).** Each user has one
+  `policy_version` counter covering the default policy, per-chat policies and
+  the sender cap. Any change — including loosening — bumps it and ends live
+  chains towards/from that user (`GRACE_POLICY_CHANGED`); §5.6.5 only requires
+  this for tightening.
+- **Anchors must use the WebSocket.** A grant is only issued when the anchor
+  arrives as a WS `message.send` (the chain is bound to that connection). An
+  HTTP `POST /v1/messages` with a grant is accepted with `grace: null`.
+- **Kill switch.** `PULSE_GRACE_X_MAX` / `PULSE_GRACE_Y_MAX` (clamped to
+  120 / 10, downward only) plus the dev-only `POST /v1/dev/grace/limits`
+  stand in for operator configuration; the runtime value is held in Redis
+  (`grace:sysmax`). An unparsable value refuses to start the BAV.
+- **Blocks brought forward.** A minimal `blocks` table and `/v1/blocks`
+  endpoints exist now (M16 owns the full social graph) because a block is a
+  chain-ender.
+- **Group grants.** Group messaging is refused until M25, so "a group anchor
+  gets `grace: null`" is tested at BAV level only.
+- **Names chosen by this build.** `GET /v1/conversations/{id}/grace`, the
+  `grace.policy` / `grace.ended` frames and the `sender_cap` scope are not in
+  the design.
+- **Deferred to M15.** Client behaviour, grace capsule cross-binding and the
+  recipient chain checks (§5.6.3).
+- **Expiry test location.** The stack test clock does not reach the BAV
+  process, so the non-sliding X window is tested in the Rust suite
+  (`crates/pulse-bav/tests/grace.rs`) with the BAV's injected clock.
+- **`grace_assertion_results`.** A small table keeps the result of each
+  accepted grace message so a retry with the same `client_action_id` and
+  digest returns the original result without re-enqueueing (INV-10).
+- **Oversize grace content** (> 4 KB sealed) returns `413 PAYLOAD_TOO_LARGE`
+  and ends the chain; the design names no code.

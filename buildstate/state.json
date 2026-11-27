@@ -203,6 +203,30 @@
     {
       "e": "M13: done (spend so far $85.33)",
       "t": "2026-11-27T20:57:33Z"
+    },
+    {
+      "e": "M14: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T20:57:49Z"
+    },
+    {
+      "e": "M14: verification failed",
+      "t": "2026-11-27T21:10:23Z"
+    },
+    {
+      "e": "M14: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T21:10:23Z"
+    },
+    {
+      "e": "M14: verification failed",
+      "t": "2026-11-27T21:19:02Z"
+    },
+    {
+      "e": "M14: implement, attempt 3/4 with claude-fable-5.2",
+      "t": "2026-11-27T21:19:02Z"
+    },
+    {
+      "e": "M14: done (spend so far $105.08)",
+      "t": "2026-11-27T21:43:28Z"
     }
   ],
   "fixups": 0,
@@ -452,6 +476,7 @@
     "M13": {
       "attempts": 3,
       "base_commit": "8e22b52243c85d31df7e8b4c9ac447dddc71846e",
+      "commit": "9ff79a9f0b9235fcdd4fa93afca548ce95ad7405",
       "feedback": null,
       "finished_at": "2026-11-27T20:57:33Z",
       "last_review": {
@@ -469,16 +494,37 @@
       "spend_usd": 10.459096,
       "stage": null,
       "status": "done"
+    },
+    "M14": {
+      "attempts": 3,
+      "base_commit": "9ff79a9f0b9235fcdd4fa93afca548ce95ad7405",
+      "feedback": null,
+      "finished_at": "2026-11-27T21:43:28Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "Every acceptance criterion is implemented server-side and has a negative test that exercises the real BAV, Postgres and Redis (no mocks, no skips under the PULSE_REQUIRE_* flags the target sets). I read the BAV grant and per-message checks, the Redis CAS script, the Go write path (gated.RunGrace, messaging/grace.go, grace policy service), migration 0009 and both test suites.\n\nWhat I checked and found sound:\n- **Grant checks** (grace.rs `grant`): DIRECT with two members, accepted, native kind, D-12 status, WebSocket anchor only, recipient/sender-cap/system minimum, current policy_version, block, kill switch. A refused grant returns `grace: null` and the message is still accepted.\n- **Per-message checks** (`verify_grace_inner`): credential read uncached, chain bound to anchor/actor/conversation/connection, non-sliding expiry on the BAV clock, index/limit/prev_digest, 4 KB, JCS rebuild, GK signature in the `PULSE-GA-v1` domain, policy heads, block, atomic Lua CAS. Any failure deletes the chain, both in the BAV and again from the Go side (including rejections before the BAV such as rate limit or malformed frame).\n- **Chain enders**: socket close/replace (gateway OnClose, filtered by credential and connection), policy change, block, credential invalidate RPC, any new accepted MESSAGE_SEND from the credential, `grace.end`, runtime limits.\n- **Evidence**: each grace message gets its own `message_assertions` row (schema CHECKs from 0003 untouched), a receipt signature and a verification token bound to the GA digest, and the Go commit re-checks the row.\n- **Deviations** (migration number, WebSocket-only anchors, single policy head, early `blocks` table) are documented in `docs/DEVIATIONS.md` and are stricter or neutral.\n\nNon-blocking observations:\n1. **Runtime kill switch is volatile.** `grace:sysmax` lives only in Redis, so a Redis flush or restart silently reverts to the configured maximums. `PULSE_GRACE_X_MAX=0` / `PULSE_GRACE_Y_MAX=0` is the only durable switch; consider persisting the runtime value in Postgres or documenting this for operators.\n2. **Error code after expiry.** The Redis TTL is X + 5 s, so a frame later than that gets `GRACE_NOT_ACTIVE` rather than `GRACE_EXPIRED`. Both make the client re-prompt; only the code differs from the criterion's wording.\n3. **Grant with x_s > 120 or y_max > 10.** `hard_maximums_are_never_exceeded` accepts either `ASSERTION_MALFORMED` or accepted-with-null. \"Never granted\" holds either way, but INV-22 says the message should still be accepted; I did not confirm which branch runs. Worth pinning the test to one behaviour.\n4. **Replayed anchor reports `grace: null`.** An idempotent retry of an anchor (lost ack) returns null even if the original grant is still live, so the client will prompt unnecessarily. Returning the live chain status would be friendlier.\n5. **Sibling device can end a chain.** In `verify_grace_inner`, `owned_cred` is set before the device-binding check, so a frame from another device of the same user naming this credential ends its chain. Same-user only; moving the assignment after the device check would tighten it.\n6. **Unfiltered end request.** `end_grace` with no filters ends every live chain. All Go callers set a filter today; rejecting an empty filter set in the BAV would be a cheap safeguard.\n7. **Stale index entries.** Dead keys in `grace:user:*` / `grace:peer:*` are never removed (only `grace:live` is cleaned). They expire after 24 h, so this is cosmetic.\n8. **`directMember` and `directPeers`** in `services/internal/grace/policy.go` do not filter the other member on `left_at IS NULL`.\n9. **Coverage gaps at the HTTP level.** `GRACE_LIMIT_REACHED` and the `sender_cap` scope are tested only in the Rust suite, and `services/internal/grace` has no tests of its own (it is exercised through the messaging integration tests). There is also no test that `/v1/dev/grace/limits` is absent under production config.",
+        "verdict": "approve"
+      },
+      "last_summary": "M14 is complete: `make test-grace` exits 0, and the `test-grace` target that the previous verification could not find is now in the Makefile.\n\n**What was built**\n- **Policy:** `POST /v1/grace/policy` takes a `GRACE_POLICY_SET` management assertion through the BAV, for the default policy, a per-chat policy or the sender cap. Policy changes are pushed to devices as `grace.policy` frames.\n- **Anchor grants:** the BAV (`crates/pulse-bav/src/grace.rs`) checks the grant on a `MESSAGE_SEND` and writes `grace:{credential_id}` in Redis with TTL X. A refused grant still accepts the message with `grace: null`.\n- **Chain enforcement:** WS `message.send_grace` and `grace.end`. Each grace message is checked in order, advances the index by atomic compare-and-set, and gets its own `message_assertions` row linked to the anchor. Any failed check deletes the chain.\n- **Chain-enders:** socket close or replacement, policy change, block, credential revoke/freeze/invalidation, account freeze, a new anchor, and the kill switch.\n- **Kill switch:** `PULSE_GRACE_X_MAX` / `PULSE_GRACE_Y_MAX` (downward only from 120 / 10; 0 disables grace), plus a dev-only `POST /v1/dev/grace/limits` for runtime changes.\n\n**Verification**\n- `make test-grace` runs 15 BAV grace tests, one WebAuthn test with a real signature (never anchors), and 9 real-stack WebSocket tests in Go.\n- Regression targets pass: `test-bav`, `test-bav-attest`, `test-messaging`, `test-gateway`, `test-sim`, `test-queue-lifecycle`, `test-client-messaging`, `test-auth`, `test-e2ee`, `test-platform` and `lint`. The full `make test` was not run.\n- One existing test needed a fix: `cache_ttl_is_capped_at_five_seconds` in `hardening.rs` fed the string `\"x\"` to every unknown env var, which the new grace limits correctly refuse to parse. The test now leaves those two unset; the BAV still refuses to start on an unparsable limit.\n\n**Deviations worth knowing** (all recorded in `docs/DEVIATIONS.md`, M14 section)\n- The migration is `0009_grace.sql`, not `0005`, because earlier milestones had taken 0005\u20130008.\n- Any policy change ends live chains, including loosening or a sender-cap change; the design only requires this for tightening.\n- A grant is only issued when the anchor arrives over the WebSocket; an HTTP send with a grant is accepted with `grace: null`.\n- A minimal `blocks` table and `/v1/blocks` endpoints were brought forward from M16, because a block must end a chain.\n- Three acceptance cases are tested at BAV level only, not over the real stack:\n  - the group-anchor case, because group messaging is refused until M25;\n  - the batch-anchor case;\n  - the non-sliding expiry window, because the stack test clock does not reach the BAV process.\n- Client behaviour and recipient-side chain checks are left to M15.\n\nREADME has a new \"Grace period (M14)\" section.",
+      "last_verify": "$ make test-grace\nexit 0 (53s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo test -p pulse-bav --quiet --test grace\n\nrunning 15 tests\n...............\ntest result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.00s\n\ncargo test -p pulse-bav --quiet --test webauthn webauthn_credential_never_anchors_grace\n\nrunning 1 test\n.\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.19s\n\ncargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet\ncd services && go vet ./internal/grace/ ./internal/messaging/ ./internal/gated/ ./internal/bavclient/ && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 ./internal/grace/ ./internal/messaging/ ./internal/gated/ ./migrations/\n?   \tpulse/services/internal/grace\t[no test files]\nok  \tpulse/services/internal/messaging\t41.525s\nok  \tpulse/services/internal/gated\t2.338s\nok  \tpulse/services/migrations\t2.568s\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5",
+        "3": "claude-fable-5.2"
+      },
+      "spend_usd": 19.741251,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 61.778173,
+    "implementer": 78.841728,
     "planner": 5.460783,
-    "reviewer": 18.095196
+    "reviewer": 20.772892
   },
-  "spend_usd": 85.334152,
+  "spend_usd": 105.075403,
   "version": 1
 }

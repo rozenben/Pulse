@@ -18,6 +18,7 @@ pub mod clock;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod grace;
 pub mod keys;
 pub mod redis_store;
 pub mod rpc;

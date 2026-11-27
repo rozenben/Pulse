@@ -46,6 +46,8 @@ type prepared struct {
 	sealed      []byte
 	contentHash string
 	capsules    map[ids.UUID][]byte
+	// fwdExtra are extra members of the forwarded envelope (grace linkage).
+	fwdExtra map[string]any
 }
 
 func (s *Service) prepare(raw []byte) (*SendBody, *prepared, error) {
@@ -114,6 +116,11 @@ func (s *Service) authorize(ctx context.Context, q gated.Querier, user, conv ids
 	if err != nil {
 		return nil, err
 	}
+	if blocked, err := s.blockedPeer(ctx, q, conv, user); err != nil {
+		return nil, err
+	} else if blocked {
+		return nil, problem.New(problem.ForbiddenTarget, "a member of this conversation blocks you or is blocked")
+	}
 	if a.kind != "DIRECT" {
 		// Group delivery is MLS (M25); refuse rather than mis-deliver.
 		return nil, problem.New(problem.ForbiddenTarget, "group messaging is not available yet")
@@ -158,7 +165,9 @@ func (r *sendResult) body() map[string]any {
 }
 
 // send runs one MESSAGE_SEND through the §8.4 write path.
-func (s *Service) send(ctx context.Context, p session.Principal, raw []byte, envelope json.RawMessage) (*gated.Response, error) {
+// wsConn is the WebSocket connection id for WS sends ("" for HTTP); only a
+// WS anchor can carry a grace grant (INV-24).
+func (s *Service) send(ctx context.Context, p session.Principal, raw []byte, envelope json.RawMessage, wsConn string) (*gated.Response, error) {
 	if p.DeviceID == (ids.UUID{}) {
 		return nil, problem.New(problem.SessionInvalid, "session has no device")
 	}
@@ -170,7 +179,7 @@ func (s *Service) send(ctx context.Context, p session.Principal, raw []byte, env
 	tgt := bavclient.Target{Type: "conversation", ID: pr.convWire}
 	resp, err := s.d.Exec.Run(ctx, gated.Action{
 		Principal: p, ActionType: "MESSAGE_SEND", Envelope: envelope,
-		Target: &tgt, ContentHash: pr.contentHash,
+		Target: &tgt, ContentHash: pr.contentHash, WSConnectionID: wsConn,
 		Authorize: func(ctx context.Context) error {
 			_, err := s.authorize(ctx, s.d.Pool, p.UserID, pr.convID, false)
 			return err
@@ -228,7 +237,11 @@ func (s *Service) persist(ctx context.Context, tx pgx.Tx, p session.Principal, p
 	if len(v.Receipts) > 0 {
 		receipt = v.Receipts[0].BavReceiptSig
 	}
-	fwd, err := json.Marshal(map[string]any{"assertion": envelope, "assertion_id": v.AssertionID, "bav_receipt_sig": receipt})
+	fwdBody := map[string]any{"assertion": envelope, "assertion_id": v.AssertionID, "bav_receipt_sig": receipt}
+	for k, val := range pr.fwdExtra {
+		fwdBody[k] = val
+	}
+	fwd, err := json.Marshal(fwdBody)
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +370,7 @@ func (s *Service) lookup(ctx context.Context, q gated.Querier, v *gated.Verified
 }
 
 func (s *Service) httpSend(w http.ResponseWriter, r *http.Request, g *gateway.GatedRequest) {
-	resp, err := s.send(r.Context(), g.Principal, g.Body, g.Assertion)
+	resp, err := s.send(r.Context(), g.Principal, g.Body, g.Assertion, "")
 	if err != nil {
 		problem.WriteError(w, r, wsErr("POST /v1/messages", err))
 		return
@@ -370,7 +383,7 @@ func (s *Service) wsSend(ctx context.Context, c *gateway.Conn, f gateway.Frame) 
 	if p != nil {
 		return "", nil, p
 	}
-	resp, err := s.send(ctx, c.Principal, f.D, a)
+	resp, err := s.send(ctx, c.Principal, f.D, a, c.ID)
 	if err != nil {
 		return "", nil, wsErr("message.send", err)
 	}

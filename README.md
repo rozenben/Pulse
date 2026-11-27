@@ -204,6 +204,35 @@ A simulator-side client that does what the phone app does for 1:1 messages.
 make test-client-messaging  # engine tests (in-memory hostile server) + CLI end to end against gateway, messaging service and BAV
 ```
 
+### Grace period (M14)
+
+After one biometric-signed `MESSAGE_SEND` (the *anchor*) a native credential may
+send up to Y short text follow-ups for X seconds, each signed by an ephemeral
+Grace Key delegated inside the anchor (DESIGN §5.6). The server side lives in
+`crates/pulse-bav/src/grace.rs` (grant checks, Redis `grace:{credential_id}`
+chain state, atomic compare-and-set) and `services/internal/{grace,messaging,gated}`.
+
+- `POST /v1/grace/policy` — `GRACE_POLICY_SET` management assertion. Body
+  `{scope: "default" | "sender_cap" | "cnv_…", x, y, policy_version, action_assertion}`
+  where `policy_version` is the caller's current head + 1. `y = 0` is Off.
+- `GET /v1/conversations/{id}/grace` — effective policy and version for a peer.
+- `POST /v1/blocks`, `DELETE /v1/blocks/{user_id}` — session-only block; ends chains.
+- WS `message.send` — when the anchor carries a `grace` grant the `message.ack`
+  includes `grace: {grace_expires_at, y_max}` or `grace: null` (grant refused,
+  message still accepted). Grants are only given to anchors sent over the WebSocket.
+- WS `message.send_grace` (GK-signed follow-up, same socket as the anchor) and
+  `grace.end`; server frames `grace.policy` (policy sync) and `grace.ended`.
+- Errors: `GRACE_NOT_ACTIVE`, `GRACE_EXPIRED`, `GRACE_LIMIT_REACHED`,
+  `GRACE_CHAIN_BROKEN`, `GRACE_POLICY_CHANGED`; any failed check deletes the chain.
+- System maximums / kill switch: `PULSE_GRACE_X_MAX` (≤ 120) and
+  `PULSE_GRACE_Y_MAX` (≤ 10); 0 disables grace. Dev only:
+  `POST /v1/dev/grace/limits {x_max, y_max}` changes them at runtime.
+- With Redis or the BAV down there is no grace (fail closed).
+
+```sh
+make test-grace  # BAV grace suite + real-stack WebSocket tests
+```
+
 ### Device simulator (`pulse-sim`)
 
 A software phone standing in for the native iOS/Android apps (see

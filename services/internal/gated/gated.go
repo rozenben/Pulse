@@ -97,6 +97,9 @@ type Action struct {
 	Lookup func(ctx context.Context, q Querier, v *Verified) (res *Result, found bool, err error)
 	// Event builds the domain event (optional).
 	Event func(v *Verified, r *Result) *Event
+	// WSConnectionID is set when an anchor MESSAGE_SEND arrived on a
+	// WebSocket; only then can it carry a grace grant (INV-24).
+	WSConnectionID string
 }
 
 // Querier is the read surface shared by pgxpool.Pool and pgx.Tx.
@@ -179,7 +182,8 @@ func (e *Executor) Run(ctx context.Context, a Action) (*Response, error) {
 		}
 	}
 	// Step 3b: BAV.VerifyAndConsume with the server-derived expectation.
-	exp := bavclient.Expected{ActionType: a.ActionType, Target: a.Target, ContentHash: a.ContentHash, Items: a.Items}
+	exp := bavclient.Expected{ActionType: a.ActionType, Target: a.Target, ContentHash: a.ContentHash,
+		Items: a.Items, WSConnectionID: a.WSConnectionID}
 	if a.Principal.HasUser() {
 		exp.UserID = ids.Wire(ids.User, a.Principal.UserID)
 		exp.DeviceID = ids.Wire(ids.Device, a.Principal.DeviceID)
@@ -195,6 +199,13 @@ func (e *Executor) Run(ctx context.Context, a Action) (*Response, error) {
 	}
 	res, err := e.persistOrReplay(ctx, a, v)
 	if err != nil {
+		if bavclient.ParseGrant(out.Grace) != nil {
+			// The anchor never committed: its grant must not outlive it.
+			if _, endErr := e.EndGrace(ctx, bavclient.GraceEndRequest{
+				CredentialID: out.Result.CredentialID, Reason: "anchor_not_committed"}); endErr != nil {
+				log.Printf("gated: end grace of uncommitted anchor: %v", endErr)
+			}
+		}
 		return nil, withNextChallenge(err, out)
 	}
 	return e.respond(v, res), nil
@@ -369,6 +380,15 @@ func (e *Executor) respond(v *Verified, res *Result) *Response {
 	}
 	if v.Replayed {
 		body["replayed"] = true
+	}
+	if v.ActionType == "MESSAGE_SEND" || v.ActionType == bavclient.GraceActionType {
+		// The anchor's grant (or the chain status after a grace message);
+		// null when no grant was made (INV-22).
+		var g *bavclient.GraceGrant
+		if v.Outcome != nil {
+			g = bavclient.ParseGrant(v.Outcome.Grace)
+		}
+		body["grace"] = g
 	}
 	st := res.Status
 	if st == 0 {

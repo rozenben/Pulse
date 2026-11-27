@@ -713,3 +713,108 @@ fn request_bodies_with_pin_or_otp_fields_are_refused() {
     // The original assertion still verifies: none of the above consumed it.
     submit(&app, &s).unwrap();
 }
+
+/// §5.6.4: a WebAuthn credential never anchors grace. The message itself is
+/// accepted; the grant is ignored (`grace: null`) and no chain state exists.
+#[test]
+fn webauthn_credential_never_anchors_grace() {
+    let app = dev_app();
+    let mut d = web_enroll(SoftAuthenticator::new(RP, ORIGIN));
+    let peer = enroll("ACTIVE", "PRIMARY");
+    let conv = new_uuid();
+    let (lo, hi) = if d.user < peer.user {
+        (d.user, peer.user)
+    } else {
+        (peer.user, d.user)
+    };
+    let mut c = db();
+    c.execute(
+        "INSERT INTO conversations (id, kind, e2ee_protocol, direct_key, created_by, accepted_at)
+         VALUES ($1,'DIRECT','SIGNAL_DR',$2,$3, now())",
+        &[&conv, &format!("{lo}:{hi}"), &d.user],
+    )
+    .unwrap();
+    for u in [d.user, peer.user] {
+        c.execute(
+            "INSERT INTO conversation_members (conversation_id, user_id) VALUES ($1,$2)",
+            &[&conv, &u],
+        )
+        .unwrap();
+    }
+    let ch = app
+        .issue_challenges(&pulse_bav::verify::ChallengeRequest {
+            user_id: d.user_id(),
+            credential_id: d.cred_id(),
+            device_id: Some(d.device_id()),
+            session_id: None,
+            action_type: "MESSAGE_SEND".into(),
+            count: Some(1),
+        })
+        .unwrap()
+        .pop()
+        .unwrap();
+    let target = pulse_core::types::Target {
+        kind: pulse_core::types::TargetType::Conversation,
+        id: wid(IdKind::Conversation, conv),
+    };
+    let h = content_hash(b"sealed");
+    let gk = p256::ecdsa::SigningKey::random(&mut OsRng);
+    let common = CommonFields {
+        actor_id: d.user_id(),
+        credential_id: d.cred_id(),
+        challenge_id: ch.challenge_id.clone(),
+        challenge: ch.challenge.clone(),
+        client_action_id: new_uuid().hyphenated().to_string(),
+        client_ts: now_ms(),
+        seq: None,
+    };
+    let grant = pulse_core::payload::GraceGrant {
+        gk_pub: b64url_encode(&sig::public_key_to_spki(gk.verifying_key())),
+        x_s: 60,
+        y_max: 5,
+        policy_version: 1,
+    };
+    let p = SignedPayload::Single(
+        ActionPayload::new(
+            AssertionKind::Action(ActionType::MessageSend),
+            common,
+            target.clone(),
+            &h,
+            Some(grant),
+        )
+        .unwrap(),
+    );
+    let r = d.auth.get(assertion_digest(&p).as_bytes());
+    let envelope = json!({
+        "version": 1, "format": "webauthn",
+        "credential_id": d.cred_id(), "challenge_id": ch.challenge_id,
+        "signed_payload": p.to_value(),
+        "signature": b64url_encode(&r.signature),
+        "authenticator_data": b64url_encode(&r.authenticator_data),
+        "client_data_json": b64url_encode(&r.client_data_json),
+    });
+    let expected = serde_json::from_value(json!({
+        "user_id": d.user_id(), "device_id": d.device_id(), "action_type": "MESSAGE_SEND",
+        "target": target, "content_hash": h, "ws_connection_id": "ws-1",
+    }))
+    .unwrap();
+    let out = app
+        .verify_and_consume("test", &req(envelope.to_string(), expected))
+        .expect("message accepted");
+    assert!(out.result["assertion_id"].is_string());
+    assert!(
+        out.grace.is_null(),
+        "WebAuthn credentials never get a grant"
+    );
+    let ended = app
+        .end_grace(&pulse_bav::grace::GraceEndRequest {
+            credential_id: Some(d.cred_id()),
+            reason: "probe".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(
+        ended["ended"].as_array().unwrap().is_empty(),
+        "no chain state"
+    );
+}

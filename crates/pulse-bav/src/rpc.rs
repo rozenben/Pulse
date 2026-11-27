@@ -105,6 +105,10 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/internal/v1/enrollment/challenge"),
     ("POST", "/internal/v1/enrollment/verify"),
     ("POST", "/internal/v1/enrollment/webauthn/verify"),
+    ("POST", "/internal/v1/grace/verify"),
+    ("POST", "/internal/v1/grace/end"),
+    ("GET", "/internal/v1/grace/limits"),
+    ("POST", "/internal/v1/grace/limits"),
     ("POST", "/internal/v1/dev/clock"),
 ];
 
@@ -136,6 +140,23 @@ pub fn route(
             let out = app.verify_and_consume(caller, &req)?;
             Ok(serde_json::to_value(out).expect("outcome serializes"))
         }
+        (Method::Post, "/internal/v1/grace/verify") => {
+            let req: crate::grace::GraceVerifyRequest = parse(body)?;
+            let out = app.verify_grace(caller, &req)?;
+            Ok(serde_json::to_value(out).expect("outcome serializes"))
+        }
+        (Method::Post, "/internal/v1/grace/end") => {
+            let req: crate::grace::GraceEndRequest = parse(body)?;
+            app.end_grace(&req)
+        }
+        (Method::Get, "/internal/v1/grace/limits") => {
+            let (x, y) = app.grace_sysmax()?;
+            Ok(json!({"x_max": x, "y_max": y}))
+        }
+        (Method::Post, "/internal/v1/grace/limits") => {
+            let req: crate::grace::GraceLimits = parse(body)?;
+            app.set_grace_limits(&req)
+        }
         (Method::Post, "/internal/v1/enrollment/challenge") => {
             let req: crate::attest::EnrollmentChallengeRequest = parse(body)?;
             Ok(serde_json::to_value(app.issue_enrollment_challenge(&req)?).expect("serializes"))
@@ -162,6 +183,9 @@ pub fn route(
             )
             .map_err(|_| BavError::new(Code::AssertionMalformed, "bad credential_id"))?;
             app.cache.invalidate(id.uuid);
+            // A revoked, frozen or invalidated credential's grace chain ends
+            // at once (INV-26).
+            let _ = app.end_grace_for_credential(&inv.credential_id, "credential_status");
             Ok(json!({"ok": true}))
         }
         (Method::Post, "/internal/v1/dev/clock") if app.config.env.is_dev_or_test() => {

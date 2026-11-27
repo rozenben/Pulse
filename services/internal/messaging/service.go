@@ -92,6 +92,7 @@ func New(d Deps) (*Service, error) {
 	g.HandleOp("message.nack", s.wsNack)
 	g.HandleOp("notice.ack", s.wsNoticeAck)
 	g.HandleOp("message.sync", s.wsSync)
+	s.registerGrace(g)
 	g.OnConnect(func(c *gateway.Conn) {
 		ctx := c.Context()
 		// Liveness and dormancy reactivation (§17.7) before the drain, so
