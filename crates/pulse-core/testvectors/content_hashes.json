@@ -1,0 +1,57 @@
+{
+  "description": "content_hash builders (implementation digest section 3.3) over fixed inputs; see tests/vectors.rs for inputs.",
+  "vectors": [
+    {
+      "content_hash": "sha256:0ad3ee665d4236943bc42cf1c68540592ff62aff70adcd417f92e08cb4a69a73",
+      "name": "message"
+    },
+    {
+      "content_hash": "sha256:647ef59906a2863d5c89c43d5efcda0529fedf1984e481eccea0fcd85a70ee2f",
+      "name": "post_create"
+    },
+    {
+      "content_hash": "sha256:7fa73d1fefe7e653ae87faf53f1c29060fef83ef5fe649325c7420815d940714",
+      "name": "post_edit"
+    },
+    {
+      "content_hash": "sha256:3b6dc81186268f4d61d3f6a11bbc8639f1b0cec020de6da7c5457b4fd822b53f",
+      "name": "comment_create"
+    },
+    {
+      "content_hash": "sha256:cec0e2989c050a581a1365fc8d5cc07cc470a246f4782e1cc3f70dd6e88e01f0",
+      "name": "reaction_like"
+    },
+    {
+      "content_hash": "sha256:876473c4c2a4a7a277622b7054351a3455ea878d2ad3b9a120c089bdfd20c530",
+      "name": "reaction_remove"
+    },
+    {
+      "content_hash": "sha256:b6274a1ce17de78c890ac431738cc9cf47ddf914ca20131afb54dd1e67e86f33",
+      "name": "call_place_direct"
+    },
+    {
+      "content_hash": "sha256:9c30255bd35ebfd6d01cfb3e40d48ce1371a9d8ac7369f9a164d99500705a797",
+      "name": "call_answer_direct"
+    },
+    {
+      "content_hash": "sha256:923312d8875df11a8b1afbc73a14684f396e3e06840e6bc389dc765ba40d12bb",
+      "name": "call_place_group"
+    },
+    {
+      "content_hash": "sha256:3d6040ba43656583b174f56d351eee220c28d71129633e2d19145ce2e468d50c",
+      "name": "call_answer_group"
+    },
+    {
+      "content_hash": "sha256:3d5500682048eb6d612365432f5b6f78ff5c09bbf5b72d43a1ade3a224999488",
+      "name": "call_modify_screen_share"
+    },
+    {
+      "content_hash": "sha256:94d6180671be187b69836359cf2acc057bd5ca706073a6bb0efdb77d2133820b",
+      "name": "grace_policy_default"
+    },
+    {
+      "content_hash": "sha256:d77710b59c51cfd72cdf33df1eff6e5cf308655239dd4fe580bbb96540cd1cfc",
+      "name": "grace_policy_chat"
+    }
+  ]
+}

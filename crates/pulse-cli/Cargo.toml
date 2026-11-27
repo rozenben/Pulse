@@ -1,0 +1,16 @@
+[package]
+name = "pulse-cli"
+description = "Command-line access to pulse-core: canonicalize, digest, verify, content-hash"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pulse-cli"
+path = "src/main.rs"
+
+[dependencies]
+pulse-core.workspace = true
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"

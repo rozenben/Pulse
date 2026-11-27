@@ -1,17 +1,37 @@
 //! Pulse core: canonical payloads, digests and assertion verification.
 //!
-//! Milestone M01 provides only the crate skeleton and the domain-separation
-//! constants that every later milestone builds on (DESIGN §4.4, §5.6.3).
+//! This single crate produces and verifies every signed object for the BAV,
+//! the device simulator, the tests and (via WASM) the web client:
+//!
+//! * [`jcs`] — RFC 8785 canonicalization with strict (duplicate-free) parsing;
+//! * [`ids`] — prefixed wire ids <-> UUIDv7 (D-28);
+//! * [`encoding`] — base64url and `sha256:<hex>` (D-4);
+//! * [`types`], [`payload`] — action/management/batch/grace payloads (§4.4, §5.4, §5.6.3);
+//! * [`digest`] — `PULSE-AA-v1` / `PULSE-GA-v1` digests and signatures;
+//! * [`sig`] — ECDSA P-256 with strict DER and the low-S rule (§4.6, D-11);
+//! * [`content`] — `content_hash` builders (digest §3.3);
+//! * [`envelope`] — the §11.2 wire envelope.
 
 #![forbid(unsafe_code)]
 
-/// Domain separator for ASK Action Assertions (`PULSE-AA-v1` ‖ 0x00).
-pub const DOMAIN_ACTION_ASSERTION: &[u8] = b"PULSE-AA-v1\x00";
-/// Domain separator for Grace Key assertions (`PULSE-GA-v1` ‖ 0x00).
-pub const DOMAIN_GRACE_ASSERTION: &[u8] = b"PULSE-GA-v1\x00";
+pub mod content;
+pub mod digest;
+pub mod encoding;
+pub mod envelope;
+pub mod error;
+pub mod ids;
+pub mod jcs;
+pub mod payload;
+pub mod sig;
+pub mod types;
 
-/// Version of the signed payload format (`"v": 1`).
-pub const PAYLOAD_VERSION: u32 = 1;
+pub use digest::{DOMAIN_ACTION_ASSERTION, DOMAIN_GRACE_ASSERTION};
+pub use encoding::Sha256Hash;
+pub use error::{CoreError, Result};
+pub use payload::PAYLOAD_VERSION;
+
+/// Re-export of the P-256 ECDSA key types used throughout the API.
+pub use p256::ecdsa::{SigningKey, VerifyingKey};
 
 #[cfg(test)]
 mod tests {

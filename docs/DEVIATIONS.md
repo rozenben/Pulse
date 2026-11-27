@@ -38,3 +38,36 @@ here. Interpretive resolutions of ambiguities in the design are in
 - Dev Postgres listens on `127.0.0.1:54329` and Redis on `127.0.0.1:63799`
   (non-default ports so they never collide with a system instance). Tests use
   database `pulse_test` and Redis DB 1.
+
+## 4. Core encoding choices (pulse-core, M02)
+
+These fill gaps the design leaves open; each picks the stricter option.
+
+- **Wire id format.** `<prefix>_<26 uppercase Crockford base32>` encoding the
+  128-bit UUIDv7 (ULID-style, matching the DESIGN examples `usr_01HZX…`).
+  Prefixes: `usr cred dev chl aa cnv pst cmt call grp page med msg onb lnk`.
+  Decoding accepts only the canonical form (uppercase, version-7, RFC variant),
+  so every entity has exactly one signed representation. A `timeline` target
+  carries the owning user's `usr_` id. `client_action_id` and batch `nonce`
+  are canonical lowercase hyphenated UUIDv7 strings.
+- **Strict payload parsing.** Signed payloads are parsed with duplicate member
+  names rejected, unknown members rejected, explicit `null` for optional
+  members rejected, and non-integer or out-of-range (> 2^53−1) numbers
+  rejected; the canonical form of the typed payload must equal the canonical
+  form of the received JSON.
+- **Batches are homogeneous.** All items of a batch must share one action type
+  (`REACTION_SET`, or `MESSAGE_SEND` from the outbox), because the challenge is
+  bound to a single action type (D-22). Item nonces must be unique.
+- **Grace objects.** A `grace` grant is malformed on anything other than a
+  single `MESSAGE_SEND` (it rejects the whole payload). On a `MESSAGE_SEND`
+  only its JSON shape is checked at parse time; value checks
+  (`GraceGrant::check_structure`, policy) are BAV decisions so that an invalid
+  grant is ignored rather than failing the message (INV-22).
+- **Management targets.** Besides the seven action target types, management
+  assertions may target `user`, `credential`, `device`, `onboarding` or
+  `link_session`.
+- **Signatures.** Strict canonical DER only (BER forms and trailing bytes are
+  rejected for every format); high-S rejected for native and Grace Key
+  signatures, normalized for WebAuthn (D-11).
+- **Reaction values** in `content_hash` inputs are uppercase identifiers
+  (`"LIKE"`); the storage sentinel `"NONE"` is refused on the wire (D-8).

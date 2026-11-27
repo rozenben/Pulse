@@ -15,7 +15,7 @@ export PULSE_REQUIRE_INFRA := 1
 GO_MODULES := ./services/... ./tests/acceptance/...
 
 .PHONY: help setup dev-up dev-down keys build test acceptance lint secret-scan \
-        build-rust test-rust lint-rust \
+        build-rust test-rust lint-rust test-core \
         build-go test-go lint-go \
         build-web test-web lint-web \
         test-scripts clean
@@ -60,6 +60,8 @@ build-rust:
 	cargo build --workspace --quiet
 test-rust: ## Rust workspace tests
 	cargo test --workspace --quiet
+test-core: ## Rust core + CLI: JCS, ids, payloads, digests, signatures, vectors
+	cargo test -p pulse-core -p pulse-cli --quiet
 lint-rust:
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets --quiet -- -D warnings

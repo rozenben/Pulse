@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/pulse-core",
+    "crates/pulse-cli",
     "crates/pulse-bav",
     "crates/pulse-devsim",
 ]

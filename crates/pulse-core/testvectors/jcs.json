@@ -1,0 +1,138 @@
+{
+  "description": "RFC 8785 sample vectors (Sections 3.2.2, 3.2.3, Appendix B and the reference test-data set). Outputs are the exact canonical UTF-8 strings.",
+  "vectors": [
+    {
+      "name": "rfc8785-values",
+      "input": "{\n  \"numbers\": [333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001],\n  \"string\": \"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\",\n  \"literals\": [null, true, false]\n}",
+      "output": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+    },
+    {
+      "name": "rfc8785-sorting",
+      "input": "{\n  \"\\u20ac\": \"Euro Sign\",\n  \"\\r\": \"Carriage Return\",\n  \"\\ufb33\": \"Hebrew Letter Dalet With Dagesh\",\n  \"1\": \"One\",\n  \"\\ud83d\\ude00\": \"Emoji: Grinning Face\",\n  \"\\u0080\": \"Control\",\n  \"\\u00f6\": \"Latin Small Letter O With Diaeresis\"\n}",
+      "output": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\":\"Control\",\"ö\":\"Latin Small Letter O With Diaeresis\",\"€\":\"Euro Sign\",\"😀\":\"Emoji: Grinning Face\",\"דּ\":\"Hebrew Letter Dalet With Dagesh\"}"
+    },
+    {
+      "name": "rfc8785-arrays",
+      "input": "[56, {\n  \"d\": true,\n  \"10\": null,\n  \"1\": [ ]\n}]",
+      "output": "[56,{\"1\":[],\"10\":null,\"d\":true}]"
+    },
+    {
+      "name": "rfc8785-french",
+      "input": "{\n  \"peach\": \"This sorting order\",\n  \"péché\": \"is wrong according to French\",\n  \"pêche\": \"but canonicalization MUST\",\n  \"sin\":   \"ignore locale\"\n}",
+      "output": "{\"peach\":\"This sorting order\",\"péché\":\"is wrong according to French\",\"pêche\":\"but canonicalization MUST\",\"sin\":\"ignore locale\"}"
+    },
+    {
+      "name": "rfc8785-structures",
+      "input": "{\n  \"1\": {\"f\": {\"f\":  \"hi\",\"F\":  5} ,\"\\n\":  56.0},\n  \"10\": { },\n  \"\":  \"empty\",\n  \"a\": { },\n  \"111\": [ {\"e\":  \"yes\",\"E\":  \"no\" } ],\n  \"A\": { }\n}",
+      "output": "{\"\":\"empty\",\"1\":{\"\\n\":56,\"f\":{\"F\":5,\"f\":\"hi\"}},\"10\":{},\"111\":[{\"E\":\"no\",\"e\":\"yes\"}],\"A\":{},\"a\":{}}"
+    },
+    {
+      "name": "rfc8785-unicode",
+      "input": "{\"Unicode Normalization\": \"A\\u030a\"}",
+      "output": "{\"Unicode Normalization\":\"Å\"}"
+    },
+    {
+      "name": "rfc8785-weird",
+      "input": "{\n  \"\\u20ac\": \"Euro Sign\",\n  \"\\r\": \"Carriage Return\",\n  \"\\u000a\": \"Newline\",\n  \"1\": \"One\",\n  \"\\u0080\": \"Control\\u007f\",\n  \"\\ud83d\\ude02\": \"Smiley\",\n  \"\\u00f6\": \"Latin Small Letter O With Diaeresis\",\n  \"\\ufb33\": \"Hebrew Letter Dalet With Dagesh\",\n  \"</script>\": \"Browser Challenge\"\n}",
+      "output": "{\"\\n\":\"Newline\",\"\\r\":\"Carriage Return\",\"1\":\"One\",\"</script>\":\"Browser Challenge\",\"\":\"Control\",\"ö\":\"Latin Small Letter O With Diaeresis\",\"€\":\"Euro Sign\",\"😂\":\"Smiley\",\"דּ\":\"Hebrew Letter Dalet With Dagesh\"}"
+    }
+  ],
+  "numbers": [
+    {
+      "ieee_hex": "0000000000000000",
+      "output": "0"
+    },
+    {
+      "ieee_hex": "8000000000000000",
+      "output": "0"
+    },
+    {
+      "ieee_hex": "0000000000000001",
+      "output": "5e-324"
+    },
+    {
+      "ieee_hex": "8000000000000001",
+      "output": "-5e-324"
+    },
+    {
+      "ieee_hex": "7fefffffffffffff",
+      "output": "1.7976931348623157e+308"
+    },
+    {
+      "ieee_hex": "ffefffffffffffff",
+      "output": "-1.7976931348623157e+308"
+    },
+    {
+      "ieee_hex": "4340000000000000",
+      "output": "9007199254740992"
+    },
+    {
+      "ieee_hex": "c340000000000000",
+      "output": "-9007199254740992"
+    },
+    {
+      "ieee_hex": "4430000000000000",
+      "output": "295147905179352830000"
+    },
+    {
+      "ieee_hex": "44b52d02c7e14af5",
+      "output": "9.999999999999997e+22"
+    },
+    {
+      "ieee_hex": "44b52d02c7e14af6",
+      "output": "1e+23"
+    },
+    {
+      "ieee_hex": "44b52d02c7e14af7",
+      "output": "1.0000000000000001e+23"
+    },
+    {
+      "ieee_hex": "444b1ae4d6e2ef4e",
+      "output": "999999999999999700000"
+    },
+    {
+      "ieee_hex": "444b1ae4d6e2ef4f",
+      "output": "999999999999999900000"
+    },
+    {
+      "ieee_hex": "444b1ae4d6e2ef50",
+      "output": "1e+21"
+    },
+    {
+      "ieee_hex": "3eb0c6f7a0b5ed8c",
+      "output": "9.999999999999997e-7"
+    },
+    {
+      "ieee_hex": "3eb0c6f7a0b5ed8d",
+      "output": "0.000001"
+    },
+    {
+      "ieee_hex": "41b3de4355555553",
+      "output": "333333333.3333332"
+    },
+    {
+      "ieee_hex": "41b3de4355555554",
+      "output": "333333333.33333325"
+    },
+    {
+      "ieee_hex": "41b3de4355555555",
+      "output": "333333333.3333333"
+    },
+    {
+      "ieee_hex": "41b3de4355555556",
+      "output": "333333333.3333334"
+    },
+    {
+      "ieee_hex": "41b3de4355555557",
+      "output": "333333333.33333343"
+    },
+    {
+      "ieee_hex": "becbf647612f3696",
+      "output": "-0.0000033333333333333333"
+    },
+    {
+      "ieee_hex": "43143ff3c1cb0959",
+      "output": "1424953923781206.2"
+    }
+  ]
+}

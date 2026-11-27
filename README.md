@@ -13,7 +13,8 @@ A social app that combines WhatsApp-style private and group messaging with a Fac
 
 | Path | Contents |
 |---|---|
-| `crates/pulse-core` | Rust core: canonicalization (JCS), payloads, digests, assertion verification; later also WASM for the web client |
+| `crates/pulse-core` | Rust core: RFC 8785 JCS, prefixed ids <-> UUIDv7, `sha256:` hashes, single/batch/management/grace payloads, `PULSE-AA-v1`/`PULSE-GA-v1` digests, ECDSA P-256 (strict DER, low-S), `content_hash` builders, §11.2 envelope. Test vectors in `crates/pulse-core/testvectors/` |
+| `crates/pulse-cli` | `pulse-cli canonicalize \| digest \| verify \| verify-envelope \| content-hash` over the core |
 | `crates/pulse-bav` | Rust Biometric Attestation Verifier (BAV) |
 | `crates/pulse-devsim` | Rust device simulator (software P-256 keys, modelled biometric gate) |
 | `services/` | Go module `pulse/services`: gateway, auth/device, messaging, posts, graph, feed, media, notifications, calls (see `services/README.md`) |
@@ -38,7 +39,22 @@ make help         # all targets
 ```
 
 Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
-`test-rust`, `test-go`, `test-web`, `test-scripts`.
+`test-rust`, `test-core`, `test-go`, `test-web`, `test-scripts`.
+
+### Core crate and CLI
+
+```sh
+make test-core                                   # pulse-core + pulse-cli tests
+cargo run -q -p pulse-cli -- canonicalize < x.json
+cargo run -q -p pulse-cli -- digest payload.json           # sha256:<hex> (AA or GA auto-detected)
+cargo run -q -p pulse-cli -- verify --public-key <b64url SPKI> --signature <b64url DER> payload.json
+```
+
+The vectors in `crates/pulse-core/testvectors/` (`jcs.json`, `assertions.json`,
+`content_hashes.json`) are the cross-language reference for the Go services
+and the web client. `assertions.json` is checked byte-for-byte by
+`cargo test`; regenerate only on an intentional format change with
+`PULSE_REGEN_VECTORS=1 cargo test -p pulse-core --test vectors`.
 
 `scripts/dev-up.sh` is idempotent. It runs PostgreSQL 16 on `127.0.0.1:54329`
 (databases `pulse` and `pulse_test`, role `pulse`) and Redis 7 on
