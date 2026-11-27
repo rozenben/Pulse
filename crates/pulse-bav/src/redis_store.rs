@@ -222,4 +222,23 @@ impl RedisStore {
             .query(&mut *c)?;
         Ok(())
     }
+
+    /// `SET key value PX ttl NX`; false if the key already exists.
+    pub fn set_px_nx(&self, key: &str, value: &str, ttl_ms: i64) -> BavResult<bool> {
+        let mut c = self.conn()?;
+        let r: Option<String> = redis::cmd("SET")
+            .arg(key)
+            .arg(value)
+            .arg("PX")
+            .arg(ttl_ms.max(1))
+            .arg("NX")
+            .query(&mut *c)?;
+        Ok(r.is_some())
+    }
+
+    /// Atomic single-use read (`GETDEL`).
+    pub fn getdel(&self, key: &str) -> BavResult<Option<String>> {
+        let mut c = self.conn()?;
+        Ok(redis::cmd("GETDEL").arg(key).query(&mut *c)?)
+    }
 }

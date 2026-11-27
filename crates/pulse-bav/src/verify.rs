@@ -600,13 +600,6 @@ impl App {
         // 1. Schema and version.
         let parsed = Envelope::parse_json(&req.assertion)
             .map_err(|e| err(Code::AssertionMalformed, e.to_string()))?;
-        if parsed.envelope.format != Format::Native {
-            // WebAuthn verification lands in M07; until then fail closed.
-            return Err(err(
-                Code::AssertionMalformed,
-                "webauthn assertions not supported by this BAV build",
-            ));
-        }
         let common = parsed.payload.common().clone();
         let signed_kind = parse_kind(parsed.payload.bound_type())?;
         // 2. Session: the signed actor is the session user.
@@ -629,10 +622,11 @@ impl App {
             cred: cred.clone(),
             kind: signed_kind.as_str().to_string(),
         });
-        if cred.kind == "WEBAUTHN" {
+        let webauthn = parsed.envelope.format == Format::WebAuthn;
+        if (cred.kind == "WEBAUTHN") != webauthn {
             return Err(err(
                 Code::AssertionMalformed,
-                "WebAuthn credential must use the webauthn format",
+                "assertion format does not match the credential kind",
             ));
         }
         let target = match &parsed.payload {
@@ -688,14 +682,34 @@ impl App {
         if (now - common.client_ts).abs() > p.clock_skew_ms {
             return Err(err(Code::AssertionClockSkew, "client_ts outside ±90 s"));
         }
-        // 7. Signature (native: low-S required).
         let vk = cose::decode_p256(&cred.public_key_cose)
             .map_err(|_| BavError::unavailable("stored key undecodable"))?;
-        verify_native_assertion(&vk, &rebuilt, &parsed.signature)
-            .map_err(|_| err(Code::AssertionSignatureInvalid, "signature does not verify"))?;
-        // 8. Counter (strictly increasing, atomic CAS).
-        let seq = common.seq.expect("native envelope carries seq");
-        self.advance_seq(&cred, seq)?;
+        let sign_count = if webauthn {
+            // 7. Signature over authenticatorData ‖ SHA-256(clientDataJSON),
+            //    normalized to low-S (D-11).
+            let ad = parsed.authenticator_data.as_deref().unwrap_or_default();
+            let cdj = parsed.client_data_json.as_deref().unwrap_or_default();
+            let msg = [ad, &pulse_core::encoding::sha256(cdj)].concat();
+            pulse_core::sig::verify_message_normalizing(&vk, &msg, &parsed.signature)
+                .map_err(|_| err(Code::AssertionSignatureInvalid, "signature does not verify"))?;
+            // 8. WebAuthn checks: type, challenge = b64url(digest), origin,
+            //    rpIdHash, UP and UV.
+            let n =
+                crate::webauthn::check_assertion(&self.trust.webauthn, ad, cdj, digest.as_bytes())?;
+            // 9. signCount strictly increasing (or both zero).
+            self.advance_sign_count(&cred, n)?;
+            Some(n as i64)
+        } else {
+            // 7. Signature (native: low-S required).
+            verify_native_assertion(&vk, &rebuilt, &parsed.signature)
+                .map_err(|_| err(Code::AssertionSignatureInvalid, "signature does not verify"))?;
+            // 8. Counter (strictly increasing, atomic CAS).
+            let seq = common
+                .seq
+                .ok_or_else(|| err(Code::AssertionMalformed, "native envelope lacks seq"))?;
+            self.advance_seq(&cred, seq)?;
+            None
+        };
         // 9. Idempotency by (actor, client_action_id).
         let cai = parse_client_action_id(&common.client_action_id).map_err(BavError::from)?;
         if let Some((d, aid)) = self.db.find_idempotency(user, cai)? {
@@ -712,7 +726,16 @@ impl App {
             ));
         }
         // 10. Persist.
-        let result = self.persist(&parsed, &rebuilt, &cred, challenge_uuid, cai, digest, now)?;
+        let result = self.persist(
+            &parsed,
+            &rebuilt,
+            &cred,
+            challenge_uuid,
+            cai,
+            digest,
+            now,
+            sign_count,
+        )?;
         self.outcome(caller, exp.session_id.as_deref(), &cred, result, false)
     }
 }
@@ -806,6 +829,29 @@ impl App {
         ))
     }
 
+    /// WebAuthn counter (INV-8): `signCount` strictly greater than the stored
+    /// value, or both zero (authenticators without a counter). Atomic in
+    /// Postgres; a regression flags the credential and notifies the user.
+    fn advance_sign_count(&self, cred: &CredInfo, n: u32) -> BavResult<()> {
+        if self.db.cas_sign_count(cred.id, i64::from(n))? {
+            return Ok(());
+        }
+        let now = self.clock.now_ms();
+        self.db.flag_credential(cred.id, now)?;
+        self.cache.invalidate(cred.id);
+        let key = wire(IdKind::Credential, cred.id);
+        let _ = self.publish(
+            STREAM_SECURITY,
+            "credential.counter_regression",
+            Some(&wire(IdKind::User, cred.user_id)),
+            json!({"credential_id": key, "device_id": wire(IdKind::Device, cred.device_id), "sign_count": n}),
+        );
+        Err(err(
+            Code::AssertionCounterRegression,
+            "signCount did not increase",
+        ))
+    }
+
     /// Step 10: persist one evidence row per item, with receipts.
     #[allow(clippy::too_many_arguments)]
     fn persist(
@@ -817,6 +863,7 @@ impl App {
         client_action_id: Uuid,
         digest: Sha256Hash,
         now: i64,
+        sign_count: Option<i64>,
     ) -> BavResult<Value> {
         let aid = new_id(IdKind::Assertion, now);
         let aid_wire = aid.to_wire();
@@ -890,13 +937,17 @@ impl App {
             bound_type: rebuilt.bound_type().to_string(),
             digest: digest.as_bytes().to_vec(),
             signed_payload,
-            format: "pulse-native-v1".into(),
+            format: match parsed.envelope.format {
+                Format::Native => "pulse-native-v1",
+                Format::WebAuthn => "webauthn",
+            }
+            .into(),
             client_action_id,
             client_ts: common.client_ts,
             signature: parsed.signature.clone(),
-            authenticator_data: None,
-            client_data_json: None,
-            sign_count: None,
+            authenticator_data: parsed.authenticator_data.clone(),
+            client_data_json: parsed.client_data_json.clone(),
+            sign_count,
             seq: common.seq.map(|s| s as i64),
             verified_at_ms: now,
             message,

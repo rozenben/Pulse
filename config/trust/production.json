@@ -1,0 +1,21 @@
+{
+  "profile": "production",
+  "_comment": "Production trust profile, compiled into the BAV. Contains production root pins only (SHA-256 of the root SPKI; the platform chain must end in the pinned self-signed root). The dev test attestation root and the dev attestation formats are never accepted here; the loader refuses keystore roots and DEV_TEST_ATTESTED entries in this profile. Pins and the Pulse signing digests / App IDs are provisioned by the release process (see docs/DEVIATIONS.md, M07); an empty list trusts nothing (fail closed).",
+  "accept_dev_formats": false,
+  "roots": [],
+  "android": {
+    "package_names": ["app.pulse.android"],
+    "signature_digests": [],
+    "max_patch_age_months": 12
+  },
+  "ios": {
+    "app_ids": [],
+    "environments": ["production"]
+  },
+  "webauthn": {
+    "rp_id": "pulse.app",
+    "origins": ["https://pulse.app"],
+    "allow_env_override": false,
+    "aaguids": []
+  }
+}

@@ -49,10 +49,13 @@ pub enum Variant {
     UnverifiedBoot,
     /// Package name / App ID is not Pulse.
     WrongApp,
+    /// Android only: key usable for 300 s after one authentication
+    /// (`authTimeout > 0`), i.e. not a fresh biometric per signature.
+    AuthTimeout,
 }
 
 impl Variant {
-    pub const ALL: [Variant; 7] = [
+    pub const ALL: [Variant; 8] = [
         Variant::Genuine,
         Variant::SoftwareKey,
         Variant::UntrustedRoot,
@@ -60,6 +63,7 @@ impl Variant {
         Variant::NoUserAuth,
         Variant::UnverifiedBoot,
         Variant::WrongApp,
+        Variant::AuthTimeout,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -71,6 +75,7 @@ impl Variant {
             Variant::NoUserAuth => "no-user-auth",
             Variant::UnverifiedBoot => "unverified-boot",
             Variant::WrongApp => "wrong-app",
+            Variant::AuthTimeout => "auth-timeout",
         }
     }
 }
@@ -143,6 +148,20 @@ impl TestRoot {
         leaf_spki: &[u8],
         ext: CustomExtension,
     ) -> Result<Vec<Vec<u8>>> {
+        self.issue_chain_with(intermediate_cn, leaf_cn, None, leaf_spki, vec![ext])
+    }
+
+    /// Issue `leaf → intermediate → self`; `leaf_ou` sets the leaf's
+    /// organizational unit (WebAuthn packed requires
+    /// "Authenticator Attestation"). The leaf is explicitly not a CA.
+    pub(crate) fn issue_chain_with(
+        &self,
+        intermediate_cn: &str,
+        leaf_cn: &str,
+        leaf_ou: Option<&str>,
+        leaf_spki: &[u8],
+        exts: Vec<CustomExtension>,
+    ) -> Result<Vec<Vec<u8>>> {
         let ikey = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).map_err(aerr)?;
         let mut ip = base_params(intermediate_cn, Duration::days(365))?;
         ip.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
@@ -150,8 +169,14 @@ impl TestRoot {
         let icert = ip.signed_by(&ikey, &self.cert, &self.key).map_err(aerr)?;
 
         let mut lp = base_params(leaf_cn, Duration::days(365))?;
+        if let Some(ou) = leaf_ou {
+            lp.distinguished_name
+                .push(DnType::OrganizationalUnitName, ou);
+            lp.distinguished_name.push(DnType::CountryName, "US");
+        }
+        lp.is_ca = IsCa::ExplicitNoCa;
         lp.key_usages = vec![KeyUsagePurpose::DigitalSignature];
-        lp.custom_extensions = vec![ext];
+        lp.custom_extensions = exts;
         let lpub = SubjectPublicKeyInfo::from_der(leaf_spki).map_err(aerr)?;
         let lcert = lp.signed_by(&lpub, &icert, &ikey).map_err(aerr)?;
         Ok(vec![lcert.der().to_vec(), icert.der().to_vec()])
@@ -239,7 +264,11 @@ pub fn issue_android(
         } else {
             vec!["BIOMETRIC".into()]
         },
-        auth_timeout: (variant != Variant::NoUserAuth).then_some(0),
+        auth_timeout: match variant {
+            Variant::NoUserAuth => None,
+            Variant::AuthTimeout => Some(300),
+            _ => Some(0),
+        },
         origin: Some("GENERATED".into()),
         unlocked_device_required: true,
         invalidated_by_biometric_enrollment: variant != Variant::NoUserAuth,
@@ -303,7 +332,10 @@ pub fn issue_ios(
     counter: u32,
     variant: Variant,
 ) -> Result<AttestationObject> {
-    if matches!(variant, Variant::NoUserAuth | Variant::UnverifiedBoot) {
+    if matches!(
+        variant,
+        Variant::NoUserAuth | Variant::UnverifiedBoot | Variant::AuthTimeout
+    ) {
         return Err(SimError::InvalidRequest(format!(
             "variant {} does not apply to ios_se",
             variant.as_str()

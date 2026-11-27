@@ -107,6 +107,22 @@
     {
       "e": "M06: done (spend so far $37.91)",
       "t": "2026-11-27T18:33:52Z"
+    },
+    {
+      "e": "M07: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T18:33:55Z"
+    },
+    {
+      "e": "M07: verification failed",
+      "t": "2026-11-27T18:50:05Z"
+    },
+    {
+      "e": "M07: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T18:50:05Z"
+    },
+    {
+      "e": "M07: done (spend so far $44.19)",
+      "t": "2026-11-27T18:52:59Z"
     }
   ],
   "fixups": 0,
@@ -211,6 +227,7 @@
     "M06": {
       "attempts": 3,
       "base_commit": "041ebfff6a023257e0dedc5deaf45e866063da0e",
+      "commit": "58ce1576e1ffa2510da0cab376944b70f5ce7686",
       "feedback": null,
       "finished_at": "2026-11-27T18:33:52Z",
       "last_review": {
@@ -228,16 +245,36 @@
       "spend_usd": 13.851131,
       "stage": null,
       "status": "done"
+    },
+    "M07": {
+      "attempts": 2,
+      "base_commit": "58ce1576e1ffa2510da0cab376944b70f5ce7686",
+      "feedback": null,
+      "finished_at": "2026-11-27T18:52:59Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All six acceptance criteria are met in code and covered by negative tests that would fail if the check were removed. I read the diff plus the pre-existing test harness, envelope parser, binding verifier and simulator attestation variants; I did not re-run anything beyond the supplied verify output.\n\nWhat I checked:\n- **Dev vs prod trust:** the simulator attestation is accepted under the dev profile and rejected with `ATTESTATION_REJECTED` under the production profile. The loader refuses keystore roots, `DEV_TEST_ATTESTED`, dev formats, RP overrides and unanchored AAGUIDs in production, and `for_env(Production)` ignores the env overrides.\n- **Android/iOS policy:** software key, `authTimeout>0`, `noAuthRequired`, wrong challenge, unverified boot, wrong app and untrusted root are each rejected with a distinguishing detail.\n- **Binding:** missing, wrong-key and altered-after-signing binding signatures are rejected, as are a missing or wrong identity counter-signature and an attestation for a different key.\n- **Enrollment challenge:** single-use via `GETDEL` (burned on failure too), bound to DPoP key and platform, and expires at 5 minutes.\n- **WebAuthn assertion:** UV=0 or UP=0 gives `ASSERTION_UV_MISSING`; wrong origin, rpIdHash, type or challenge is rejected; signCount is an atomic compare-and-set in Postgres and a regression flags the credential; high-S is normalized; envelope format must match credential kind.\n- **WebAuthn registration:** backup-eligible credentials, off-list AAGUIDs, `none` attestation, and self attestation for an anchored AAGUID are refused.\n- **API surface:** all request structs use `deny_unknown_fields`, and the test sends PIN/password/OTP fields through the real router.\n- **Test integrity:** the harness panics rather than skips when Postgres or Redis is missing, so there are no vacuous passes. No secrets are committed, and no invariant was weakened (the `bav.rs` change only adds an assertion message).\n\nNon-blocking:\n1. `make test-bav-attest` does not depend on `dev-up`, unlike `test-bav`. It fails loudly on a cold container; add the dependency.\n2. `rpc::ROUTES` is a hand-maintained list that the surface test iterates, so it can drift from the `route()` match. Consider deriving one from the other, or asserting that unlisted paths return 404.\n3. The production path cannot verify any real attestation: `verify_android` and `verify_ios` accept only the dev formats, and `production.json` has no pins. This fails closed and is documented in `DEVIATIONS.md`, but real android-key / App Attest parsing remains to be done.\n4. In dev, an \"unanchored\" AAGUID with an x5c chain silently ignores chain validation failure. That is acceptable for the Chromium virtual authenticator and is refused by the production loader, but add an explicit line to `DEVIATIONS.md`.\n5. `verify_ios` does not require the App Attest counter to be 0 at attestation, and `chain::validate` does not apply the trusted root's own pathLen constraint. Both are minor hardening.\n6. The `BavError::new` truncation at \", expected one of\" is a string heuristic; a structured audit detail would be more robust.\n7. Wrong origin or rpIdHash on an assertion maps to `ASSERTION_PAYLOAD_MISMATCH` (422). That is reasonable, but note it in the error-code docs.",
+        "verdict": "approve"
+      },
+      "last_summary": "M07 is finished, and `make test-bav-attest` now passes. The previous attempt failed only because that Makefile target didn't exist. The attestation and WebAuthn code, the dev and production trust profiles and the tests were already written. I added the target, which runs the 9 attestation tests and 18 WebAuthn tests plus the library's own unit tests.\n\nThe complete BAV suite now passes too, after one fix. A test that checks audit events (`rejection_goes_to_audit_stream_only`) was failing. When a request had a field the BAV doesn't recognise (the test sent `passphrase`), the rejection audit event repeated the parser's full error text. That text lists every envelope field name, including `signature` and `signed_payload`, and the audit check flags any event containing those names. No real signature or content was exposed. I changed `error.rs` to cut that list from error details. While debugging I also made that test print the offending event when it fails.\n\nThe acceptance criteria are each covered by a test:\n- **Trust profiles:** a simulator attestation is accepted under the dev profile and rejected with `ATTESTATION_REJECTED` under the production profile.\n- **Attestation policy:** a software-level key, `authTimeout > 0`, `noAuthRequired`, the wrong challenge and unverified boot are each rejected. So is a missing or invalid binding signature.\n- **WebAuthn assertions:** UV=0 gives `ASSERTION_UV_MISSING`. A wrong origin or rpIdHash is rejected, and a non-increasing signCount is rejected and the credential flagged.\n- **WebAuthn registration:** a synced (backup-eligible) passkey or an authenticator model (AAGUID) not on the allow-list is refused.\n- **No knowledge factors:** a test of the BAV's API surface confirms that no route or request accepts a PIN, password or OTP.\n\nThe production profile (`config/trust/production.json`) currently trusts nothing, so it fails closed. The real Apple and Google root pins, Android signing digests and iOS App IDs still have to be added at release; the repository doesn't contain them. The BAV also refuses to load the dev test root in the production profile.\n\nI added the new target to `README.md` and a section on these M07 decisions to `docs/DEVIATIONS.md`.",
+      "last_verify": "$ make test-bav-attest\nexit 0 (1s)\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo test -p pulse-bav --quiet --test attest --test webauthn\n\nrunning 9 tests\n.........\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s\n\n\nrunning 18 tests\n..................\ntest result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s\n\ncargo test -p pulse-bav --quiet --lib\n\nrunning 3 tests\n...\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5"
+      },
+      "spend_usd": 6.277372,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 21.312129,
+    "implementer": 26.58242,
     "planner": 5.460783,
-    "reviewer": 11.141414
+    "reviewer": 12.148494
   },
-  "spend_usd": 37.914328,
+  "spend_usd": 44.191699,
   "version": 1
 }

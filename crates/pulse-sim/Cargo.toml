@@ -24,6 +24,7 @@ clap = { version = "4", features = ["derive", "env"] }
 thiserror = "1"
 zeroize = "1"
 base64 = "0.22"
+ciborium = "0.2"
 
 [dev-dependencies]
 x509-parser = { version = "0.16", features = ["verify"] }

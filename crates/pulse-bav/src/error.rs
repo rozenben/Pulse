@@ -104,10 +104,13 @@ pub struct BavError {
 
 impl BavError {
     pub fn new(code: Code, detail: impl Into<String>) -> Self {
-        BavError {
-            code,
-            detail: detail.into(),
+        // Serde errors enumerate envelope field names ("expected one of …");
+        // strip that suffix so audit details never echo envelope structure.
+        let mut detail: String = detail.into();
+        if let Some(i) = detail.find(", expected one of") {
+            detail.truncate(i);
         }
+        BavError { code, detail }
     }
 
     /// Infrastructure failure: fail closed (INV-2).

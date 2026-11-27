@@ -144,6 +144,76 @@ impl EnrollmentBinding {
     }
 }
 
+/// Domain separator for the WebAuthn enrollment binding.
+pub const DOMAIN_ENROLL_WEB_BINDING: &[u8] = b"PULSE-ENROLL-WEB-v1\x00";
+
+/// WebAuthn enrollment binding (this implementation, D-15). A WebAuthn
+/// credential's public key only exists after `navigator.credentials.create`,
+/// so the binding cannot contain it. Instead the registration ceremony's
+/// `challenge` **is** [`WebEnrollmentBinding::digest`]: the one UV-verified
+/// registration commits to the enrollment challenge, the E2EE public keys,
+/// the device metadata and the DPoP key. The identity key then counter-signs
+/// the new credential's SPKI ([`identity_xsig_message`]), which needs no
+/// biometric prompt because E2EE keys are not gated (§7.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebEnrollmentBinding {
+    pub v: u32,
+    /// b64url of the 32-byte enrollment challenge.
+    pub enrollment_challenge: String,
+    /// Always `"webauthn"`.
+    pub platform: String,
+    pub e2ee: E2eeKeys,
+    pub device: DeviceMetadata,
+    /// RFC 7638 JWK thumbprint (b64url) of the DPoP key.
+    pub dpop_jkt: String,
+}
+
+impl WebEnrollmentBinding {
+    /// Structural validation.
+    pub fn validate(&self) -> Result<()> {
+        if self.v != BINDING_VERSION {
+            return malformed(format!("unsupported binding version {}", self.v));
+        }
+        if self.platform != "webauthn" {
+            return malformed("web binding platform must be \"webauthn\"");
+        }
+        b64url_decode_fixed::<32>(&self.enrollment_challenge)?;
+        parse_tagged_key(&self.e2ee.identity_key, "ed25519")?;
+        parse_tagged_key(&self.e2ee.mls_signature_key, "ed25519")?;
+        parse_tagged_key(&self.e2ee.signed_prekey.public, "x25519")?;
+        b64url_decode_fixed::<32>(&self.dpop_jkt)?;
+        Ok(())
+    }
+
+    /// Canonical bytes (JCS).
+    pub fn jcs(&self) -> Vec<u8> {
+        let v = serde_json::to_value(self).expect("binding serializes");
+        jcs::canonicalize(&v).expect("binding canonicalizes")
+    }
+
+    /// `SHA-256("PULSE-ENROLL-WEB-v1" ‖ 0x00 ‖ JCS(binding))`: the WebAuthn
+    /// registration challenge.
+    pub fn digest(&self) -> Sha256Hash {
+        domain_digest(DOMAIN_ENROLL_WEB_BINDING, &self.jcs())
+    }
+
+    /// Verify the identity key's counter-signature over the credential SPKI
+    /// and the signed prekey signature.
+    pub fn verify_e2ee(&self, credential_spki: &[u8], identity_xsig: &[u8]) -> Result<()> {
+        self.validate()?;
+        let id = ed_key(&self.e2ee.identity_key)?;
+        ed_verify(&id, &identity_xsig_message(credential_spki), identity_xsig)?;
+        let spk = &self.e2ee.signed_prekey;
+        let spk_pub = parse_tagged_key(&spk.public, "x25519")?;
+        ed_verify(
+            &id,
+            &signed_prekey_message(spk.key_id, &spk_pub),
+            &b64url_decode(&spk.signature)?,
+        )
+    }
+}
+
 /// Message the identity key signs over the ASK SPKI.
 pub fn identity_xsig_message(ask_spki: &[u8]) -> Vec<u8> {
     [DOMAIN_IDENTITY_XSIG, ask_spki].concat()

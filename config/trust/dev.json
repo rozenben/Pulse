@@ -1,0 +1,39 @@
+{
+  "profile": "dev",
+  "_comment": "DEV/TEST ONLY. Loaded by the BAV when PULSE_ENV is dev or test. Trusts the generated test attestation root (.dev/keys/test-attestation-root.crt) and the dev attestation formats. Production never loads this file.",
+  "accept_dev_formats": true,
+  "roots": [
+    {
+      "label": "pulse-dev-test-attestation-root",
+      "keystore_file": "test-attestation-root.crt",
+      "strength": "DEV_TEST_ATTESTED",
+      "purposes": ["android", "ios", "webauthn"]
+    }
+  ],
+  "android": {
+    "package_names": ["app.pulse.android"],
+    "signature_digests": ["uaw28f34QQlOjklCIEXT_VGOv4S0esejKMfuNS9cFjg"],
+    "max_patch_age_months": 12
+  },
+  "ios": {
+    "app_ids": ["PULSEDEVTM.app.pulse.ios"],
+    "environments": ["development"]
+  },
+  "webauthn": {
+    "rp_id": "localhost",
+    "origins": ["http://localhost:5173", "http://localhost:8080", "http://localhost:4173"],
+    "allow_env_override": true,
+    "aaguids": [
+      {
+        "aaguid": "70756c73-652d-6465-762d-736f66747761",
+        "name": "Pulse DEV software authenticator (pulse-sim)",
+        "attestation": "anchored"
+      },
+      {
+        "aaguid": "01020304-0506-0708-0102-030405060708",
+        "name": "Chromium CDP virtual authenticator (Playwright tests)",
+        "attestation": "unanchored"
+      }
+    ]
+  }
+}

@@ -207,3 +207,19 @@ These fill gaps the design leaves open; each picks the stricter option.
 - **Rejections** publish `assertion.rejected` to `pulse.audit`. The event
   carries the code, the ids and the action type only, never the signature,
   the payload or content. No assertion or consumed-challenge row is written.
+
+## M07 — Enrollment attestation and WebAuthn
+
+- **Trust profiles** live in `config/trust/{dev,production}.json`. The
+  production profile contains only production root pins (SPKI SHA-256); the
+  list is empty in this repository (production pins, Android signing digests
+  and iOS App IDs are provisioned at release), so production trusts nothing
+  and fails closed. The loader refuses the dev keystore root and
+  `DEV_TEST_ATTESTED` strength in the production profile.
+- **Platform attestation formats** are "android-key-like" and
+  "app-attest-like" structures signed under the dev test attestation root;
+  the authorization-list policy (TEE/StrongBox level, `userAuthType`
+  biometric, `authTimeout == 0`, no `noAuthRequired`, verified boot, patch
+  age, challenge) is enforced exactly as for real certificates.
+- **WebAuthn** registration requires UP+UV, `BE=0`, and an AAGUID on the
+  profile allow-list; audit details strip serde field enumerations.

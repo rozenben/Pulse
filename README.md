@@ -104,6 +104,7 @@ transport or token failure into `503 BAV_UNAVAILABLE`.
 
 ```sh
 make test-bav                                    # Rust checklist tests + Go client against the real binary
+make test-bav-attest                             # Enrollment attestation (dev vs prod trust), WebAuthn registration/assertion
 PULSE_ENV=dev cargo run -q -p pulse-bav          # reads .dev/env and .dev/keys
 ```
 

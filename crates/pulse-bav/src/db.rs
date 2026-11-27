@@ -218,6 +218,17 @@ impl Db {
         Ok(())
     }
 
+    /// WebAuthn signCount compare-and-set: succeeds only if `n` is greater
+    /// than the stored count, or both are zero.
+    pub fn cas_sign_count(&self, id: Uuid, n: i64) -> BavResult<bool> {
+        let rows = self.conn()?.execute(
+            "UPDATE credentials SET sign_count = $2
+              WHERE id = $1 AND (sign_count < $2 OR ($2 = 0 AND sign_count = 0))",
+            &[&id, &n],
+        )?;
+        Ok(rows == 1)
+    }
+
     /// Durable consumed-challenge lookup.
     pub fn find_consumed(&self, challenge_id: Uuid) -> BavResult<Option<Consumed>> {
         let row = self.conn()?.query_opt(

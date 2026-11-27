@@ -93,6 +93,21 @@ fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> BavResult<T> {
         .map_err(|e| BavError::new(Code::AssertionMalformed, format!("bad request body: {e}")))
 }
 
+/// Every RPC route (method, path). The API surface test checks that none of
+/// them, and none of their request types, accepts a PIN, password, OTP or
+/// passcode (INV-12).
+pub const ROUTES: &[(&str, &str)] = &[
+    ("GET", "/internal/v1/health"),
+    ("GET", "/internal/v1/keys"),
+    ("POST", "/internal/v1/challenges"),
+    ("POST", "/internal/v1/verify"),
+    ("POST", "/internal/v1/credentials/invalidate"),
+    ("POST", "/internal/v1/enrollment/challenge"),
+    ("POST", "/internal/v1/enrollment/verify"),
+    ("POST", "/internal/v1/enrollment/webauthn/verify"),
+    ("POST", "/internal/v1/dev/clock"),
+];
+
 /// Route one authenticated request.
 pub fn route(
     app: &App,
@@ -121,9 +136,22 @@ pub fn route(
             let out = app.verify_and_consume(caller, &req)?;
             Ok(serde_json::to_value(out).expect("outcome serializes"))
         }
+        (Method::Post, "/internal/v1/enrollment/challenge") => {
+            let req: crate::attest::EnrollmentChallengeRequest = parse(body)?;
+            Ok(serde_json::to_value(app.issue_enrollment_challenge(&req)?).expect("serializes"))
+        }
+        (Method::Post, "/internal/v1/enrollment/verify") => {
+            let req: crate::attest::NativeEnrollmentRequest = parse(body)?;
+            Ok(serde_json::to_value(app.verify_native_enrollment(&req)?).expect("serializes"))
+        }
+        (Method::Post, "/internal/v1/enrollment/webauthn/verify") => {
+            let req: crate::webauthn::WebAuthnEnrollmentRequest = parse(body)?;
+            Ok(serde_json::to_value(app.verify_webauthn_enrollment(&req)?).expect("serializes"))
+        }
         (Method::Post, "/internal/v1/credentials/invalidate") => {
             // Push invalidation (INV-19): drop cached status immediately.
             #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
             struct Inv {
                 credential_id: String,
             }
@@ -138,6 +166,7 @@ pub fn route(
         }
         (Method::Post, "/internal/v1/dev/clock") if app.config.env.is_dev_or_test() => {
             #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
             struct Off {
                 offset_ms: i64,
             }

@@ -23,6 +23,7 @@ pub mod error;
 pub mod gate;
 pub mod keys;
 pub mod requests;
+pub mod webauthn;
 
 pub use attest::{TestRoot, Variant};
 pub use device::{AskStatus, Device};
