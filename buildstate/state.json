@@ -1,0 +1,42 @@
+{
+  "events": [
+    {
+      "e": "planning: writing the implementation digest",
+      "t": "2026-11-27T11:18:29Z"
+    },
+    {
+      "e": "planning: writing the milestone plan",
+      "t": "2026-11-27T11:22:04Z"
+    },
+    {
+      "e": "planning: writing the milestone plan",
+      "t": "2026-11-27T11:25:34Z"
+    },
+    {
+      "e": "planning: continuing the implementation digest",
+      "t": "2026-11-27T11:31:10Z"
+    },
+    {
+      "e": "planning: writing the milestone plan",
+      "t": "2026-11-27T11:32:58Z"
+    },
+    {
+      "e": "planning: writing the milestone plan",
+      "t": "2026-11-27T12:03:25Z"
+    },
+    {
+      "e": "planning: plan saved with 30 milestones",
+      "t": "2026-11-27T12:07:32Z"
+    }
+  ],
+  "fixups": 0,
+  "milestones": {},
+  "paused": null,
+  "phase": "building",
+  "plan_committed": true,
+  "spend_by_role": {
+    "planner": 5.460783
+  },
+  "spend_usd": 5.460783,
+  "version": 1
+}

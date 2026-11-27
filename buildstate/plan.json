@@ -1,0 +1,1035 @@
+{
+  "milestones": [
+    {
+      "id": "M01",
+      "title": "Repo scaffold, Makefile, dev-up, test harness",
+      "phase": "Foundation",
+      "goal": "Monorepo skeleton with local Postgres/Redis bring-up and a CI-style test runner that every later milestone extends.",
+      "design_sections": [
+        "8.2",
+        "8.3",
+        "9",
+        "15"
+      ],
+      "deliverables": [
+        "Makefile (setup, test, acceptance, lint, per-component target convention test-<name>)",
+        "scripts/dev-up.sh, scripts/dev-down.sh (idempotent Postgres 16 + Redis 7 under .dev/), scripts/gen-dev-keys.sh",
+        "go.work + services/ skeleton, Cargo workspace crates/, web/ skeleton, tests/acceptance/ skeleton",
+        "README.md, docs/DEVIATIONS.md, docs/DECISIONS.md (D-1..D-28), .gitignore (.dev/, keys)"
+      ],
+      "acceptance_criteria": [
+        "scripts/dev-up.sh run twice exits 0 both times; psql SELECT 1 and redis-cli PING succeed",
+        "make setup generates dev keys only into gitignored paths; a secret-scan script finds no keys in git",
+        "make test runs Go, Rust and Node placeholder suites and exits 0",
+        "make acceptance exists and runs an (initially trivial) scenario runner",
+        "docs/DEVIATIONS.md lists every mandated substitution with the production component it stands in for"
+      ],
+      "verify_commands": [
+        "scripts/dev-up.sh && scripts/dev-up.sh",
+        "make setup",
+        "make test"
+      ],
+      "depends_on": []
+    },
+    {
+      "id": "M02",
+      "title": "Rust core: canonicalization, IDs, payloads, digests, signatures",
+      "phase": "Foundation",
+      "goal": "Single crate that builds and verifies canonical Action Assertion payloads (single, batch, management, grace) with test vectors.",
+      "design_sections": [
+        "4.4",
+        "4.6",
+        "5.4",
+        "5.6.3",
+        "11.2"
+      ],
+      "deliverables": [
+        "crates/pulse-core: jcs, ids (prefixed<->UUIDv7), hash (sha256: form), payload types, digest (PULSE-AA-v1, PULSE-GA-v1), ECDSA P-256 verify with low-S and DER rules",
+        "content_hash builders for every action type (digest \u00a73.3)",
+        "crates/pulse-core/testvectors/*.json, crates/pulse-cli (canonicalize, digest, verify subcommands)",
+        "Makefile target test-core"
+      ],
+      "acceptance_criteria": [
+        "JCS output matches RFC 8785 sample vectors byte for byte",
+        "Digest vectors are stable for single, batch, management and grace payloads",
+        "High-S native signature is rejected; the same signature normalized to low-S verifies",
+        "A GK signature over a PULSE-GA-v1 digest never verifies as a PULSE-AA-v1 assertion over the same payload",
+        "Changing any payload field changes the digest and verification fails",
+        "Batch with 0 or 11 items, or with a grace object, is rejected at construction"
+      ],
+      "verify_commands": [
+        "make test-core"
+      ],
+      "depends_on": [
+        "M01"
+      ]
+    },
+    {
+      "id": "M03",
+      "title": "Rust core: Sealed Content, Key Capsule, evidence tuple, WASM build",
+      "phase": "Foundation",
+      "goal": "Implement the \u00a77.2 envelope, deterministic padding, evidence-tuple rebuild and client-side verification primitives; expose via CLI and WASM.",
+      "design_sections": [
+        "7.2",
+        "7.3",
+        "17.9",
+        "19.2"
+      ],
+      "deliverables": [
+        "pulse-core::sealed (P padding, commit, C layout per D-19, capsule), pulse-core::evidence (rebuild C from tuple)",
+        "pulse-core::verify (checks 1-4 of \u00a77.3 as pure functions; grace-chain link check)",
+        "crates/pulse-wasm (wasm-bindgen wrapper), CLI subcommands seal/open",
+        "Makefile target test-sealed"
+      ],
+      "acceptance_criteria": [
+        "seal then open round-trips; content_hash = SHA-256(C)",
+        "The evidence tuple rebuilds byte-identical C",
+        "Flipping a bit in C, commit, r or the AAD ids fails open or verify",
+        "Padding is deterministic: same plaintext and length bucket give the same padded P",
+        "Grace chain verification rejects a wrong prev_digest, index > y_max and client_ts beyond x_s",
+        "The WASM package builds and a Node smoke test reproduces a Rust digest vector"
+      ],
+      "verify_commands": [
+        "make test-sealed"
+      ],
+      "depends_on": [
+        "M02"
+      ]
+    },
+    {
+      "id": "M04",
+      "title": "Device simulator library and CLI",
+      "phase": "Foundation",
+      "goal": "Software device that holds a P-256 ASK behind a modelled biometric gate and emits exactly the assertions, attestations and Grace Keys a real device would.",
+      "design_sections": [
+        "4.2",
+        "4.3",
+        "4.7",
+        "5.6.3",
+        "6.8",
+        "6.12"
+      ],
+      "deliverables": [
+        "crates/pulse-sim: keystore (ASK, GK, DPoP key, E2EE identity), biometric gate (biometric_ok input, lockout, biometric-set change invalidates ASK), seq counter, device-locked flag",
+        "Test attestation: android-key-like and app-attest-like chains signed by a dev test root generated at make setup",
+        "pulse-sim CLI (enroll-material, sign-action, sign-mgmt, sign-grace, sign-batch) with JSON I/O for Go tests",
+        "tests/simdriver (Go wrapper around the CLI); Makefile target test-sim"
+      ],
+      "acceptance_criteria": [
+        "sign-action with biometric_ok=false produces no signature and does not advance seq",
+        "After a biometric-set change the ASK refuses to sign forever and reports INVALIDATED",
+        "The GK signs without the biometric but refuses while the device is locked; the GK is destroyed on chain end",
+        "The attestation chain validates to the test root and embeds the enrollment challenge; a software-key variant can be produced for negative tests",
+        "Assertions verify with pulse-core; seq is strictly increasing",
+        "Enrollment binding: ASK signs challenge + E2EE keys + metadata, identity key counter-signs the ASK public key"
+      ],
+      "verify_commands": [
+        "make test-sim"
+      ],
+      "depends_on": [
+        "M03"
+      ]
+    },
+    {
+      "id": "M05",
+      "title": "Go platform foundation: schema, config, sessions, events, test clock",
+      "phase": "Phase 1",
+      "goal": "Shared Go packages and base migrations that all services use, including DPoP-bound sessions and problem+json errors.",
+      "design_sections": [
+        "6.11",
+        "8.1",
+        "8.3",
+        "10.1",
+        "6.15",
+        "11.1",
+        "11.10"
+      ],
+      "deliverables": [
+        "services/internal/{config,db,redisx,problem,clock,events,keystore,ids}; events over Redis Streams",
+        "migrations/0001_identity.sql (users, devices, credentials with Rev 2 states, roles, CHECKs, partial unique indexes, dev_outbox)",
+        "services/internal/session: 15-min access tokens, rotating DPoP-bound refresh, scopes session vs onboarding, reuse revokes the family",
+        "Injectable clock with a dev-only advance endpoint disabled in production config; cmd/pulsed single process tree; Makefile target test-platform"
+      ],
+      "acceptance_criteria": [
+        "Migrations apply cleanly twice (idempotent runner)",
+        "Inserting a credential with attestation_verified=false or backup_eligible=true fails the CHECK",
+        "A second PRIMARY live credential for a user, or a second live credential for a device, violates the unique indexes",
+        "A request with a valid token but a wrong DPoP proof returns 401 SESSION_INVALID",
+        "Refresh-token reuse revokes the whole family",
+        "With production config the clock-advance and dev-outbox endpoints return 404"
+      ],
+      "verify_commands": [
+        "make test-platform"
+      ],
+      "depends_on": [
+        "M01"
+      ]
+    },
+    {
+      "id": "M06",
+      "title": "BAV (Rust): challenge service and VerifyAndConsume for native assertions",
+      "phase": "Phase 1",
+      "goal": "Stand-alone Rust BAV with an internal RPC API that issues challenges and runs the full \u00a74.6 checklist, returning signed verification tokens and receipts.",
+      "design_sections": [
+        "4.5",
+        "4.6",
+        "8.4",
+        "10.2",
+        "11.2",
+        "11.4",
+        "13.4"
+      ],
+      "deliverables": [
+        "crates/pulse-bav: IssueChallenge (32 B, 120 s, bound to user/credential/action_type, cap 5), VerifyAndConsume (ordered checklist, GETDEL, seq CAS, idempotency, credential status cache <= 5 s)",
+        "migrations/0002_assertions.sql (action_assertions, message_assertions, consumed_challenges with UNIQUE constraints)",
+        "bav_receipt_sig and 5 s verification token bound to digest, keys from the file keystore; rejection events to the audit stream only",
+        "services/internal/bavclient (Go), caller allow-list by shared key; Makefile target test-bav"
+      ],
+      "acceptance_criteria": [
+        "A valid native assertion returns OK with assertion_id, receipt and token; the row is persisted",
+        "Replayed challenge -> CHALLENGE_ALREADY_USED; expired -> CHALLENGE_EXPIRED; wrong user/credential/action binding -> CHALLENGE_UNKNOWN or ASSERTION_ACTION_MISMATCH",
+        "content_hash, target or any payload byte mismatch -> ASSERTION_PAYLOAD_MISMATCH; bad or high-S signature -> ASSERTION_SIGNATURE_INVALID",
+        "client_ts beyond \u00b190 s -> ASSERTION_CLOCK_SKEW; seq regression -> ASSERTION_COUNTER_REGRESSION and the credential is flagged",
+        "Same client_action_id with the same digest returns the original result; with a different digest it is rejected",
+        "PENDING/HOLD/FROZEN/INVALIDATED/REVOKED credentials are rejected; rejections write no assertion row; an expired verification token (>5 s) is refused by the Go client"
+      ],
+      "verify_commands": [
+        "make test-bav"
+      ],
+      "depends_on": [
+        "M04",
+        "M05"
+      ]
+    },
+    {
+      "id": "M07",
+      "title": "BAV: enrollment attestation and WebAuthn verification",
+      "phase": "Phase 1",
+      "goal": "BAV verifies platform proofs at enrollment against configured roots and verifies WebAuthn-format assertions.",
+      "design_sections": [
+        "4.2",
+        "4.3",
+        "4.6",
+        "6.8",
+        "T10"
+      ],
+      "deliverables": [
+        "pulse-bav::attest: enrollment challenge (5 min), android-key-like and app-attest-like verification, authorization-list policy checks, binding signature check, attestation_strength",
+        "Trust config: the dev profile trusts the test root; the prod profile contains only production root pins",
+        "pulse-bav::webauthn: registration (AAGUID allow-list, UV, not backup-eligible) and assertion checks (type, challenge=b64url(digest), origin, rpIdHash, UP/UV, signCount)",
+        "Makefile target test-bav-attest"
+      ],
+      "acceptance_criteria": [
+        "Simulator attestation is accepted under the dev profile and rejected (ATTESTATION_REJECTED) under the prod profile",
+        "Software-level key, authTimeout>0, noAuthRequired, wrong challenge or unverified boot are each rejected",
+        "A missing or invalid binding signature is rejected",
+        "A WebAuthn assertion with UV=0 -> ASSERTION_UV_MISSING; wrong origin or rpIdHash is rejected; non-increasing signCount is rejected",
+        "A backup-eligible (synced) WebAuthn credential or an AAGUID off the allow-list is refused at registration",
+        "No BAV API accepts a PIN, password or OTP as authorization (API surface test)"
+      ],
+      "verify_commands": [
+        "make test-bav-attest"
+      ],
+      "depends_on": [
+        "M06"
+      ]
+    },
+    {
+      "id": "M08",
+      "title": "Auth/Device service: OTP onboarding, first-device enrollment, device ledger",
+      "phase": "Phase 1",
+      "goal": "Account creation through an onboarding-scope session, FIRST-flow enrollment to PROBATION, the hash-chained device ledger and the credentials read endpoint.",
+      "design_sections": [
+        "6.3",
+        "6.6",
+        "6.7",
+        "6.8",
+        "6.9",
+        "6.14",
+        "6.15"
+      ],
+      "deliverables": [
+        "services/auth: /v1/onboarding/sessions, /otp/verify, GET/DELETE /onboarding/{id}, /devices/enrollment/options|verify, session issuance",
+        "migrations/0003_onboarding_ledger.sql (onboarding_sessions, device_ledger, kt_log append-only leaves)",
+        "OTP in Redis (6 digits, 5 min, 5 attempts, send limits), delivered to dev_outbox; GET /dev/outbox",
+        "Ledger writer (PULSE-LEDGER-v1 entry hash), GET /v1/users/{id}/credentials with chain segments; state scheduler (PROBATION->ACTIVE); Makefile target test-auth"
+      ],
+      "acceptance_criteria": [
+        "The onboarding response is identical for known and unknown handles",
+        "An onboarding token on any read or write endpoint returns 403 ONBOARDING_SCOPE",
+        "Wrong OTP 5 times locks the code; a 4th send within an hour -> OTP_RATE_LIMITED; an OTP alone never yields a session with read scope",
+        "The first device ends in PROBATION with a genesis ADD; E2EE keys are published only then; after 7 days of test clock it is ACTIVE",
+        "The ledger verifies end to end with pulse-core; a tampered entry breaks verification",
+        "Enrollment with a rejected attestation leaves no credential row"
+      ],
+      "verify_commands": [
+        "make test-auth"
+      ],
+      "depends_on": [
+        "M07"
+      ]
+    },
+    {
+      "id": "M09",
+      "title": "API/WS gateway, challenge endpoint, write-path contract, fail-closed",
+      "phase": "Phase 1",
+      "goal": "Edge layer and a reusable Go gated-write helper so every domain service follows \u00a78.4 identically.",
+      "design_sections": [
+        "8.1",
+        "8.4",
+        "11.1",
+        "11.4",
+        "11.10",
+        "13.4"
+      ],
+      "deliverables": [
+        "services/gateway: HTTP router with session auth and assertion-presence pre-filter (428); WebSocket /v1/ws with connection ids, registry in Redis, challenge pool push (4)",
+        "POST /v1/actions/challenge (count 1-5, issuance rate limit)",
+        "services/internal/gated: authorize -> recompute -> VerifyAndConsume -> persist in one tx -> publish; next_challenge in responses",
+        "services/internal/ratelimit (Redis token buckets); chaos helpers to stop BAV/Redis; Makefile target test-gateway"
+      ],
+      "acceptance_criteria": [
+        "A gated route without action_assertion returns 428 before any domain handler runs; the WS frame is dropped with an error frame",
+        "With the BAV stopped, a gated write returns 503 BAV_UNAVAILABLE and a read endpoint still returns 200",
+        "With Redis stopped, gated writes are rejected (never accepted)",
+        "A demo gated handler cannot commit its row if the verification token is missing or bound to another digest",
+        "If domain persistence fails after BAV OK, the challenge stays consumed and a retry with a new payload needs a new challenge",
+        "The challenge endpoint enforces the cap of 5 outstanding and 120/min"
+      ],
+      "verify_commands": [
+        "make test-gateway"
+      ],
+      "depends_on": [
+        "M08"
+      ]
+    },
+    {
+      "id": "M10",
+      "title": "E2EE Key Directory and 1:1 session layer",
+      "phase": "Phase 1",
+      "goal": "Prekey directory on the server and an X3DH + Double Ratchet session layer in the Rust core and simulator for Key Capsule transport.",
+      "design_sections": [
+        "7.1",
+        "7.2",
+        "7.4",
+        "6.8"
+      ],
+      "deliverables": [
+        "services/keys: identity key, signed prekey and one-time prekey upload/fetch (session only), cross-signature storage",
+        "pulse-core::ratchet (X3DH + Double Ratchet), capsule encrypt/decrypt per device",
+        "pulse-sim: session store, capsule creation only after an ASK signature exists",
+        "Makefile target test-e2ee"
+      ],
+      "acceptance_criteria": [
+        "Two simulators establish a session from a fetched prekey bundle and exchange capsules in both directions, including out-of-order delivery",
+        "A prekey bundle whose identity key is not cross-signed by the ledgered ASK is rejected by the client",
+        "A cancelled biometric prompt consumes no ratchet state",
+        "One-time prekeys are served once",
+        "Keys of PENDING/HOLD credentials are not served by the directory"
+      ],
+      "verify_commands": [
+        "make test-e2ee"
+      ],
+      "depends_on": [
+        "M08"
+      ]
+    },
+    {
+      "id": "M11",
+      "title": "Messaging service: MESSAGE_SEND with store-and-forward queue",
+      "phase": "Phase 1",
+      "goal": "Accept sealed 1:1 messages through the gated path, snapshot delivery sets, deliver over WebSocket and delete on final ack.",
+      "design_sections": [
+        "17.5",
+        "17.6",
+        "17.8",
+        "17.12",
+        "7.2",
+        "7.4",
+        "11.5"
+      ],
+      "deliverables": [
+        "migrations/0004_messaging.sql (conversations with next_seq and accepted flag, conversation_members, queued_messages, message_pending, device_inbox, queue_expiry; assertion_id NOT NULL FK)",
+        "services/messaging: POST /v1/messages and message.send, delivery-set snapshot, message.new fan-out, message.delivery_ack, message.nack, POST /v1/messages/{assertion_id}/capsules",
+        "GET /v1/conversations, GET /v1/conversations/{id}/messages?after_seq= (own undelivered queue only)",
+        "Makefile target test-messaging"
+      ],
+      "acceptance_criteria": [
+        "A valid send creates queued_messages + per-device pending and inbox rows and a message_assertions row; the server stores no plaintext",
+        "A send whose ciphertext hash differs from the signed content_hash, or from a non-member, is rejected and nothing is queued",
+        "After the last device acks, queued_messages, pending and inbox rows are gone; before that the content remains",
+        "The delivery set excludes the sending device and revoked/dormant/lost/PENDING/HOLD devices and is not extended by a device added later",
+        "Extra capsules are accepted only for an accepted assertion_id, existing content and delivery-set devices; otherwise rejected",
+        "A direct SQL insert into queued_messages without assertion_id fails; an idempotent retry after delivery returns the original result without re-enqueueing"
+      ],
+      "verify_commands": [
+        "make test-messaging"
+      ],
+      "depends_on": [
+        "M09",
+        "M10"
+      ]
+    },
+    {
+      "id": "M12",
+      "title": "Queue lifecycle: reaper, dormancy, retention, reconciliation",
+      "phase": "Phase 1",
+      "goal": "Time-driven deletion and notices so the server holds nothing past the \u00a717 limits.",
+      "design_sections": [
+        "17.7",
+        "17.8",
+        "17.9",
+        "17.12",
+        "14.2"
+      ],
+      "deliverables": [
+        "services/messaging/reaper: 30-day expiry with message.expired NOTICE, 31-day backstop purge, nack limit 5",
+        "Dormancy job (30 days unseen -> dormant_since, reactivation on reconnect); device revocation clears inbox/pending with empty-set release",
+        "Retention jobs: message_assertions 35 days, consumed_challenges 24 h; hourly Merkle root over message assertions to the audit archive",
+        "Reconciliation job (queued row -> valid message_assertions) and deletion canary; Makefile target test-queue-lifecycle"
+      ],
+      "acceptance_criteria": [
+        "Advancing the clock 30 days deletes undelivered content and pending rows and delivers message.expired naming the missing device to the sender",
+        "The reaper never re-sends; 5 nacks clear the pending row with a restore notice",
+        "After 35 days no message_assertions row remains for the message; only the Merkle root exists in the archive",
+        "A dormant device is absent from new delivery sets and present again after reconnect",
+        "Reconciliation fails loudly when an orphan queued row is injected in a test; the canary flags content older than TTL + 3 days",
+        "Revoking the last pending device releases the content row"
+      ],
+      "verify_commands": [
+        "make test-queue-lifecycle"
+      ],
+      "depends_on": [
+        "M11"
+      ]
+    },
+    {
+      "id": "M13",
+      "title": "Client messaging engine: recipient verification, evidence store, badges",
+      "phase": "Phase 1",
+      "goal": "Simulator-side client that sends, receives, verifies independently against the ledger, stores evidence tuples and acks only after verification.",
+      "design_sections": [
+        "7.3",
+        "7.5",
+        "17.6",
+        "17.9",
+        "5.6.7"
+      ],
+      "deliverables": [
+        "crates/pulse-client: API/WS client, send pipeline (seal -> sign -> capsules -> submit), receive pipeline with the five \u00a77.3 checks, ledger cache",
+        "Local encrypted store (SQLite) of messages + evidence tuples + status (verified, grace, restored)",
+        "Delete-for-everyone E2EE control message, gap detection on conversation_seq, security report of dropped messages",
+        "pulse-client CLI for scripted scenarios; Makefile target test-client-messaging"
+      ],
+      "acceptance_criteria": [
+        "Alice->Bob end to end: Bob renders the message as biometrically verified only after all five checks and then acks",
+        "A message forged by the test server (valid C, signature by an unledgered key) is dropped, reported and never rendered or acked",
+        "A capsule delivered on a session not cross-bound to the signing credential is dropped",
+        "A wrong conversation target or a commit mismatch is dropped",
+        "A credential revoked before the assertion timestamp fails check 3",
+        "A missing conversation_seq is surfaced as 'N messages were not delivered'"
+      ],
+      "verify_commands": [
+        "make test-client-messaging"
+      ],
+      "depends_on": [
+        "M11"
+      ]
+    },
+    {
+      "id": "M14",
+      "title": "Grace period: policy, anchor grants and server chain enforcement",
+      "phase": "Phase 1",
+      "goal": "GRACE_POLICY_SET, grant validation on anchors, BAV chain state and MESSAGE_SEND_GRACE over the same WebSocket, with a kill switch.",
+      "design_sections": [
+        "5.6.1",
+        "5.6.2",
+        "5.6.3",
+        "5.6.4",
+        "5.6.5",
+        "5.7"
+      ],
+      "deliverables": [
+        "migrations/0005_grace.sql (grace_policies with signed record + policy_version; anchor_assertion_id/grace_index columns and UNIQUE)",
+        "POST /v1/grace/policy (management assertion via BAV), policy sync frames, sender cap",
+        "pulse-bav::grace: grant checks, Redis grace:{credential_id} with TTL, per-message checks with atomic CAS, delete state on any failure",
+        "WS message.send_grace and grace.end; chain-enders on socket close, policy change, block, revoke/freeze, new anchor; system max/kill-switch config; Makefile target test-grace"
+      ],
+      "acceptance_criteria": [
+        "Anchor with a valid grant acks grace_expires_at and y_max; an invalid grant (group, batch, WebAuthn credential, exceeds policy, stale policy_version, unaccepted conversation) still accepts the message with grace:null",
+        "Y grace messages succeed; message Y+1 -> GRACE_LIMIT_REACHED; after X seconds from anchor acceptance -> GRACE_EXPIRED (the window does not slide)",
+        "Wrong index, wrong prev_digest, bad GK signature or sealed content > 4 KB is rejected and the chain is dead for the next otherwise-valid message",
+        "A grace frame on a different WebSocket connection, or after the socket is replaced, -> GRACE_NOT_ACTIVE",
+        "Recipient policy tightened or Off, a block, credential revoke/freeze, a new anchor in another chat, or the kill switch ends the chain immediately; x_s > 120 or y_max > 10 is never granted",
+        "With Redis down there is no grace; each grace message has its own message_assertions row linked to the anchor; grace counts against MESSAGE_SEND rate limits"
+      ],
+      "verify_commands": [
+        "make test-grace"
+      ],
+      "depends_on": [
+        "M12",
+        "M13"
+      ]
+    },
+    {
+      "id": "M15",
+      "title": "Grace period: client behaviour and recipient chain verification",
+      "phase": "Phase 1",
+      "goal": "Client-side quick-send state machine, fallback to strict send, and recipient verification and labelling of grace messages.",
+      "design_sections": [
+        "5.3",
+        "5.6.3",
+        "5.6.5",
+        "5.6.6",
+        "5.6.7"
+      ],
+      "deliverables": [
+        "pulse-client::grace: GK pre-generation, grant from synced policy, composer state machine (Strict/Prompting/Grace), client chain-breakers (background, leave chat, lock, clock jump > 5 s, 2 s margin), End now",
+        "Fallback: a rejected grace message is resent with the same C as MESSAGE_SEND and becomes the new anchor",
+        "Recipient checks of \u00a75.6.3 with own policy copy; grace badge state and anchor linkage in the store; 'Require verification' action",
+        "Grace evidence tuple storage; Makefile target test-grace-client"
+      ],
+      "acceptance_criteria": [
+        "Recipient renders grace messages with a grace status linked to the anchor and never with the verified-shield status",
+        "A grace message without its anchor, with a broken link, index > y_max, client_ts beyond x_s or non-text content is dropped and reported",
+        "A grant looser than the recipient's local policy (compromised-server test) is not rendered even though the server forwarded it",
+        "After any GRACE_* error the client prompts and resends the same sealed content successfully as a new anchor",
+        "Locking the simulated device makes the GK unusable; leaving the chat sends grace.end and destroys the GK",
+        "A stolen session token on another connection cannot produce a grace message"
+      ],
+      "verify_commands": [
+        "make test-grace-client"
+      ],
+      "depends_on": [
+        "M14"
+      ]
+    },
+    {
+      "id": "M16",
+      "title": "Social graph, posts, edits and comments",
+      "phase": "Phase 2",
+      "goal": "Session-only graph operations and gated POST_CREATE, POST_EDIT and COMMENT_CREATE with server-recomputed content hashes.",
+      "design_sections": [
+        "2.2",
+        "2.3",
+        "10.4",
+        "10.5",
+        "11.6",
+        "11.7"
+      ],
+      "deliverables": [
+        "migrations/0006_social.sql (friendships, follows, blocks, posts, post_revisions, comments with assertion_id NOT NULL UNIQUE and CHECKs)",
+        "services/graph: friend/follow/block endpoints and can-see/can-write checks",
+        "services/social: POST /v1/posts, PATCH /v1/posts/{id} (base_version), POST /v1/comments (one-level threading), soft delete with 30-day restore, reads",
+        "DB role without direct write grants for non-owning services; Makefile target test-social"
+      ],
+      "acceptance_criteria": [
+        "Post, edit and comment succeed with valid assertions and store assertion_id; each revision has its own assertion",
+        "A body altered after signing -> ASSERTION_PAYLOAD_MISMATCH; a POST_CREATE assertion on the comment endpoint -> ASSERTION_ACTION_MISMATCH",
+        "A stale base_version -> 409 VERSION_CONFLICT and the challenge is consumed",
+        "A blocked user or non-member of the container -> FORBIDDEN_TARGET; a reply to a reply is rejected",
+        "INSERT into posts/comments/post_revisions without assertion_id fails at the schema; reusing an assertion_id fails UNIQUE",
+        "A session-only delete works and is restorable within 30 days; a session-only write attempt returns 428"
+      ],
+      "verify_commands": [
+        "make test-social"
+      ],
+      "depends_on": [
+        "M09"
+      ]
+    },
+    {
+      "id": "M17",
+      "title": "Reactions (single and batch), feed, media, notifications, rate limits",
+      "phase": "Phase 2",
+      "goal": "REACTION_SET including the batch assertion, a fan-out-on-write feed, the blob store, the notification sink and action rate limits.",
+      "design_sections": [
+        "5.4",
+        "10.4",
+        "11.8",
+        "8.3",
+        "14.1",
+        "17.7"
+      ],
+      "deliverables": [
+        "migrations/0007_reactions_media.sql (reactions, reaction_counts, media metadata); services/social reactions + /v1/reactions/batch with per-item results and batch_index",
+        "BAV batch verification path (one signature, one row per item)",
+        "services/feed (Redis timelines via event stream, GET /v1/feed), services/media (filesystem blob store, 30-day E2EE blob expiry), services/notify (in-process sink + dev outbox)",
+        "\u00a714.1 rate limits incl. 25% new-account limits; simulator offline-outbox batch for MESSAGE_SEND; Makefile target test-reactions-feed"
+      ],
+      "acceptance_criteria": [
+        "Set, change and remove (reaction:null) each need an assertion; counts update; one reaction per user per target",
+        "A batch of 10 reactions with one signature yields 10 rows sharing assertion_id; one forbidden target fails only its item",
+        "A batch of 11, a batch containing POST_CREATE or MESSAGE_SEND_GRACE, or a batch with a grace grant is rejected",
+        "A batch item altered after signing fails the whole signature check",
+        "A friend's post appears in the feed; a blocked author's does not; an E2EE blob is gone after 30 days of test clock",
+        "Exceeding REACTION_SET 120/min or the new-account 25% limit returns 429 with Retry-After"
+      ],
+      "verify_commands": [
+        "make test-reactions-feed"
+      ],
+      "depends_on": [
+        "M16"
+      ]
+    },
+    {
+      "id": "M18",
+      "title": "Device model I: roles, flow A linking and primary transfer, revoke, sessions",
+      "phase": "Phase 2",
+      "goal": "Single Primary model with QR link sessions approved by management assertions, caps, probation restrictions and device revocation.",
+      "design_sections": [
+        "6.5",
+        "6.6",
+        "6.9",
+        "6.11",
+        "6.14",
+        "6.15"
+      ],
+      "deliverables": [
+        "services/auth: /v1/devices/link-sessions, /approve (DEVICE_LINK, PRIMARY_TRANSFER), DELETE /v1/devices/{id} (DEVICE_REVOKE), GET /v1/devices, GET/DELETE /v1/sessions",
+        "BAV management-assertion policy: state and role matrix (\u00a76.6), PROBATION_RESTRICTED, ROLE_NOT_PERMITTED",
+        "Caps under SELECT FOR UPDATE (1 primary, 3 linked, 4 signing, 4 companions), companion devices, ledger ADD/PROMOTE/REVOKE, notifications on every ledger change",
+        "Re-login on an ACTIVE credential (OTP + ASK signature); Makefile target test-devices-a"
+      ],
+      "acceptance_criteria": [
+        "Flow A: the new device goes PENDING -> PROBATION (24 h) only after the primary's biometric-signed approval; the ledger ADD is signed by the primary's ASK",
+        "Primary transfer promotes the new and revokes (or demotes) the old in one transaction; the old device's writes then fail with CREDENTIAL_REVOKED within 5 s",
+        "A linked device attempting DEVICE_LINK -> ROLE_NOT_PERMITTED; a PROBATION credential attempting link or revoke -> PROBATION_RESTRICTED",
+        "A fifth signing credential or fourth linked device -> 409 DEVICE_LIMIT; an expired QR session (5 min) is rejected",
+        "OTP + login without approval never yields a write-capable or read-capable credential; an unapproved PENDING is revoked after 24 h",
+        "Revoke kills the device's sessions and clears its inbox/pending rows"
+      ],
+      "verify_commands": [
+        "make test-devices-a"
+      ],
+      "depends_on": [
+        "M12",
+        "M17"
+      ]
+    },
+    {
+      "id": "M19",
+      "title": "Device model II: flows B and C, hold, veto, freeze, lost mode, recovery contacts",
+      "phase": "Phase 2",
+      "goal": "Delayed, vetoable onboarding paths and the cheap-denial controls, driven by the test clock.",
+      "design_sections": [
+        "6.9",
+        "6.10",
+        "6.13",
+        "6.14",
+        "6.15",
+        "6.16"
+      ],
+      "deliverables": [
+        "migrations/0008_recovery.sql (recovery_contacts, recovery_attestations); RECOVERY_CONTACTS_SET, PRIMARY_SPONSOR, RECOVERY_ATTEST handling",
+        "Hold scheduler: B 24 h, C 72 h / 7 days; PROMOTE or RECOVERY_RESET with revocations; repeated alerts carrying veto challenges",
+        "POST /v1/onboarding/{id}/veto (assertion only), /v1/account/freeze, /unfreeze, /v1/devices/{id}/lost",
+        "Probation limits after B/C (25% rates, no first contact); message.expired at RECOVERY_RESET; Makefile target test-devices-bc"
+      ],
+      "acceptance_criteria": [
+        "Flow B: needs OTP on every verified handle + linked sponsorship; credential stays HOLD (cannot read or sign, CREDENTIAL_ON_HOLD) for 24 h, then becomes primary in PROBATION and the old primary is revoked",
+        "Flow C: 7-day hold without contacts, 72 h with 3 of 5 attestations; 2 attestations do not shorten it; RECOVERY_RESET revokes all old credentials",
+        "A veto signed by any ACTIVE/PROBATION ASK without a session revokes the pending credential and blocks onboarding 24 h (ONBOARDING_VETOED); a veto without a valid signature is refused",
+        "Freeze blocks gated writes and linking (423) but the hold clock keeps running; unfreeze needs an ACTIVE ASK signature",
+        "Lost mode freezes one credential, ends its session and removes it from delivery sets; only its own ASK reverses it",
+        "No endpoint or admin path activates a credential or shortens a hold (route-table test); OTP alone never does"
+      ],
+      "verify_commands": [
+        "make test-devices-bc"
+      ],
+      "depends_on": [
+        "M18"
+      ]
+    },
+    {
+      "id": "M20",
+      "title": "Device model III: invalidation, re-enrollment, stale devices, strict mode, history transfer",
+      "phase": "Phase 2",
+      "goal": "Remaining lifecycle paths and the relayed device-to-device history transfer with re-verification.",
+      "design_sections": [
+        "6.5",
+        "6.12",
+        "6.13",
+        "4.7",
+        "17.10"
+      ],
+      "deliverables": [
+        "INVALIDATE handling, POST /v1/devices/{id}/reenroll-grant (REENROLL_GRANT, 15 min), same-device flow C with 24 h hold on DPoP/attest continuity",
+        "Stale-device jobs (linked 90 days -> server REVOKE, companion 14 days), attestation hygiene freeze, STRICT_MODE_SET and HANDLE_CHANGE (primary only)",
+        "POST /v1/devices/transfer-sessions: relayed, unstored E2EE stream; pulse-client transfer sender/receiver re-verifying evidence tuples",
+        "Makefile target test-devices-lifecycle"
+      ],
+      "acceptance_criteria": [
+        "After a simulated biometric-set change the credential is INVALIDATED and every later assertion from it is rejected",
+        "A REENROLL_GRANT within 15 min gives the new key the old role with no probation; after 15 min it is refused",
+        "A linked device unseen 90 days is revoked by a server-initiated ledger REVOKE; the primary is never auto-revoked",
+        "Strict mode refuses linked devices; a linked device cannot change handles or strict mode",
+        "History transfer delivers verified messages to the new device; a tampered tuple in the stream is dropped; the server stores no transfer payload",
+        "The server cannot write ADD/PROMOTE ledger entries without an ASK signature (verifier rejects unsigned ones)"
+      ],
+      "verify_commands": [
+        "make test-devices-lifecycle"
+      ],
+      "depends_on": [
+        "M19",
+        "M13"
+      ]
+    },
+    {
+      "id": "M21",
+      "title": "Backup file format in the Rust core",
+      "phase": "Phase 2",
+      "goal": "Streaming .pulsebackup v1 writer and reader with all cryptographic and structural checks.",
+      "design_sections": [
+        "19.3",
+        "19.4",
+        "19.5",
+        "19.11"
+      ],
+      "deliverables": [
+        "pulse-core::backup: header, key slots (HPKE X25519 recovery key, optional Argon2id), header_mac, zstd + XChaCha20-Poly1305 chunks with structured nonces, manifest, CBOR records, trailer, export statement, 64 KiB padding",
+        "Recovery key generation and 64-hex display/parse; passphrase strength floor",
+        "Bounded streaming parser (256 MB cap, 1 MiB decompression cap, KDF floor/ceiling, unknown version/suite rejection)",
+        "Test vectors and a fuzz-style corruption test; Makefile target test-backup-format"
+      ],
+      "acceptance_criteria": [
+        "Write then read round-trips with the recovery key and with the passphrase slot",
+        "A flipped bit in the header, any chunk, or the trailer fails import; reordered, duplicated or truncated chunks fail",
+        "A wrong recovery key or passphrase fails before any record is parsed",
+        "Argon2 parameters below the floor or above the ceiling, an unknown format_version or suite_id, or a file > 256 MB is rejected",
+        "A chunk that decompresses to more than 1 MiB is rejected",
+        "The file length is a multiple of 64 KiB and the plaintext header holds no account or conversation identifiers"
+      ],
+      "verify_commands": [
+        "make test-backup-format"
+      ],
+      "depends_on": [
+        "M03"
+      ]
+    },
+    {
+      "id": "M22",
+      "title": "Backup export and import flows with ledger re-verification",
+      "phase": "Phase 2",
+      "goal": "Client export/import gated by the ASK, per-message re-verification (checks 1-4), merge, tombstones and restored status.",
+      "design_sections": [
+        "19.6",
+        "19.7",
+        "19.8",
+        "19.9",
+        "19.10",
+        "19.13"
+      ],
+      "deliverables": [
+        "pulse-client::backup: export (selection, newest-first truncation, exclusions, export statement signed after biometric), import (preview, import record, streamed verification, summary)",
+        "Server reads: GET /v1/conversations?include=left, historical chain segments, BAV receipt public keys published as kt_log leaves",
+        "Merge engine: evidence_id dedupe, rank replacement, tombstones first, pending-when-ledger-unreachable, grace status preserved",
+        "Makefile target test-backup"
+      ],
+      "acceptance_criteria": [
+        "Export -> wipe -> new device via flow C -> import restores messages shown as 'Biometrically verified \u00b7 restored'; grace messages stay grace",
+        "Export with biometric_ok=false or from a non-primary or PROBATION credential produces no file; import on PENDING/HOLD is refused",
+        "A file whose manifest user_id differs from the account, or whose export statement is not from the user's own ledger, is refused",
+        "A record with altered text, a forged assertion, a wrong LEDGER_PIN, an invalid bav_receipt_sig or a conversation outside the membership interval is dropped and counted, never rendered",
+        "Import never overwrites or deletes; duplicates are skipped; tombstoned messages stay deleted; a later live copy replaces a restored one",
+        "No request carrying backup content or keys reaches the server during export or import (request log assertion)"
+      ],
+      "verify_commands": [
+        "make test-backup"
+      ],
+      "depends_on": [
+        "M21",
+        "M20",
+        "M15"
+      ]
+    },
+    {
+      "id": "M23",
+      "title": "Web client I: WASM core, WebAuthn enrollment, gated social writes",
+      "phase": "Phase 3",
+      "goal": "TypeScript web client that enrolls a WebAuthn credential and posts, comments and reacts, tested with Chromium's virtual authenticator.",
+      "design_sections": [
+        "4.2",
+        "4.4",
+        "4.6",
+        "5.3",
+        "11.6",
+        "11.8"
+      ],
+      "deliverables": [
+        "web/: Vite + React app, pulse-wasm integration for canonical payloads and digests, onboarding (OTP from dev outbox), WebAuthn create/get with userVerification required",
+        "Auth service WebAuthn enrollment path (dev allow-listed AAGUID, uv_biometric_assured=false) and flow-A approval by a simulator primary",
+        "Feed, post, edit, comment, reaction UI with awaiting-verification state",
+        "web/e2e Playwright suite using CDP WebAuthn.addVirtualAuthenticator; Makefile target test-web"
+      ],
+      "acceptance_criteria": [
+        "With isUserVerified=true the user enrolls and creates a post, comment and reaction that appear after server acceptance",
+        "With isUserVerified=false the write is rejected (ASSERTION_UV_MISSING or client-side failure) and nothing is persisted",
+        "A replayed captured request is rejected; a body tampered via route interception is rejected with ASSERTION_PAYLOAD_MISMATCH",
+        "A cancelled prompt leaves a draft and sends nothing",
+        "A WebAuthn credential cannot anchor grace (ack grace:null)",
+        "The digest computed in the browser equals the Rust test vector"
+      ],
+      "verify_commands": [
+        "make test-web"
+      ],
+      "depends_on": [
+        "M18"
+      ]
+    },
+    {
+      "id": "M24",
+      "title": "Web client II: messaging, verification badges, device and grace settings UI",
+      "phase": "Phase 3",
+      "goal": "Web messaging with client-side verification via WASM and the security-state UI of \u00a75.6.7.",
+      "design_sections": [
+        "5.6.7",
+        "5.6.8",
+        "7.3",
+        "6.10",
+        "14.2"
+      ],
+      "deliverables": [
+        "web/: 1:1 chat send/receive over WebSocket with ratchet and verification in WASM, IndexedDB evidence store",
+        "Badges: verified shield, grace chain-link linked to anchor, needs-verification; never a shield on grace",
+        "Settings: device list, veto alert button, quick-send policy (Off/Default/Custom) signing GRACE_POLICY_SET, Verified activity list",
+        "Playwright scenarios against simulator peers; Makefile target test-web-messaging"
+      ],
+      "acceptance_criteria": [
+        "A web user and a simulator user exchange messages; each side shows the verified badge only after local verification",
+        "Grace messages from a simulator render with the grace badge and aria-label ending 'grace, linked to verified message'",
+        "An invalid forwarded message is not rendered in the DOM",
+        "Setting quick-send Off from the web ends the simulator's live chain (next grace send fails)",
+        "Badge states differ by text and glyph, not colour only (DOM assertions)",
+        "UV=false blocks message send from the web"
+      ],
+      "verify_commands": [
+        "make test-web-messaging"
+      ],
+      "depends_on": [
+        "M23",
+        "M15"
+      ]
+    },
+    {
+      "id": "M25",
+      "title": "Group messaging with MLS",
+      "phase": "Phase 3",
+      "goal": "Group conversations using OpenMLS for capsule transport, with biometric-signed membership changes and per-device delivery tracking.",
+      "design_sections": [
+        "2.1",
+        "7.2",
+        "7.4",
+        "17.6",
+        "17.12"
+      ],
+      "deliverables": [
+        "pulse-core::mls (OpenMLS wrapper: KeyPackages, commits, application messages, exporter); key directory KeyPackage endpoints",
+        "Messaging: GROUP conversations, group_capsule, mls_epoch, GROUP_CHANGE management assertion for add/remove/rename, 1,024-member cap",
+        "pulse-client group send/receive with leaf-to-credential cross-binding check, epoch-change capsule re-delivery without a new prompt",
+        "Makefile target test-groups"
+      ],
+      "acceptance_criteria": [
+        "A three-member group message is delivered once and verified by each member; content is deleted after all devices ack",
+        "A membership commit without a valid management assertion is rejected by the server and by members",
+        "A removed member cannot send (FORBIDDEN_TARGET) and cannot decrypt later messages",
+        "A grace grant on a group anchor is ignored (grace:null) and MESSAGE_SEND_GRACE to a group is rejected",
+        "Re-encrypting the capsule after an epoch change is accepted against the existing assertion_id with no new challenge",
+        "A message from a leaf not cross-bound to the signing credential is dropped by recipients"
+      ],
+      "verify_commands": [
+        "make test-groups"
+      ],
+      "depends_on": [
+        "M15"
+      ]
+    },
+    {
+      "id": "M26",
+      "title": "1:1 calls: CALL_PLACE, CALL_ANSWER, key schedule, loopback media",
+      "phase": "Phase 3",
+      "goal": "Call Service with signaling, both biometric assertions, client verification before ringing/media and SFrame keys bound to both action hashes.",
+      "design_sections": [
+        "18.2",
+        "18.3",
+        "18.4",
+        "18.5",
+        "18.6",
+        "18.12",
+        "18.13"
+      ],
+      "deliverables": [
+        "migrations/0009_calls.sql (calls, call_participants, call_log with NOT NULL UNIQUE assertion ids); services/calls REST + WS ops, ring timeout 45 s, answering extension, glare, decline/cancel/leave, TURN HMAC credentials",
+        "pulse-core::call: sealed offer/answer, PULSE-CALL-v1 HKDF schedule, SFrame AES-256-GCM encrypt/decrypt",
+        "pulse-client call flow: offer verification and freshness, answer verification, DTLS fingerprint check, missed-call records",
+        "Loopback media test (two in-process peers, Pion or pure SFrame frames); Makefile target test-calls"
+      ],
+      "acceptance_criteria": [
+        "Place + answer with valid assertions reaches ACTIVE; both sides derive identical SFrame keys and exchange loopback frames; a relay holding only ciphertext cannot decrypt",
+        "call.place or call.answer without an assertion is rejected; no calls or call_participants row exists without one; TURN credentials are issued only after BAV acceptance",
+        "An answer with the wrong place_action_hash -> 422 CALL_PLACE_HASH_MISMATCH; a second device's answer -> 409 CALL_ALREADY_ANSWERED with the challenge consumed",
+        "A stale offer (> 90 s) or reused call_id does not ring and is recorded as a verified missed call; an offer with a bad signature produces no ring and a report",
+        "A peer certificate not matching the signed dtls_fingerprint aborts the call; a substituted e_pub yields mismatched keys/verification failure",
+        "Ring timeout sets MISSED; a blocked caller gets FORBIDDEN_TARGET before fan-out; a BAV outage blocks new calls but not an established one"
+      ],
+      "verify_commands": [
+        "make test-calls"
+      ],
+      "depends_on": [
+        "M13"
+      ]
+    },
+    {
+      "id": "M27",
+      "title": "Group calls, CALL_MODIFY and call abuse limits",
+      "phase": "Phase 4",
+      "goal": "Group call join via CALL_ANSWER with MLS-exporter keys and roster verification, mid-call widening assertions and \u00a718.10 limits.",
+      "design_sections": [
+        "18.4",
+        "18.7",
+        "18.8",
+        "18.10",
+        "18.12",
+        "18.13"
+      ],
+      "deliverables": [
+        "services/calls: GROUP kind, SFU admission tokens (30 s, bound to call/credential/fingerprint), call.participant_joined, CALL_EPOCH_STALE, CALL_FULL, rejoin rule",
+        "migrations/0010_call_mods.sql (call_modifications); POST /v1/calls/{id}/modify with CALL_MODIFY (ADD_VIDEO, SCREEN_SHARE, RING_MEMBER)",
+        "pulse-core group key schedule (call_base, key_fp, sender keys, KID); in-process forwarding SFU stub for loopback",
+        "Call rate limits, non-contact silence, repeat-ring cooldown; Makefile target test-group-calls"
+      ],
+      "acceptance_criteria": [
+        "Three participants join with CALL_ANSWER and decrypt each other's loopback frames; the SFU stub cannot decrypt",
+        "Frames from a leaf whose join assertion was not verified are discarded by clients",
+        "A join with a wrong key_fp or stale epoch is rejected (CALL_EPOCH_STALE); the 33rd participant gets CALL_FULL",
+        "Video upgrade, screen share and ringing a member each fail without a CALL_MODIFY assertion and write a call_modifications row with one",
+        "An admission token is refused for another DTLS fingerprint or after 30 s",
+        "An 11th CALL_PLACE in a minute -> 429; the 4th unanswered call in 10 min -> CALL_NOT_PERMITTED; an unknown caller produces a silent missed call"
+      ],
+      "verify_commands": [
+        "make test-group-calls"
+      ],
+      "depends_on": [
+        "M25",
+        "M26"
+      ]
+    },
+    {
+      "id": "M28",
+      "title": "Key-transparency Merkle log and client auditing",
+      "phase": "Phase 3",
+      "goal": "Append-only Merkle log in Postgres anchoring credential keys, ledger heads and BAV receipt keys, with proofs that clients verify.",
+      "design_sections": [
+        "T5",
+        "6.7",
+        "8.3",
+        "19.8",
+        "11.9"
+      ],
+      "deliverables": [
+        "services/kt: Merkle tree over kt_log leaves, signed tree heads, inclusion and consistency proofs, append-only triggers",
+        "Auth/BAV hooks: every credential key, ledger head and receipt-key rotation appended; proofs in GET /v1/users/{id}/credentials",
+        "pulse-core::kt proof verification; pulse-client self-audit and peer check before trusting a ledger",
+        "Makefile target test-kt"
+      ],
+      "acceptance_criteria": [
+        "Inclusion proofs for enrolled credentials verify against the signed tree head; consistency proofs verify between two heads",
+        "UPDATE or DELETE on kt_log is refused by the database",
+        "A server-injected ghost credential not present in the log is detected by the owner's self-audit",
+        "A client refuses a ledger whose head is not anchored in the log",
+        "Receipt-key rotation is logged and old receipts still verify against the historical key",
+        "A forked tree head fails the consistency check"
+      ],
+      "verify_commands": [
+        "make test-kt"
+      ],
+      "depends_on": [
+        "M22"
+      ]
+    },
+    {
+      "id": "M29",
+      "title": "Audit pipeline, franking reports, Verified activity, offline auditor",
+      "phase": "Phase 3",
+      "goal": "Tamper-evident audit archive, evidence-tuple abuse reports, the per-user activity view and reconciliation across all gated tables.",
+      "design_sections": [
+        "14.1",
+        "14.2",
+        "17.8",
+        "17.9",
+        "5.6.6",
+        "10.6"
+      ],
+      "deliverables": [
+        "services/audit: Redis Streams consumer -> hash-chained batches in the filesystem archive with hourly Merkle roots; message assertions contribute roots only",
+        "POST /v1/reports (evidence tuple franking, grace chain distinction), GET /v1/assertions/{id}, GET /v1/activity (grace listed separately)",
+        "cmd/auditor: re-verifies sampled stored assertions and reconciles every gated table row to a valid assertion",
+        "Retention jobs for non-message assertions (13 months) and rejection logs (90 days); Makefile target test-audit"
+      ],
+      "acceptance_criteria": [
+        "A report with a valid evidence tuple verifies after the message_assertions row has expired; an altered plaintext or tuple fails",
+        "A grace-message report is classified as 'delegated', never 'biometrically approved'",
+        "Audit events contain no content, no secrets and no per-message MESSAGE_SEND records in the archive; rejections appear only in the audit stream",
+        "Modifying an archived batch breaks the hash chain check",
+        "The auditor exits non-zero when an orphan row or a corrupted signature is injected, and zero on a clean database",
+        "Activity lists the user's own assertions by device and separates grace messages"
+      ],
+      "verify_commands": [
+        "make test-audit"
+      ],
+      "depends_on": [
+        "M27",
+        "M28"
+      ]
+    },
+    {
+      "id": "FINAL",
+      "title": "System acceptance suite and documentation",
+      "phase": "Final",
+      "goal": "End-to-end scenario suite over the full process tree proving every invariant, plus final README and deviations.",
+      "design_sections": [
+        "1",
+        "3",
+        "15",
+        "16.3"
+      ],
+      "deliverables": [
+        "tests/acceptance: scenarios for all eight gated types, grace limits, store-and-forward deletion, flows A-C with veto, backup round-trip and tamper, calls, web (Playwright), fail-closed chaos",
+        "tests/acceptance/invariants.md mapping INV-1..INV-43 to test names; a check that every INV has a test",
+        "make acceptance wiring (starts dev-up, pulsed, BAV; runs the suite; tears down); make test under 10 minutes",
+        "Final README.md, docs/DEVIATIONS.md, docs/DECISIONS.md"
+      ],
+      "acceptance_criteria": [
+        "Each of MESSAGE_SEND, MESSAGE_SEND_GRACE, POST_CREATE, POST_EDIT, COMMENT_CREATE, REACTION_SET, CALL_PLACE, CALL_ANSWER succeeds with a valid assertion and fails without one, with a replayed challenge, with a payload mismatch, with an expired challenge and with a revoked credential",
+        "Grace: Y+1 and post-X sends are rejected; hard maximums 120 s / 10 cannot be exceeded; grace is absent when Redis or the BAV is down",
+        "Store-and-forward: content is deleted at the final ack and at 30 days; message assertions are gone at 35 days",
+        "Onboarding flows A, B and C complete with the specified holds and probation; a veto cancels; OTP alone grants nothing",
+        "Backup round-trip restores verified history; tampered, truncated and wrong-account files are refused; web UV=false is rejected",
+        "The invariant map covers every INV id, and make test completes in under 10 minutes"
+      ],
+      "verify_commands": [
+        "make test",
+        "make acceptance"
+      ],
+      "depends_on": [
+        "M24",
+        "M29"
+      ]
+    }
+  ],
+  "deviations": [
+    "ScyllaDB tables (assertions, queue, reactions, call_log) -> PostgreSQL tables with scheduled purge jobs instead of TTLs",
+    "Kafka -> Redis Streams; S3/CDN and S3 Object Lock audit archive -> local filesystem blob store with hash-chained files; ClickHouse and OpenSearch omitted",
+    "KMS/HSM -> file-based software keystore under .dev/ (BAV receipt and token keys, tree-head key)",
+    "Key-transparency log -> append-only Merkle log in Postgres",
+    "SMS/email OTP -> dev_outbox table and /dev/outbox endpoint; APNs/FCM/VoIP push -> in-process notification sink",
+    "Native iOS/Android apps -> Rust device simulator with a modelled biometric gate; Android Key Attestation, App Attest and Play Integrity -> simulated chains under a dev-only test attestation root that production config does not trust",
+    "Web client signs directly with WebAuthn under a dev allow-listed AAGUID (uv_biometric_assured=false) instead of being companion-only; BLE proximity check omitted; QR is a JSON payload",
+    "TURN/SFU media plane -> signaling, key schedule and in-process loopback media with an SFU stub; CallKit/ConnectionService/lock-screen behaviour not modelled",
+    "Envoy, gRPC/mTLS/SPIFFE, Kubernetes, multi-region -> single process tree with Go packages behind interfaces and a separate Rust BAV process on a local allow-listed RPC",
+    "Signal PQXDH/libsignal -> X3DH + Double Ratchet implemented in the Rust core; MLS via OpenMLS",
+    "Time-dependent rules (holds, probation, TTLs, dormancy) are tested with an injectable dev-only clock",
+    "Out of scope here: scale/latency SLOs, ML abuse classifiers, behavioural risk scoring, server-side face matching, post-quantum backup suite, UI haptics/reduced-motion details, compliance processes"
+  ],
+  "notes": "Spec conflicts are resolved per the Implementation Digest [D-1..D-28] and recorded in docs/DECISIONS.md in M01. Each milestone adds a make test-<name> target that is also included in make test; later milestones assume scripts/dev-up.sh has been run. The grace period is built behind a server flag (kill switch) as in Phase 1."
+}
