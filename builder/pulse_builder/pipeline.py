@@ -108,7 +108,9 @@ def run_milestone(state, plan, m):
                     break
                 ms["attempts"] += 1
             ms["stage"] = "implement"
-            state.event(f"{m['id']}: implement, attempt {ms['attempts']}/{config.MAX_ATTEMPTS}")
+            model = config.MODELS["escalation"] if ms["attempts"] > config.ESCALATE_AFTER else config.MODELS["implementer"]
+            ms.setdefault("models", {})[str(ms["attempts"])] = model
+            state.event(f"{m['id']}: implement, attempt {ms['attempts']}/{config.MAX_ATTEMPTS} with {model}")
             task = (f"# Pulse build plan\n{_plan_overview(plan, m['id'])}\n\n{_milestone_text(m)}")
             if ms.get("feedback"):
                 task += f"\n\n## Feedback from the previous attempt (fix these first)\n{ms['feedback']}"
@@ -116,7 +118,7 @@ def run_milestone(state, plan, m):
                 task += "\n\nNote: a previous attempt was interrupted part-way. Inspect `git status` and the existing files before continuing."
                 resume_stage = None
             log = config.STATE_DIR / "logs" / m["id"] / f"attempt{ms['attempts']}-implement.jsonl"
-            res = run_agent(state, role="implementer", model=config.MODELS["implementer"],
+            res = run_agent(state, role="implementer", model=model,
                             system_text=_system_text("implementer.md"), task=task, log_path=log)
             ms["last_summary"] = res.summary[:4000]
             if res.status == "blocked":

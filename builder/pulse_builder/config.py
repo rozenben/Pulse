@@ -14,13 +14,15 @@ API_KEY = os.environ.get("CHEAPERINFERENCE_API_KEY") or "proxy-injected"
 
 MODELS = {
     "planner": os.environ.get("PULSE_MODEL_PLANNER", "claude-fable-5.2"),
-    "implementer": os.environ.get("PULSE_MODEL_IMPLEMENTER", "claude-fable-5.2"),
-    "reviewer": os.environ.get("PULSE_MODEL_REVIEWER", "claude-opus-5.5"),
+    "implementer": os.environ.get("PULSE_MODEL_IMPLEMENTER", "claude-opus-5.5"),
+    "escalation": os.environ.get("PULSE_MODEL_ESCALATION", "claude-fable-5.2"),  # implementer after repeated failures
+    "reviewer": os.environ.get("PULSE_MODEL_REVIEWER", "claude-fable-5.2"),     # differs from the implementer on purpose
     "probe": os.environ.get("PULSE_MODEL_PROBE", "claude-haiku-5.5"),
 }
 
 MAX_AGENT_TURNS = int(os.environ.get("PULSE_MAX_AGENT_TURNS", 80))   # tool turns per implementation attempt
 MAX_ATTEMPTS = int(os.environ.get("PULSE_MAX_ATTEMPTS", 4))          # implement→verify→review cycles per milestone
+ESCALATE_AFTER = int(os.environ.get("PULSE_ESCALATE_AFTER", 2))      # failed attempts before switching to the escalation model
 MAX_FIXUPS = int(os.environ.get("PULSE_MAX_FIXUPS", 6))              # extra milestones created to fix final acceptance
 COMPACT_AT_TOKENS = 140_000     # agent context size that triggers a handoff-note compaction
 TOOL_OUTPUT_CHARS = 16_000      # cap on any single tool result

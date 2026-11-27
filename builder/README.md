@@ -23,9 +23,10 @@ Builds the Pulse reference implementation from [`docs/DESIGN.md`](../docs/DESIGN
 
 | Role | Default model | Override |
 |---|---|---|
-| Planner (digest, plan) | `claude-fable-5.2` | `PULSE_MODEL_PLANNER` |
-| Implementer (coding agent) | `claude-fable-5.2` | `PULSE_MODEL_IMPLEMENTER` |
-| Reviewer | `claude-opus-5.5` (a different model, for an independent second look) | `PULSE_MODEL_REVIEWER` |
+| Planner (digest, plan) | `claude-fable-5.2` (runs once; a bad plan hurts every milestone) | `PULSE_MODEL_PLANNER` |
+| Implementer (coding agent) | `claude-opus-5.5` | `PULSE_MODEL_IMPLEMENTER` |
+| Escalation implementer | `claude-fable-5.2`, used from attempt 3 after 2 failed attempts | `PULSE_MODEL_ESCALATION`, `PULSE_ESCALATE_AFTER` |
+| Reviewer | `claude-fable-5.2` (a different model from the coder, for an independent check) | `PULSE_MODEL_REVIEWER` |
 | Probe (funds check, smoke test) | `claude-haiku-5.5` | `PULSE_MODEL_PROBE` |
 
 **What gets built.** Everything in the design that can be built and tested in this Linux container: Go services, the Rust BAV and assertion core, PostgreSQL and Redis, a TypeScript web client that uses WebAuthn, and a device simulator that stands in for phones. Production components that can't run here (Scylla, Kafka, S3, KMS, SMS) get documented local stand-ins in `docs/DEVIATIONS.md`. The native iOS and Android apps are out of scope, because they need Xcode, the Android SDK and real devices. "Functions as intended" means every milestone passed verification and review, and `make acceptance` passes. That target is an end-to-end suite covering every gated action, the negative security cases, the grace limits, store-and-forward deletion, the device onboarding flows, backup tamper rejection and call assertions.
@@ -62,4 +63,4 @@ Shell commands run by the coding agent get an environment with no API key, and t
 
 ## Cost
 
-Costs come from token usage times the API's published prices (see `pb status`). A rough expectation is $5–15 per milestone, depending on retries, so roughly $150–300 for a full plan of 20–30 milestones. Prompt caching keeps the repeated context cheap. Treat this as an estimate. Use `--budget-usd` to cap a single run.
+Costs come from token usage times the API's published prices (see `pb status`). A rough expectation is $3–6 per milestone, more when a milestone escalates, so roughly $80–150 for a full plan of 20–30 milestones. Prompt caching keeps the repeated context cheap. Treat this as an estimate. Use `--budget-usd` to cap a single run.
