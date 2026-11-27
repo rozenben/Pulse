@@ -1,0 +1,90 @@
+# Pulse reference implementation — top-level build.
+#
+# Conventions: every component has test-<name> (and optionally build-<name>,
+# lint-<name>). `make test` runs all unit + integration suites against the
+# local data plane started by scripts/dev-up.sh.
+
+SHELL := /bin/bash
+.SHELLFLAGS := -eu -o pipefail -c
+.DEFAULT_GOAL := help
+
+export GOTOOLCHAIN := local
+# make test treats missing Postgres/Redis as a failure, not a skip.
+export PULSE_REQUIRE_INFRA := 1
+
+GO_MODULES := ./services/... ./tests/acceptance/...
+
+.PHONY: help setup dev-up dev-down keys build test acceptance lint secret-scan \
+        build-rust test-rust lint-rust \
+        build-go test-go lint-go \
+        build-web test-web lint-web \
+        test-scripts clean
+
+help: ## List targets
+	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
+
+setup: ## Start Postgres/Redis, generate dev keys, fetch deps
+	scripts/dev-up.sh
+	scripts/gen-dev-keys.sh
+	cargo fetch --quiet
+	go mod download
+	cd web && npm ci --no-audit --no-fund --silent
+
+dev-up: ## Start local Postgres 16 + Redis 7 under .dev/
+	scripts/dev-up.sh
+
+dev-down: ## Stop local Postgres + Redis (keeps data)
+	scripts/dev-down.sh
+
+keys: ## Generate dev keys into .dev/keys (gitignored)
+	scripts/gen-dev-keys.sh
+
+build: build-rust build-go build-web ## Build everything
+
+test: dev-up test-scripts test-rust test-go test-web ## All unit + integration tests
+	@echo "make test: all suites passed"
+
+acceptance: dev-up ## End-to-end scenario suite
+	go test -count=1 -v -run 'TestAcceptance' ./tests/acceptance/...
+
+lint: secret-scan lint-rust lint-go lint-web ## Static checks
+
+secret-scan: ## Fail if key material is tracked in git
+	scripts/secret-scan.sh
+
+test-scripts: ## Self-test dev scripts (idempotence, key paths, secret-scan negative test)
+	scripts/test-scripts.sh
+
+# ---------- Rust (crates/) ----------
+build-rust:
+	cargo build --workspace --quiet
+test-rust: ## Rust workspace tests
+	cargo test --workspace --quiet
+lint-rust:
+	cargo fmt --all -- --check
+	cargo clippy --workspace --all-targets --quiet -- -D warnings
+
+# ---------- Go (services/, tests/acceptance) ----------
+build-go:
+	go build $(GO_MODULES)
+test-go: ## Go unit + integration tests (needs dev-up)
+	go test -count=1 ./services/...
+	go test -count=1 -run 'TestRunner' ./tests/acceptance/...
+lint-go:
+	@out=$$(gofmt -l services tests); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
+	go vet $(GO_MODULES)
+
+# ---------- Web (web/) ----------
+web/node_modules: web/package-lock.json
+	cd web && npm ci --no-audit --no-fund --silent
+	@touch web/node_modules
+build-web: web/node_modules
+	cd web && npm run --silent build
+test-web: web/node_modules ## Web client unit tests
+	cd web && npm test --silent
+lint-web: web/node_modules
+	cd web && npm run --silent typecheck
+
+clean: ## Remove build outputs (not .dev data)
+	cargo clean
+	rm -rf web/dist

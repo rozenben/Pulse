@@ -4,3 +4,22 @@ buildstate/usage.jsonl
 buildstate/pricing.json
 buildstate/*.tmp
 __pycache__/
+
+# --- Pulse build outputs and local data ---
+.dev/
+**/keys/
+*.key
+*.pem
+*.p12
+*.pfx
+target/
+node_modules/
+web/dist/
+web/pkg/
+dist/
+coverage/
+*.log
+.env
+.env.*
+test-results/
+playwright-report/

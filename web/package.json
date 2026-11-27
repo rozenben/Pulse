@@ -1,0 +1,19 @@
+{
+  "name": "pulse-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pulse TypeScript web client (WebAuthn, UV required). Skeleton until M23.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test dist/test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "5.6"
+  }
+}

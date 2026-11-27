@@ -1,0 +1,10 @@
+[package]
+name = "pulse-bav"
+description = "Biometric Attestation Verifier (DESIGN §4.6, §8.3)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pulse-core.workspace = true

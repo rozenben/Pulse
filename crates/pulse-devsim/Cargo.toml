@@ -1,0 +1,10 @@
+[package]
+name = "pulse-devsim"
+description = "Pulse device simulator: software P-256 keys with a modelled biometric gate (milestone M04)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pulse-core.workspace = true
