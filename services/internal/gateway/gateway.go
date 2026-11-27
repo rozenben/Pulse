@@ -68,6 +68,8 @@ type Gateway struct {
 	ops map[string]OpHandler
 	// onClose hooks run when a socket ends (grace chains end, M14).
 	onClose []func(*Conn)
+	// onConnect hooks run after a socket is registered (inbox drain, M11).
+	onConnect []func(*Conn)
 }
 
 // New builds a Gateway.

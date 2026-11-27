@@ -38,6 +38,7 @@ import (
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/jcs"
 	"pulse/services/internal/keydir"
+	"pulse/services/internal/messaging"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/ratelimit"
 	"pulse/services/internal/server"
@@ -69,7 +70,9 @@ type Stack struct {
 	Limiter  *ratelimit.Limiter
 	BAV      *bavtest.Handle
 	Redis    *chaos.Redis
-	RDB      *redis.Client
+	// Messaging is the Messaging Service (always mounted).
+	Messaging *messaging.Service
+	RDB       *redis.Client
 }
 
 // SimBinary skips (or fails, under PULSE_REQUIRE_BAV=1) without pulse-sim.
@@ -128,7 +131,12 @@ func New(t testing.TB, o Options) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var mounts []func(*http.ServeMux, *gateway.Gateway)
+	msgSvc, err := messaging.New(messaging.Deps{Pool: pool, Clock: clk, Exec: s.Exec, Gateway: gw, Push: ob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Messaging = msgSvc
+	mounts := []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount}
 	for _, m := range o.Mounts {
 		m := m
 		mounts = append(mounts, func(mux *http.ServeMux, g *gateway.Gateway) { m(s, mux, g) })

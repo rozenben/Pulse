@@ -27,6 +27,7 @@ import (
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/keydir"
 	"pulse/services/internal/keystore"
+	"pulse/services/internal/messaging"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/ratelimit"
 	"pulse/services/internal/redisx"
@@ -144,9 +145,14 @@ func run(args []string) error {
 	exec := &gated.Executor{Pool: pool, BAV: verifier, VToken: vtokenKey, Caller: cfg.BAVCaller,
 		Clock: clk, Limiter: limiter, Bus: bus}
 	go exec.RunRelay(ctx, 5*time.Second)
+	msgSvc, err := messaging.New(messaging.Deps{Pool: pool, Clock: clk, Exec: exec, Gateway: gw, Push: ob})
+	if err != nil {
+		return err
+	}
 
 	handler := server.New(server.Deps{
 		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc, Gateway: gw, Keys: keySvc,
+		Mounts: []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount},
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err

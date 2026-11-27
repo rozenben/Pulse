@@ -101,6 +101,14 @@ func (g *Gateway) OnClose(f func(*Conn)) {
 	g.onClose = append(g.onClose, f)
 }
 
+// OnConnect registers a hook run (in its own goroutine) after a socket is
+// registered and has received its hello frame.
+func (g *Gateway) OnConnect(f func(*Conn)) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.onConnect = append(g.onConnect, f)
+}
+
 // liveCheckInterval is how often an open socket re-checks its session.
 var liveCheckInterval = 30 * time.Second
 
@@ -123,6 +131,12 @@ func (g *Gateway) serveWS(w http.ResponseWriter, r *http.Request) {
 
 	_ = c.Send(ctx, "hello", "", map[string]any{"connection_id": c.ID, "server_time": g.clk.Now().UnixMilli()})
 	g.pushPool(ctx, c, "")
+	g.mu.RLock()
+	connHooks := append([]func(*Conn){}, g.onConnect...)
+	g.mu.RUnlock()
+	for _, h := range connHooks {
+		go h(c)
+	}
 
 	go g.upkeep(c)
 	for {

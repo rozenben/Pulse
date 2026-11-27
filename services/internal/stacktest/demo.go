@@ -75,7 +75,9 @@ func (d *Demo) Mount(s *Stack, mux *http.ServeMux, gw *gateway.Gateway) {
 func DemoHash(s *Stack, text string) string { return ContentHash(s.T, map[string]any{"text": text}) }
 
 // DemoTarget is the caller's own timeline.
-func DemoTarget(userID string) bavclient.Target { return bavclient.Target{Type: "timeline", ID: userID} }
+func DemoTarget(userID string) bavclient.Target {
+	return bavclient.Target{Type: "timeline", ID: userID}
+}
 
 // Action builds the gated action for a demo request.
 func (d *Demo) Action(g *gateway.GatedRequest, b DemoBody) gated.Action {
