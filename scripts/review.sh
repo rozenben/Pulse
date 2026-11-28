@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Guided review session: starts the stack, creates the simulated phone that
+# approves your browser, starts a demo chat partner, and walks you through
+# the steps in one terminal. Ctrl+C (or Enter at the end) stops everything.
+#
+#   make review                 # after `make setup`
+#   PULSE_RUN_WEB_HOST=0.0.0.0  # set by `make docker-review` so the host can reach the web app
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT=$PWD
+API_PORT=${PULSE_RUN_API_PORT:-8080}
+WEB_PORT=${PULSE_RUN_WEB_PORT:-5173}
+API="http://127.0.0.1:$API_PORT"
+WEB="http://localhost:$WEB_PORT"
+STATE_DIR="$ROOT/.dev/review"
+PRIMARY_STATE="$STATE_DIR/phone.json"
+PEER_LOG="$STATE_DIR/demo-peer.log"
+mkdir -p "$STATE_DIR"
+
+bold() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+step() { printf '\n\033[1;34m[%s]\033[0m %s\n' "$1" "$2"; }
+
+PEER_PID=""
+cleanup() {
+  [[ -n "$PEER_PID" ]] && kill "$PEER_PID" 2>/dev/null || true
+  echo
+  echo "Stopping Pulse..."
+  make -s stop >/dev/null 2>&1 || true
+  echo "Stopped. Your data is kept in .dev/ (run 'make review' again to continue)."
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+bold "Pulse review session"
+echo "Starting the database, Redis, the signature checker (BAV), the API and the web app."
+echo "The first run compiles everything and takes a few minutes."
+if curl -fsS "$API/healthz" >/dev/null 2>&1; then
+  echo "Pulse is already running; reusing it."
+else
+  make -s run | grep -vE "pulse-devprimary|approve the QR|A browser is always|then approve|set -a" || true
+fi
+set -a; . .dev/env; set +a
+
+if [[ ! -s "$PRIMARY_STATE" ]]; then
+  .dev/bin/pulse-devprimary create --url "$API" --state "$PRIMARY_STATE" >/dev/null
+fi
+PHONE=$(sed -n 's/.*"phone": *"\([^"]*\)".*/\1/p' "$PRIMARY_STATE" | head -1)
+
+bold "1. Sign up in your browser"
+cat <<EOF
+  Open $WEB in Chrome, Edge or Safari on this computer.
+
+  Pulse needs a phone as your main device; a simulated phone stands in for it here.
+  Its number is:   $PHONE
+
+  - Enter that number and press Continue.
+  - Get the 6-digit code from the Dev outbox page: $WEB/#/outbox
+  - Create the passkey. Your browser asks for your fingerprint, face or PIN
+    (Touch ID, Windows Hello). Pulse requires a biometric-capable authenticator.
+  - The browser then shows a QR text block: copy all of it.
+EOF
+
+if [[ -n "${PULSE_REVIEW_QR:-}" ]]; then
+  QR=$PULSE_REVIEW_QR
+else
+  bold "2. Paste the QR text here and press Enter (the simulated phone approves your browser):"
+  IFS= read -r QR
+fi
+QR=$(printf '%s' "$QR" | tr -d '[:space:]')
+if .dev/bin/pulse-devprimary approve --url "$API" --state "$PRIMARY_STATE" --qr "$QR" >/dev/null; then
+  echo "  Approved. Your browser is now linked; it shows the Home feed."
+else
+  echo "  The approval failed. Check that you copied the whole QR text, then run 'make review' again."
+  exit 1
+fi
+
+step 3 "Starting a demo chat partner..."
+: >"$PEER_LOG"
+make -s demo-peer >"$PEER_LOG" 2>&1 &
+PEER_PID=$!
+PEER_ID=""
+for _ in $(seq 1 120); do
+  PEER_ID=$(grep -o 'usr_[A-Za-z0-9]*' "$PEER_LOG" | head -1 || true)
+  [[ -n "$PEER_ID" ]] && break
+  kill -0 "$PEER_PID" 2>/dev/null || break
+  sleep 1
+done
+if [[ -n "$PEER_ID" ]]; then
+  echo "  Demo partner's user id:   $PEER_ID"
+  echo "  In Messages, paste it and press Start chat. It replies 'echo: ...' to every verified message."
+else
+  echo "  The demo partner did not start (see $PEER_LOG). Everything else still works."
+fi
+
+bold "4. Things to try (see docs/REVIEW.md for the full checklist)"
+cat <<'EOF'
+  - Post, comment, like and edit. Each one asks for your fingerprint or face first.
+  - Cancel the biometric prompt: nothing is sent and your draft is kept.
+  - Chat with the demo partner: every message shows "Biometrically verified".
+  - Security page: your devices, quick-send (grace) settings, verified activity.
+EOF
+bold "Press Enter here when you are done to stop Pulse."
+read -r _ || true

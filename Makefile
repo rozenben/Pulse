@@ -14,7 +14,7 @@ export PULSE_REQUIRE_INFRA := 1
 
 GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
 
-.PHONY: help setup dev-up dev-down keys build test acceptance lint secret-scan test-devices-a \
+.PHONY: help review docker-toolbox docker-review docker-test docker-shell setup dev-up dev-down keys build test acceptance lint secret-scan test-devices-a \
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web run stop \
@@ -226,6 +226,25 @@ demo-peer: ## Simulated user that accepts chats (from DEMO_PEER_FROM=usr_… if 
 	@test -x .dev/bin/pulse-devprimary || PULSE_RUN_BUILD_ONLY=1 scripts/run.sh
 	@set -a; . .dev/env; set +a; exec .dev/bin/pulse-devprimary serve --url $(DEMO_PEER_URL) --state $(DEMO_PEER_STATE) \
 		$(if $(DEMO_PEER_FROM),--from $(DEMO_PEER_FROM)) $(if $(DEMO_PEER_QUICK),--quick)
+
+DOCKER_RUN = docker run --rm -it -w /work -v "$(CURDIR)":/work \
+	-v pulse-dev:/work/.dev -v pulse-target:/work/target -v pulse-node-modules:/work/web/node_modules \
+	-v pulse-go:/root/go -v pulse-cargo-registry:/root/.cargo/registry
+
+docker-toolbox: ## Build the toolbox image (Go, Rust, Node, Postgres, Redis) used by the docker-* targets
+	docker build -f deploy/toolbox.Dockerfile -t pulse-toolbox .
+
+docker-review: docker-toolbox ## Guided review inside Docker (only Docker needed); open http://localhost:5173
+	$(DOCKER_RUN) -p 127.0.0.1:5173:5173 -e PULSE_RUN_WEB_HOST=0.0.0.0 pulse-toolbox bash -lc "make setup && scripts/review.sh"
+
+docker-test: docker-toolbox ## Run `make test` inside Docker
+	$(DOCKER_RUN) pulse-toolbox bash -lc "make setup && make test"
+
+docker-shell: docker-toolbox ## Open a shell inside the toolbox (every make target works there)
+	$(DOCKER_RUN) -p 127.0.0.1:5173:5173 -e PULSE_RUN_WEB_HOST=0.0.0.0 pulse-toolbox bash
+
+review: ## Guided review: start Pulse, a simulated phone and a demo chat partner, with step-by-step instructions
+	@scripts/review.sh
 
 run: ## Start Postgres/Redis, BAV, pulsed and the web dev server; prints the URL
 	@scripts/run.sh

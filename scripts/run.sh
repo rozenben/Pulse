@@ -73,7 +73,7 @@ wait_http "http://127.0.0.1:$API_PORT/healthz" "$(cat "$RUN_DIR/pulsed.pid")" pu
 # The subshell execs setsid, so $! is the session/group leader that stop.sh
 # signals (not a wrapper shell, which would leave Vite orphaned).
 (cd "$PULSE_ROOT/web" && PULSE_API_URL="http://127.0.0.1:$API_PORT" \
-  exec setsid node node_modules/vite/bin/vite.js --port "$WEB_PORT" --strictPort --host localhost) \
+  exec setsid node node_modules/vite/bin/vite.js --port "$WEB_PORT" --strictPort --host "${PULSE_RUN_WEB_HOST:-localhost}") \
   >"$RUN_DIR/web.log" 2>&1 &
 echo $! >"$RUN_DIR/web.pid"
 wait_http "http://localhost:$WEB_PORT/" "$(cat "$RUN_DIR/web.pid")" web
