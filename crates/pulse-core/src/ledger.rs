@@ -674,3 +674,40 @@ pub fn verify_credentials_response(resp: &Value) -> Result<LedgerView> {
 
 #[cfg(test)]
 mod tests;
+
+/// Pinning check: `new` must extend `pinned` (append-only, same history).
+/// A server that shows a different key, identity key, device or start for
+/// a credential it showed before, "un-revokes" a credential, or shortens
+/// the log fails (`LEDGER_FORK`). Shared by the native client and WASM.
+pub fn check_extends(pinned: &LedgerView, new: &LedgerView) -> std::result::Result<(), String> {
+    if new.user_id != pinned.user_id {
+        return Err("ledger is for another user".into());
+    }
+    if new.length < pinned.length {
+        return Err(format!(
+            "ledger shrank from {} to {} entries",
+            pinned.length, new.length
+        ));
+    }
+    if new.length == pinned.length && new.head != pinned.head {
+        return Err("same length, different head".into());
+    }
+    for p in &pinned.credentials {
+        let Some(n) = new.credential(&p.credential_id) else {
+            return Err(format!("{} disappeared", p.credential_id));
+        };
+        if n.public_key != p.public_key
+            || n.identity_key != p.identity_key
+            || n.device_id != p.device_id
+            || n.added_seq != p.added_seq
+            || n.added_ts != p.added_ts
+            || (n.role != p.role && p.ended_seq.is_some())
+        {
+            return Err(format!("{} was rewritten", p.credential_id));
+        }
+        if p.ended_seq.is_some() && (n.ended_seq != p.ended_seq || n.ended_ts != p.ended_ts) {
+            return Err(format!("{} end was rewritten", p.credential_id));
+        }
+    }
+    Ok(())
+}

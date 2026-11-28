@@ -4,16 +4,18 @@
 //! every grant it receives against that copy, never against the server's
 //! claim (a compromised server forwarding a looser grant is not rendered).
 //!
-//! Sync rule (stricter reading, see `docs/DEVIATIONS.md`): a policy value
-//! reported by the server is adopted only if it is at least as strict as
-//! the local copy. A loosening takes effect on a device only when that
-//! device signs it itself (`set_incoming_policy`).
+//! Sync rule (stricter reading, see `docs/DEVIATIONS.md`): values this
+//! device signed are the base (per-chat overrides the default). A value
+//! reported by the server is kept apart as a per-chat overlay that can only
+//! tighten: the effective policy is the stricter of the two. A loosening
+//! takes effect on a device only when that device signs it itself
+//! (`set_incoming_policy`).
 
 use pulse_core::types::{MgmtType, Target, TargetType};
 use pulse_sim::requests::SingleRequest;
 use serde_json::{json, Value};
 
-use crate::api::Api;
+use crate::api::{Api, PolicySource};
 use crate::engine::Client;
 use crate::error::{invalid, Result};
 use crate::grace::SETTING_ALWAYS_VERIFY;
@@ -25,23 +27,36 @@ pub fn valid_values(x: u32, y: u32) -> bool {
 }
 
 impl<A: Api> Client<A> {
-    /// Pull the server's view of the own policy for a chat and adopt it
-    /// only where it tightens the local copy.
+    /// Pull the server's view of the own policy for a chat and record it
+    /// as a tighten-only overlay for that chat. A report is used only if it
+    /// is tighter than the effective local policy and not older than this
+    /// device's own signature in scope; it never replaces a signed value,
+    /// so it cannot stand in for a per-chat policy over a default signed
+    /// later. Returns the effective policy.
     pub fn sync_policy(&mut self, conversation_id: &str) -> Result<LocalPolicy> {
-        let local = self.store.effective_policy(conversation_id)?;
         let info = self.api.grace_info(conversation_id)?;
+        let base = self.store.signed_policy(conversation_id)?;
+        let local = self.store.effective_policy(conversation_id)?;
         if let Some(own) = info.own_policy {
             let reported = LocalPolicy {
                 x: own.x,
                 y: own.y,
                 policy_version: own.policy_version,
             };
-            if reported.policy_version > local.policy_version
-                && valid_values(reported.x, reported.y)
-                && (reported.is_off() || reported.at_most(&local))
+            if valid_values(reported.x, reported.y)
+                && reported.policy_version >= base.policy_version
             {
-                self.store.set_policy(conversation_id, &reported)?;
-                return Ok(reported);
+                let tight = local.stricter(&reported);
+                if (tight.x, tight.y) != (local.x, local.y) {
+                    let overlay = LocalPolicy {
+                        policy_version: reported.policy_version,
+                        ..tight
+                    };
+                    let from_default = own.scope == PolicySource::Default;
+                    self.store
+                        .set_synced_policy(conversation_id, &overlay, from_default)?;
+                    return self.store.effective_policy(conversation_id);
+                }
             }
         }
         Ok(local)

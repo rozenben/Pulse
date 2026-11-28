@@ -360,6 +360,14 @@ func TestPolicySetEndsChainAndBoundsGrants(t *testing.T) {
 	if e.Body["y_eff"].(float64) != 0 || e.Body["policy_version"].(float64) != 3 {
 		t.Fatalf("effective: %s", e.Raw)
 	}
+	// Bob's own view names the record the values come from (the per-chat
+	// one), so his clients know which of their signatures supersedes it.
+	o := g.Do(g.bob.Dev, "GET", "/v1/conversations/"+g.conv+"/grace", nil, g.bob.AT)
+	g.Want(o, 200, "")
+	if op, _ := o.Body["own_policy"].(map[string]any); op == nil || op["scope"] != "chat" ||
+		op["x"].(float64) != 0 || op["y"].(float64) != 0 || op["policy_version"].(float64) != 3 {
+		t.Fatalf("own policy: %s", o.Raw)
+	}
 	// Out-of-range values and x_s > 120 / y > 10 policies are refused.
 	g.Want(g.setPolicy(g.bob, "default", 121, 5, 4), 400, "")
 	g.Want(g.setPolicy(g.bob, "default", 60, 11, 4), 400, "")

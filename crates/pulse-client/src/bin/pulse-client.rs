@@ -63,10 +63,15 @@ enum Cmd {
     QuickSend {
         #[arg(long)]
         conversation: String,
-        #[arg(long, required = true)]
+        #[arg(long)]
         text: Vec<String>,
         #[arg(long, default_value_t = false)]
         biometric_ok: bool,
+        /// Interactive: after the `--text` messages, read one message per
+        /// stdin line (the chat stays open on the same WebSocket) and print
+        /// one JSON result line per send until EOF.
+        #[arg(long, default_value_t = false)]
+        stdin: bool,
     },
     /// "Require verification": incoming grace Off for one chat (signed).
     RequireVerification {
@@ -100,11 +105,25 @@ fn run(cli: Cli) -> Result<Value, ClientError> {
             conversation,
             text,
             biometric_ok,
+            stdin,
         } => {
             client.open_chat(&conversation)?;
             let mut sends = Vec::with_capacity(text.len());
             for t in &text {
                 sends.push(client.quick_send(&conversation, t, biometric_ok)?);
+            }
+            if stdin {
+                use std::io::{BufRead, Write};
+                for line in std::io::stdin().lock().lines() {
+                    let Ok(line) = line else { break };
+                    let out = match client.quick_send(&conversation, &line, biometric_ok) {
+                        Ok(r) => serde_json::to_value(&r)?,
+                        Err(e) => json!({ "error": e.code(), "detail": e.to_string() }),
+                    };
+                    let mut so = std::io::stdout().lock();
+                    let _ = writeln!(so, "{out}");
+                    let _ = so.flush();
+                }
             }
             client.leave_chat(&conversation);
             json!({ "sends": sends })

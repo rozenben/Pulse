@@ -27,6 +27,14 @@ export interface Envelope {
   client_data_json: string;
 }
 
+const MGMT_TYPES = new Set([
+  "GRACE_POLICY_SET",
+  "ONBOARDING_VETO",
+  "DEVICE_REVOKE",
+  "DEVICE_LINK",
+  "UNFREEZE",
+]);
+
 export async function fetchChallenge(actionType: string): Promise<Challenge> {
   const r = await api<{ challenges: Challenge[] }>("POST", "/v1/actions/challenge", {
     action_type: actionType,
@@ -59,6 +67,12 @@ export async function signAssertion(
   });
   // Optional signed members (e.g. a `grace` request on MESSAGE_SEND).
   Object.assign(payload, extra);
+  if (MGMT_TYPES.has(actionType)) {
+    // Management assertions carry `mgmt_type` in place of `action_type` (§2.2).
+    const p = payload as unknown as Record<string, unknown>;
+    delete p.action_type;
+    p.mgmt_type = actionType;
+  }
   const core = await pulseCore();
   const digest = unb64url(core.assertionChallenge(JSON.stringify(payload)));
   const opts = buildRequestOptions({

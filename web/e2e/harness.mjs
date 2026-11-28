@@ -40,7 +40,7 @@ const stackEnv = {
   PULSE_RUN_DIR: RUN_DIR,
 };
 
-function devEnv() {
+export function devEnv() {
   const env = { ...process.env };
   for (const line of readFileSync(join(ROOT, ".dev", "env"), "utf8").split("\n")) {
     const m = /^([A-Z_]+)=(.*)$/.exec(line.trim());
@@ -90,7 +90,7 @@ export async function newPrimary() {
     return JSON.parse(stdout.trim().split("\n").pop());
   };
   const info = await cli("create");
-  return { ...info, cli };
+  return { ...info, cli, state, bin };
 }
 
 export async function latestOtp(recipient) {

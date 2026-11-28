@@ -7,8 +7,8 @@ import { pulseCore } from "./core/wasm.js";
 if (import.meta.env.DEV) {
   // Dev-server only: lets the e2e suite drive raw protocol calls with this
   // browser's own DPoP key and WebAuthn credential. Not in production builds.
-  void Promise.all([import("./core/api.js"), import("./core/gated.js"), import("./core/dpop.js"), import("./core/state.js")]).then(
-    ([api, gated, dpop, state]) => ((window as any).pulseDev = { ...api, ...gated, ...dpop, ...state }),
+  void Promise.all([import("./core/api.js"), import("./core/gated.js"), import("./core/dpop.js"), import("./core/state.js"), import("./core/messaging.js")]).then(
+    ([api, gated, dpop, state, messaging]) => ((window as any).pulseDev = { ...api, ...gated, ...dpop, ...state, messaging }),
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

@@ -49,6 +49,15 @@ CREATE TABLE IF NOT EXISTS grace_policy (
     y              INTEGER NOT NULL,
     policy_version INTEGER NOT NULL
 );
+-- Server-reported own policy per chat: a tighten-only overlay on the
+-- signed values in grace_policy. Never a base, never loosens.
+CREATE TABLE IF NOT EXISTS grace_policy_sync (
+    conversation_id TEXT PRIMARY KEY,
+    x               INTEGER NOT NULL,
+    y               INTEGER NOT NULL,
+    policy_version  INTEGER NOT NULL,
+    from_default    INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -118,6 +127,23 @@ impl LocalPolicy {
     /// At least as strict as `other` in both dimensions.
     pub fn at_most(&self, other: &LocalPolicy) -> bool {
         self.x <= other.x && self.y <= other.y
+    }
+    /// The stricter of the two in each dimension; Off wins. The version is
+    /// the higher one.
+    pub fn stricter(&self, other: &LocalPolicy) -> LocalPolicy {
+        let policy_version = self.policy_version.max(other.policy_version);
+        if self.is_off() || other.is_off() {
+            return LocalPolicy {
+                x: 0,
+                y: 0,
+                policy_version,
+            };
+        }
+        LocalPolicy {
+            x: self.x.min(other.x),
+            y: self.y.min(other.y),
+            policy_version,
+        }
     }
 }
 
@@ -270,7 +296,8 @@ impl Store {
             .optional()?)
     }
 
-    /// The stored policy for a scope (`default` or a conversation id).
+    /// The policy this device signed for a scope (`default` or a
+    /// conversation id), if any.
     pub fn policy(&self, scope: &str) -> Result<Option<LocalPolicy>> {
         Ok(self
             .conn
@@ -288,32 +315,95 @@ impl Store {
             .optional()?)
     }
 
+    /// Store a policy this device signed, and drop the server-reported
+    /// overlays that the signature supersedes: the chat's own overlay for a
+    /// per-chat signature; for a default signature, overlays that came from
+    /// an older default. Overlays from a per-chat record signed on another
+    /// device stay.
     pub fn set_policy(&self, scope: &str, p: &LocalPolicy) -> Result<()> {
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "INSERT INTO grace_policy (scope, x, y, policy_version) VALUES (?1,?2,?3,?4)
              ON CONFLICT (scope) DO UPDATE SET x = excluded.x, y = excluded.y,
              policy_version = excluded.policy_version",
             params![scope, p.x, p.y, p.policy_version],
         )?;
+        if scope == "default" {
+            tx.execute("DELETE FROM grace_policy_sync WHERE from_default = 1", [])?;
+        } else {
+            tx.execute(
+                "DELETE FROM grace_policy_sync WHERE conversation_id = ?1",
+                [scope],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
-    /// Effective incoming policy for a conversation: per-chat overrides the
-    /// account default, which defaults to 60 s / 5.
-    pub fn effective_policy(&self, conversation_id: &str) -> Result<LocalPolicy> {
+    /// The signed policy that governs a conversation: per-chat overrides
+    /// the account default, which defaults to 60 s / 5.
+    pub fn signed_policy(&self, conversation_id: &str) -> Result<LocalPolicy> {
         if let Some(p) = self.policy(conversation_id)? {
             return Ok(p);
         }
         Ok(self.policy("default")?.unwrap_or(DEFAULT_POLICY))
     }
 
+    /// The server-reported overlay for a conversation, if any.
+    pub fn synced_policy(&self, conversation_id: &str) -> Result<Option<LocalPolicy>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT x, y, policy_version FROM grace_policy_sync WHERE conversation_id = ?1",
+                [conversation_id],
+                |r| {
+                    Ok(LocalPolicy {
+                        x: r.get(0)?,
+                        y: r.get(1)?,
+                        policy_version: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Record a server-reported value for a conversation. Callers must have
+    /// checked that it only tightens (`Client::sync_policy`); reads apply
+    /// the stricter of it and the signed policy in any case.
+    pub fn set_synced_policy(
+        &self,
+        conversation_id: &str,
+        p: &LocalPolicy,
+        from_default: bool,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO grace_policy_sync (conversation_id, x, y, policy_version, from_default)
+             VALUES (?1,?2,?3,?4,?5)
+             ON CONFLICT (conversation_id) DO UPDATE SET x = excluded.x, y = excluded.y,
+             policy_version = excluded.policy_version, from_default = excluded.from_default",
+            params![conversation_id, p.x, p.y, p.policy_version, from_default],
+        )?;
+        Ok(())
+    }
+
+    /// Effective incoming policy for a conversation: the signed policy,
+    /// tightened (never loosened) by the server-reported overlay.
+    pub fn effective_policy(&self, conversation_id: &str) -> Result<LocalPolicy> {
+        let base = self.signed_policy(conversation_id)?;
+        Ok(match self.synced_policy(conversation_id)? {
+            Some(o) => base.stricter(&o),
+            None => base,
+        })
+    }
+
     /// Highest policy version this device has seen for its own user.
     pub fn policy_head(&self) -> Result<u64> {
-        let v: Option<i64> =
-            self.conn
-                .query_row("SELECT max(policy_version) FROM grace_policy", [], |r| {
-                    r.get(0)
-                })?;
+        let v: Option<i64> = self.conn.query_row(
+            "SELECT max(v) FROM (SELECT max(policy_version) AS v FROM grace_policy
+             UNION ALL SELECT max(policy_version) FROM grace_policy_sync)",
+            [],
+            |r| r.get(0),
+        )?;
         Ok(v.map(|v| v.max(1) as u64).unwrap_or(1))
     }
 

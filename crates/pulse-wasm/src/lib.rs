@@ -15,6 +15,8 @@ use pulse_core::{jcs, CoreError};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
 
+mod messaging;
+
 fn err(e: CoreError) -> JsError {
     JsError::new(&format!("{}: {e}", e.api_code()))
 }

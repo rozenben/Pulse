@@ -31,36 +31,7 @@ fn fork(detail: String) -> ClientError {
 
 /// Check that `new` extends `pinned` (append-only, same history).
 pub fn check_extends(pinned: &LedgerView, new: &LedgerView) -> Result<()> {
-    if new.user_id != pinned.user_id {
-        return Err(fork("ledger is for another user".into()));
-    }
-    if new.length < pinned.length {
-        return Err(fork(format!(
-            "ledger shrank from {} to {} entries",
-            pinned.length, new.length
-        )));
-    }
-    if new.length == pinned.length && new.head != pinned.head {
-        return Err(fork("same length, different head".into()));
-    }
-    for p in &pinned.credentials {
-        let Some(n) = new.credential(&p.credential_id) else {
-            return Err(fork(format!("{} disappeared", p.credential_id)));
-        };
-        if n.public_key != p.public_key
-            || n.identity_key != p.identity_key
-            || n.device_id != p.device_id
-            || n.added_seq != p.added_seq
-            || n.added_ts != p.added_ts
-            || (n.role != p.role && p.ended_seq.is_some())
-        {
-            return Err(fork(format!("{} was rewritten", p.credential_id)));
-        }
-        if p.ended_seq.is_some() && (n.ended_seq != p.ended_seq || n.ended_ts != p.ended_ts) {
-            return Err(fork(format!("{} end was rewritten", p.credential_id)));
-        }
-    }
-    Ok(())
+    pulse_core::ledger::check_extends(pinned, new).map_err(fork)
 }
 
 /// Per-user cache of verified, pinned ledger views.

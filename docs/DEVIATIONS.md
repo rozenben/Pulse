@@ -413,12 +413,21 @@ These fill gaps the design leaves open; each picks the stricter option.
 ## M15 — Grace client behaviour and recipient chain verification
 
 - **Policy sync is tighten-only.** The client keeps its own copy of its
-  incoming grace policy (default 60 s / 5, version 1). It adopts the
-  server-reported value (`own_policy` in `GET /v1/conversations/{id}/grace`)
-  only when the version is newer *and* the values are no looser than the
-  local copy. A server can therefore never widen what a recipient accepts.
-  The stricter reading is taken because §5.6.3 makes the recipient's own
-  policy authoritative.
+  incoming grace policy (default 60 s / 5, version 1). Values the device
+  signed (`grace_policy`, per chat or `default`; per-chat overrides the
+  default) are the base. The server-reported value (`own_policy` in
+  `GET /v1/conversations/{id}/grace`) is kept apart as a per-chat overlay
+  (`grace_policy_sync`) and used only when it is tighter and not older than
+  the device's own signature in scope; the effective policy is the stricter
+  of the two in each dimension. An overlay is never a base, so it cannot
+  stand in for a per-chat policy over a default signed later (corrected in
+  M24; before, a synced value was stored as a per-chat record). A signature
+  drops only the overlays it supersedes: the chat's overlay for a per-chat
+  set, overlays that came from an older default for a default set. A server
+  can therefore never widen what a recipient accepts. The stricter reading
+  is taken because §5.6.3 makes the recipient's own policy authoritative.
+  Rows that earlier builds synced into `grace_policy` cannot be told from
+  signed ones and are kept as signed (dev databases only).
 - **Locally ended chains drop late grace messages.** After "Require
   verification", any local policy change or a newer anchor from the same
   credential, this device drops grace messages of the old chain with
@@ -552,3 +561,14 @@ These fill gaps the design leaves open; each picks the stricter option.
 - **Identical-retry path for WebAuthn.** On a challenge miss with an identical digest, the BAV now re-verifies a WebAuthn envelope with the WebAuthn rules: signature over `authenticatorData ‖ SHA-256(clientDataJSON)` plus the client-data, origin, rpId, UP and UV checks. Before this it used the native rule, which wrongly refused the retry. The counter is not advanced again. The stored result is returned with `replayed: true`, and nothing new is persisted.
 - **Client key storage (dev web client).** The DPoP key is a non-extractable WebCrypto key in IndexedDB. The E2EE secrets of the web device are kept in `localStorage`, which is acceptable for this dev client only. A production web client would keep them in a non-extractable store.
 - **`window.pulseDev`.** This hook exists only under the Vite dev server (`import.meta.env.DEV`) so the e2e suite can drive raw protocol calls. Production builds do not include it.
+
+## Web client II (M24)
+- **E2EE state in IndexedDB.** The web device keeps its ratchet store, evidence tuples, local grace chain records, pinned ledger views and drop reports in an IndexedDB database (`pulse-msg`). It stands in for the platform keystore and encrypted local database of a native app. The identity and signed-prekey secrets are still in localStorage (M23 deviation). Production would wrap them with a non-extractable WebCrypto key.
+- **Verified activity is client-side.** The list is built from local evidence tuples, not from a server endpoint. The server-side Verified activity and auditor come in M29.
+- **Drop reports are local.** A message that fails §7.3 or the grace checks is dropped, never rendered, and recorded in the local report list (Security page and console). It is not acked, and redelivery stays dropped. The franking/abuse report upload comes in M29.
+- **Veto button before the veto handler.** The device list shows the veto action for PENDING/HOLD devices and signs `ONBOARDING_VETO`. The server route handler (and the onboarding id in `GET /v1/devices`) arrives in M19; until then the button reports the server's error.
+- **Default-scope policy version.** `GRACE_POLICY_SET` versions are per user. The web reads the head from `GET /v1/conversations/{id}/grace` (`own_policy.policy_version`), so setting the default from the web needs at least one chat. No dedicated policy read endpoint exists yet.
+- **Own grace policy kept locally (web).** As in the native client, the browser keeps its own copy of its incoming policy in IndexedDB and checks grace items against it, never against the server's `own_policy` (INV-27). The rules are in `web/src/core/policy.ts`. Records signed on this browser (`policy:<conversation_id>` / `policy:default`, built-in default 60 s / 5) are the base; a per-chat signature overrides the default. Values the server reports for a chat are kept separately (`policysync:<conversation_id>`) as an overlay that can only tighten: the effective policy is the stricter of the signed policy and the overlay in each dimension, and a report older than the browser's signature in scope is ignored. An overlay is never used as a base, so reading the head version before a default-scope set cannot create a per-chat override, and a looser value takes effect only when this browser signs it. A signature drops only the overlays it supersedes: the chat's own overlay for a per-chat set, and overlays that came from an older default for a default set. An overlay that came from a per-chat record signed on another device stays until this browser signs for that chat (the stricter reading). The trade-off is that a loosening signed on another device does not reach this browser. Every successful `GRACE_POLICY_SET` from the web ends the browser's local chains in scope (the default scope ends all chains, the stricter reading).
+- **`own_policy.scope`.** `GET /v1/conversations/{id}/grace` reports which record the caller's own values come from (`chat`, `default` or `builtin`). The web uses it only to decide which later signature supersedes a synced value; an absent or unknown value is treated as `chat`. The design does not define this endpoint.
+- **Drop vs retry (web).** Only real verification failures are reported and dropped: `{ok:false}` from the WASM checks, `LEDGER_INVALID`, `LEDGER_FORK`, sender mismatch and malformed assertions. Transport and storage errors (network, HTTP 429/5xx, IndexedDB, local store errors) leave the item unreported and unacked, and the next `message.sync` (every 2 s) retries it. This matches the native engine's `Fail::Drop` / `Fail::Hard` split.
+- **`make demo-peer`** is dev-only. It is `pulse-devprimary serve`, which drives the real `pulse-client` engine on a `pulse-sim` device under the dev test attestation root. It accepts DIRECT requests (optionally only from `DEMO_PEER_FROM`) and echoes each verified message with a new biometric-signed (simulated) send.

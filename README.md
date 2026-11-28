@@ -63,6 +63,36 @@ Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
   - browser digests equal to the Rust test vectors;
   - `make stop` leaves none of the three ports listening.
 
+### Web client II (M24): messaging, badges, security settings
+- **Messages** (`#/chat`): 1:1 chats over `/v1/ws`. The Rust core (WASM) does all the protocol work: it verifies ledgers (pinned, so a fork is rejected), runs Double Ratchet capsules, applies the §7.3 checks and the §5.6.3 grace-chain checks. `web/src/core/messaging.ts` only moves bytes. Each received item is verified, then persisted to IndexedDB (`pulse-msg`: ratchet store, messages with their evidence tuples, chain records, ledger pins, drop reports), then acked. An item that fails a check is reported (Security page) and never rendered.
+- Sending works like this: seal, then one WebAuthn prompt (`MESSAGE_SEND`), then capsules for every live, ledgered credential of the peer and of your own other devices, then `POST /v1/messages`. If the prompt is refused (for example UV=false), nothing is submitted, the draft is kept, and a "⚠ Needs verification — not sent" bubble is shown.
+- **Badges** differ by glyph and text, not only by colour:
+  - "🛡 Biometrically verified";
+  - "🔗 Grace · linked to verified message", which links to its anchor and never shows a shield;
+  - "⚠ Needs verification".
+
+  Each message's `aria-label` ends with "biometrically verified" or "grace, linked to verified message".
+- **Security** (`#/settings`) has three sections:
+  - the device list, with a "This wasn't me — veto" button for PENDING/HOLD devices (signs `ONBOARDING_VETO`; the server handler arrives in M19);
+  - quick-send (incoming grace) Off / Default / Custom, per chat or as the default, signed as `GRACE_POLICY_SET`. The browser checks incoming grace against the policy it signed (`web/src/core/policy.ts`); a per-chat signature overrides the default, and what the server reports can only tighten it, never loosen it;
+  - the Verified activity list built from local evidence, plus the list of dropped (unverifiable) messages.
+- `make test-web-messaging` runs `web/e2e/messaging.test.mjs` against `pulse-sim` peers driven by the real `pulse-client` engine. It covers:
+  - a two-way exchange in which each side verifies locally;
+  - grace badge and aria-label, linked to the anchor;
+  - quick-send Off from the web ending the simulator's live chain;
+  - a server that ignores a signed Off (per chat, and for "All chats (default)" on a fresh browser) and keeps forwarding grace: the items are reported `GRACE_POLICY_EXCEEDED` and are not in the DOM;
+  - UV=false blocking a send;
+  - a MITM-tampered `message.new` that is dropped, reported and not in the DOM;
+  - glyph and text differences between badges;
+  - a full chat with `make demo-peer`.
+
+#### Try it in your browser
+1. `make run`, then link the browser to a phone primary as described above.
+2. In a second terminal, run `make demo-peer`, or `make demo-peer DEMO_PEER_FROM=usr_…` to accept only your user id (shown under Messages → your conversation members, or in `.dev/devprimary/primary.json`). It creates a simulated phone user on first run (state in `.dev/demopeer/`) and prints its `user_id`.
+3. In the web app, open **Messages**, paste that `user_id` and click **Start chat**. The peer accepts and answers every verified message with a biometric-signed `echo: …`.
+4. To see grace messages, run `make demo-peer DEMO_PEER_QUICK=1`. The peer then replies with an anchor and a grace follow-up. Turn quick-send Off on the Security page to require verification for every message.
+5. `pulse-devprimary client --state F -- <pulse-client args>` drives any simulated user by hand (`sync`, `send`, `quick-send --stdin`, `timeline`).
+
   The BAV side of the identical-retry path (D-7) is tested deterministically in `crates/pulse-bav/tests/webauthn.rs`: an identical WebAuthn retry returns the original result without a new row or `sign_count` advance, while a retry with a bad signature, UV=0 or a non-allow-listed origin is rejected.
 
 ### Go platform and `pulsed`
@@ -258,7 +288,9 @@ chain state, atomic compare-and-set) and `services/internal/{grace,messaging,gat
 - `POST /v1/grace/policy` — `GRACE_POLICY_SET` management assertion. Body
   `{scope: "default" | "sender_cap" | "cnv_…", x, y, policy_version, action_assertion}`
   where `policy_version` is the caller's current head + 1. `y = 0` is Off.
-- `GET /v1/conversations/{id}/grace` — effective policy and version for a peer.
+- `GET /v1/conversations/{id}/grace` — effective policy and version for a peer. It also
+  returns the caller's `own_policy` `{x, y, policy_version, scope}`, where `scope` is the
+  record the values come from (`chat`, `default` or `builtin`).
 - `POST /v1/blocks`, `DELETE /v1/blocks/{user_id}` — session-only block; ends chains.
 - WS `message.send` — when the anchor carries a `grace` grant the `message.ack`
   includes `grace: {grace_expires_at, y_max}` or `grace: null` (grant refused,

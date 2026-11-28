@@ -1,4 +1,8 @@
 {
+  "checkpoint": {
+    "at": "2026-11-28T01:51:12Z",
+    "milestone": "M24"
+  },
   "events": [
     {
       "e": "planning: writing the implementation digest",
@@ -335,6 +339,34 @@
     {
       "e": "M23: done (spend so far $179.85)",
       "t": "2026-11-28T01:01:28Z"
+    },
+    {
+      "e": "M24: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-28T01:01:31Z"
+    },
+    {
+      "e": "M24: reviewer requested 2 change(s)",
+      "t": "2026-11-28T01:24:33Z"
+    },
+    {
+      "e": "M24: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-28T01:24:33Z"
+    },
+    {
+      "e": "M24: reviewer requested 1 change(s)",
+      "t": "2026-11-28T01:34:58Z"
+    },
+    {
+      "e": "M24: implement, attempt 3/4 with claude-fable-5.2",
+      "t": "2026-11-28T01:34:58Z"
+    },
+    {
+      "e": "M24: done (spend so far $192.38)",
+      "t": "2026-11-28T01:51:12Z"
+    },
+    {
+      "e": "M24: review checkpoint reached; the build waits for `pb continue`",
+      "t": "2026-11-28T01:51:12Z"
     }
   ],
   "fixups": 0,
@@ -717,6 +749,7 @@
     "M23": {
       "attempts": 4,
       "base_commit": "dd19111c1c3992ef38ad767e561f80049f7dcd2c",
+      "commit": "d59a60c8ba411dc436d3148a7ffbf432d631da97",
       "feedback": null,
       "finished_at": "2026-11-28T01:01:28Z",
       "last_review": {
@@ -735,16 +768,37 @@
       "spend_usd": 26.964104,
       "stage": null,
       "status": "done"
+    },
+    "M24": {
+      "attempts": 3,
+      "base_commit": "d59a60c8ba411dc436d3148a7ffbf432d631da97",
+      "feedback": null,
+      "finished_at": "2026-11-28T01:51:12Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All seven acceptance criteria are met by code and exercised by the Playwright suite against the real stack (pulsed, BAV, pulse-client-driven simulator peers); no skipped or stubbed tests, no committed secrets.\n\nWhat I checked beyond the diff:\n- crates/pulse-core/src/verify.rs: `verify_message`, `check_grant` and `check_grace_link` do the \u00a77.3 and \u00a75.6.3 checks the WASM wrapper relies on (anchor/actor/credential binding, index, prev_digest, x_s window, GK signature, hard maxima, 4 KB/text-only).\n- crates/pulse-wasm/src/messaging.rs takes the grant only from a native single assertion, binds the signing credential to the routed sender device via the verified ledger, and checks grace against the browser's own policy.\n- The negative tests are meaningful: tampered sealed content, a server that ignores a signed Off (per-chat and default scope), a withheld-then-released grace frame, and UV=false with zero POSTs to /v1/messages.\n\nNon-blocking:\n1. Veto button is untested and cannot succeed yet. `POST /v1/onboarding/{id}/veto` exists only in the gateway route table (no handler in services), and `GET /v1/devices` returns no `onboarding_id`, so web/src/ui/Settings.tsx falls back to the credential or device id. It also signs with target type `user`, which is not in the digest's target-type list. This is documented in DEVIATIONS.md; when the veto handler lands, add an e2e test and align the target and content-hash shape.\n2. The web recipient does not end an older local chain when a newer anchor from the same credential is verified (web/src/core/messaging.ts `verifyItem`); the native client does. The server enforces one live chain per credential, so this is defence-in-depth only.\n3. Outgoing web messages get the \"verified\" badge on server ack, without locally re-verifying the own assertion or `bav_receipt_sig`. The stored outgoing evidence also lacks the header `ver`/`commit` that the incoming tuple has (messaging.ts `sendText`), which will matter for backup export.\n4. On any grace verification failure the chain is marked ended and the message_id is permanently reported, so a malicious server can end a chain early with a forged frame (fail-closed, acceptable).\n5. E2EE identity and signed-prekey secrets remain in localStorage (documented M23 deviation).\n6. Setting the default-scope policy needs at least one DIRECT chat to read the head version (documented); a dedicated policy-head endpoint would remove this.\n7. The demo-peer test leaves a \"make: Terminated\" line in the output; harmless.",
+        "verdict": "approve"
+      },
+      "last_summary": "The reviewer's finding is fixed: signing \"All chats (default)\" \u2192 Off now takes effect locally for every chat, including the head conversation. `make test-web-messaging` passes (9 unit + 10 Playwright), as do `make test-web`, `make test-grace`, `make test-grace-client`, `make lint-web`, and cargo fmt/clippy.\n\n**What was wrong and how it is fixed (web)**\n- Server-reported policy values are no longer written as per-chat records. They go to a separate tighten-only overlay (`policysync:<conv>`), and the effective policy is the stricter of what this browser signed and the overlay.\n- A signature drops only the overlays it supersedes: the chat's own overlay for a per-chat set, and overlays that came from an older default for a default set.\n- The rules now live in `web/src/core/policy.ts`, written against a small key-value interface so they are unit-testable without IndexedDB.\n- Legacy `synced: true` records from the earlier build are treated as overlays, never as a base.\n\n**Tests added**\n- **Playwright negative test for the default scope**, as requested: fresh browser with no per-chat set, sign default Off, MITM acks the POST without applying it. `localPolicy(conv)` is (0,0), stays (0,0) after re-reading the server's 60/5, and the forwarded grace item is reported `GRACE_POLICY_EXCEEDED` and absent from the DOM. I ran it against the old code first and it failed at the `localPolicy` assertion. The same test then does a real default-scope Off and checks the simulator gets no grant.\n- **`web/test/policy.test.ts`**: six unit tests covering the reviewer scenario, legacy records, per-chat override, tighten-only per dimension, stale reports and scope-limited supersession. `make test-web-messaging` now runs these too.\n\n**Changes beyond the feedback**\n- **Native client (`crates/pulse-client`)**: it had the same class of bug \u2014 `open_chat` \u2192 `sync_policy` stored a server-reported value as a per-chat record that would override a default signed later. I applied the same fix (new `grace_policy_sync` table) and added `tests/grace_policy_sync.rs`. Rows that earlier builds synced into `grace_policy` cannot be told apart from signed ones and are kept as signed; this only affects existing dev databases.\n- **Server**: `GET /v1/conversations/{id}/grace` now returns `own_policy.scope` (`chat`, `default` or `builtin`). Clients use it only to decide which later signature supersedes a synced value; absent or unknown is treated as `chat`. Asserted in the Go grace integration test.\n- **Chat view**: opening a chat now reads the server's view of the user's own policy for it; that read can only tighten the local copy.\n- **`setQuickSend`** validates the range client-side before signing.\n\nREADME and `docs/DEVIATIONS.md` (M15 and M24 entries) are updated; the DEVIATIONS line that documented the old behaviour is replaced.",
+      "last_verify": "$ make test-web-messaging\nexit 0 (58s)\nscripts/build-wasm.sh\nwasm: built crates/pulse-wasm/pkg-node and web/pkg\ncd web && npm test --silent\nTAP version 13\n# Subtest: built-in default is 60 s / 5 and valid ranges are enforced\nok 1 - built-in default is 60 s / 5 and valid ranges are enforced\n  ---\n  duration_ms: 1.570038\n  type: 'test'\n  ...\n# Subtest: reviewer scenario: reading the head for a default-scope set never creates a per-chat override\nok 2 - reviewer scenario: reading the head for a default-scope set never creates a per-chat override\n  ---\n  duration_ms: 1.819639\n  type: 'test'\n  ...\n# Subtest: a legacy synced per-chat copy (earlier builds) cannot loosen a default signed here\nok 3 - a legacy synced per-chat copy (earlier builds) cannot loosen a default signed here\n  ---\n  duration_ms: 0.342453\n  type: 'test'\n  ...\n# Subtest: a per-chat policy signed here overrides the default in both directions\nok 4 - a per-chat policy signed here overrides the default in both directions\n  ---\n  duration_ms: 0.299385\n  type: 'test'\n  ...\n# Subtest: server reports tighten only, per dimension, and stale reports are ignored\nok 5 - server reports tighten only, per dimension, and stale reports are ignored\n  ---\n  duration_ms: 0.416037\n  type: 'test'\n  ...\n# Subtest: a signature here supersedes only the overlays in its scope\nok 6 - a signature here supersedes only the overlays in its scope\n  ---\n  duration_ms: 2.289158\n  type: 'test'\n  ...\n# Subtest: user verification is always required\nok 7 - user verification is always required\n  ---\n  duration_ms: 0.611479\n  type: 'test'\n  ...\n# Subtest: rejects a digest that is not 32 bytes\nok 8 - rejects a digest that is not 32 bytes\n  ---\n  duration_ms: 0.223087\n  type: 'test'\n  ...\n# Subtest: rejects an empty allow-list\nok 9 - rejects an empty allow-list\n  ---\n  duration_ms: 0.103844\n  type: 'test'\n  ...\n1..9\n# tests 9\n# suites 0\n# pass 9\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 68.873062\ncd web && npx tsc -p tsconfig.app.json\nPULSE_RUN_BUILD_ONLY=1 scripts/run.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\n[pulse] building BAV, simulator, pulsed, pulse-devprimary, WASM and web deps\ncd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/messaging.test.mjs\nTAP version 13\n# Subtest: web and simulator exchange messages; each side shows verified only after local verification\nok 1 - web and simulator exchange messages; each side shows verified only after local verification\n  ---\n  duration_ms: 14524.964709\n  type: 'test'\n  ...\n# Subtest: grace messages from the simulator render with the grace badge, linked to the anchor, never a shield\nok 2 - grace messages from the simulator render with the grace badge, linked to the anchor, never a shield\n  ---\n  duration_ms: 439.945548\n  type: 'test'\n  ...\n# Subtest: setting quick-send Off from the web ends the simulator's live chain\nok 3 - setting quick-send Off from the web ends the simulator's live chain\n  ---\n  duration_ms: 1065.865061\n  type: 'test'\n  ...\n# Subtest: grace is checked against the browser's own policy, not the server's claim (MITM ignores the signed Off)\nok 4 - grace is checked against the browser's own policy, not the server's claim (MITM ignores the signed Off)\n  ---\n  duration_ms: 3512.942141\n  type: 'test'\n  ...\n# Subtest: a grace item forwarded after the web signed Off is reported and never rendered\nok 5 - a grace item forwarded after the web signed Off is reported and never rendered\n  ---\n  duration_ms: 1713.169868\n  type: 'test'\n  ...\n# Subtest: a transient ledger fetch failure is retried, not reported as a verification failure\nok 6 - a transient ledger fetch failure is retried, not reported as a verification failure\n  ---\n  duration_ms: 6109.316418\n  type: 'test'\n  ...\n# Subtest: UV=false blocks message send from the web; the draft is kept and nothing is submitted\nok 7 - UV=false blocks message send from the web; the draft is kept and nothing is submitted\n  ---\n  duration_ms: 1751.63172\n  type: 'test'\n  ...\n# Subtest: an invalid forwarded message is dropped, reported and never rendered\nok 8 - an invalid forwarded message is dropped, reported and never rendered\n  ---\n  duration_ms: 2924.121061\n  type: 'test'\n  ...\n# Subtest: default scope: Off signed for all chats binds every chat locally, even one the server reported as 60/5 just before\nok 9 - default scope: Off signed for all chats binds every chat locally, even one the server reported as 60/5 just before\n  ---\n  duration_ms: 12087.046042\n  type: 'test'\n  ...\n# demo-peer: accepted conversation cnv_01M8FXHGJZF1B8SMA2091HR0BA from usr_01M8FXG11XFGVSBVKJ19VZ1AVT\n# demo-peer: replied in cnv_01M8FXHGJZF1B8SMA2091HR0BA\n# Subtest: make demo-peer: a web user exchanges verified messages with the demo peer\nok 10 - make demo-peer: a web user exchanges verified messages with the demo peer\n  ---\n  duration_ms: 9886.577546\n  type: 'test'\n  ...\n# make[1]: *** [Makefile:227: demo-peer] Terminated\n1..10\n# tests 10\n# suites 0\n# pass 10\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 54336.971553\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5",
+        "3": "claude-fable-5.2"
+      },
+      "spend_usd": 12.529563,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 123.081396,
+    "implementer": 131.840437,
     "planner": 5.460783,
-    "reviewer": 51.312206
+    "reviewer": 55.082728
   },
-  "spend_usd": 179.854388,
+  "spend_usd": 192.383951,
   "version": 1
 }

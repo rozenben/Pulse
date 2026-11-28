@@ -23,7 +23,7 @@ set -a; . "$ENV_FILE"; set +a
 
 if [ "${PULSE_RUN_SKIP_BUILD:-0}" != 1 ]; then
   log "building BAV, simulator, pulsed, pulse-devprimary, WASM and web deps"
-  (cd "$PULSE_ROOT" && cargo build -q -p pulse-bav -p pulse-sim)
+  (cd "$PULSE_ROOT" && cargo build -q -p pulse-bav -p pulse-sim -p pulse-client)
   (cd "$PULSE_ROOT/services" && go build -o "$BIN/pulsed" ./cmd/pulsed && go build -o "$BIN/pulse-devprimary" ./cmd/pulse-devprimary)
   "$PULSE_ROOT/scripts/build-wasm.sh" >/dev/null
   if [ ! -d "$PULSE_ROOT/web/node_modules" ]; then (cd "$PULSE_ROOT/web" && npm ci --no-audit --no-fund --silent); fi

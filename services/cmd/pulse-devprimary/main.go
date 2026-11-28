@@ -5,6 +5,8 @@
 //	pulse-devprimary create  --url U --state F            new account (FIRST flow), made ACTIVE
 //	pulse-devprimary approve --url U --state F --qr Q     sign DEVICE_LINK for a link-session QR
 //	pulse-devprimary accept  --url U --state F --conversation C   accept a DIRECT conversation
+//	pulse-devprimary serve   --url U --state F [--from usr_…] [--quick] [--once]   demo peer (make demo-peer)
+//	pulse-devprimary client  --url U --state F -- <pulse-client args>  drive this device with pulse-client
 //
 // `create` skips the 7-day first-device probation by writing status ACTIVE
 // directly to the dev database (PULSE_DATABASE_URL) — the same shortcut the
@@ -62,7 +64,24 @@ func main() {
 	qr := fs.String("qr", "", "link-session QR payload (pulse-link:v1:<id>:<key_hash>)")
 	conv := fs.String("conversation", "", "conversation id")
 	name := fs.String("name", "", "username for create (default random)")
-	_ = fs.Parse(os.Args[2:])
+	from := fs.String("from", "", "serve: only accept conversations from this user id")
+	quick := fs.Bool("quick", false, "serve: reply with quick-send (anchor + grace)")
+	once := fs.Bool("once", false, "serve: one pass then exit")
+	var rest []string
+	if os.Args[1] == "client" {
+		// client [flags] -- <pulse-client args>
+		args := os.Args[2:]
+		for i, a := range args {
+			if a == "--" {
+				rest = args[i+1:]
+				args = args[:i]
+				break
+			}
+		}
+		_ = fs.Parse(args)
+	} else {
+		_ = fs.Parse(os.Args[2:])
+	}
 	c := &client{url: strings.TrimRight(*url, "/"), path: *statePath}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
 		die("%v", err)
@@ -82,6 +101,24 @@ func main() {
 		err = c.load()
 		if err == nil {
 			_, err = c.do("POST", "/v1/conversations/"+*conv+"/accept", map[string]any{}, c.st.AT, 200)
+		}
+	case "client":
+		if err = c.load(); err == nil {
+			c.passthrough(rest)
+		}
+	case "serve":
+		if _, serr := os.Stat(c.path); serr != nil {
+			err = c.create(*name)
+		} else {
+			err = c.load()
+		}
+		if err == nil {
+			out, _ := json.Marshal(map[string]any{"user_id": c.st.UserID, "username": c.st.Username})
+			fmt.Println(string(out))
+			err = c.serve(*from, *quick, *once)
+		}
+		if err == nil {
+			return
 		}
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])

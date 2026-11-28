@@ -110,12 +110,29 @@ pub struct PolicyValues {
     pub y: u32,
 }
 
+/// Which of the user's records a reported own policy comes from. Absent or
+/// unknown values read as `Chat`, which only a per-chat signature on this
+/// device supersedes (the stricter reading).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PolicySource {
+    #[default]
+    Chat,
+    Default,
+    Builtin,
+    #[serde(other)]
+    Unknown,
+}
+
 /// The caller's own policy head as reported by the server (untrusted).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnPolicy {
     pub x: u32,
     pub y: u32,
     pub policy_version: u64,
+    /// The record the values come from.
+    #[serde(default)]
+    pub scope: PolicySource,
 }
 
 /// `GET /v1/conversations/{id}/grace` (untrusted; the BAV recomputes it
