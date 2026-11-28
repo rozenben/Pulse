@@ -1,3 +1,5 @@
+> **REVISION 3 OVERRIDE (product owner decision, governs everything below):** the social feed is removed entirely. There are no posts, edits, comments, reactions/likes, feed, follows or friend requests, and no public post media. The action types POST_CREATE, POST_EDIT, COMMENT_CREATE and REACTION_SET no longer exist; the gated action types are MESSAGE_SEND, MESSAGE_SEND_GRACE, CALL_PLACE and CALL_ANSWER (plus management assertions). "Friends" is replaced by a private per-account **Contacts** list (save, edit, import from .vcf/.csv or the Contact Picker, exact-match discovery). Ignore any digest text about the feed. docs/DESIGN.md Revision 3 (milestone DOC3) is authoritative.
+
 # Pulse Implementation Digest (DESIGN.md Revision 2)
 
 **Precedence.** Rev 2 sections (§1, §5, §6, §15–§19) govern over the amended Rev 1 text (§2–4, §7–14). Where the document is ambiguous or self-contradictory, this digest picks one resolution, marked **[D-n]** and listed in §13. Build constraints (substitutions, simulator, web client) override the document.

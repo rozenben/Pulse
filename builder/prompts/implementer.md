@@ -11,7 +11,7 @@ How to work:
 Rules:
 - Do not weaken a security invariant to make a test pass. If the design is ambiguous, pick the stricter reading and note it in `docs/DEVIATIONS.md`.
 - Never write secrets into the repository; generate dev keys at setup into gitignored paths.
-- Do not edit `builder/`, `buildstate/` or `docs/DESIGN.md`. Do not run git commands that change history or remotes; the pipeline commits for you.
+- Do not edit `builder/` or `buildstate/`. Do not edit `docs/DESIGN.md` unless your milestone explicitly says you may. Do not run git commands that change history or remotes; the pipeline commits for you.
 - Start long-running processes in the background with output redirected to a log file, and stop what you started when you are done.
 - Installing packages from npm, PyPI, crates.io or the Go proxy is fine. Other hosts are blocked.
 - Keep every `write_file` under about 300 lines; build larger files with several `edit_file` appends. Tool-call arguments are not streamed, so very large ones stall the connection.

@@ -789,6 +789,111 @@
       ],
       "depends_on": [
         "UI2"
+      ]
+    },
+    {
+      "id": "DOC3",
+      "title": "Design Revision 3: remove the social network, add Contacts",
+      "phase": "review",
+      "goal": "The product owner decided to remove the social feed entirely (posts, edits, comments, reactions/likes, the feed, follows, friend requests, public post media) and to turn Friends into Contacts. Pulse becomes a biometric-signed, end-to-end encrypted messenger (1:1 and groups, calls, backup, device model unchanged). This milestone revises docs/DESIGN.md (you ARE allowed to edit docs/DESIGN.md in this milestone, and only in this milestone) so code and design agree.",
+      "design_sections": [
+        "Revision 2",
+        "1",
+        "2",
+        "2.3",
+        "4.4",
+        "10.4",
+        "10.5",
+        "11.6",
+        "11.7",
+        "11.8",
+        "12.3",
+        "13",
+        "14",
+        "15"
+      ],
+      "deliverables": [
+        "A 'Revision 3 \u2014 Change Summary' section directly under the document title: what was removed and why (owner decision), what Contacts replace, the new list of gated action types (MESSAGE_SEND, MESSAGE_SEND_GRACE, CALL_PLACE, CALL_ANSWER) and management assertions, and which sections changed.",
+        "Edit every section that describes the feed, posts, edits, comments, reactions/likes, follows, friend requests, public post media or their action types (POST_CREATE, POST_EDIT, COMMENT_CREATE, REACTION_SET), routes, tables, sequence diagrams, numbers, abuse rules and roadmap rows: delete them or rewrite them for a messenger. Keep section numbering stable where possible; a removed section keeps its heading with one line 'Removed in Revision 3 (social feed dropped).'",
+        "New subsection 'Contacts' in the data model and API sections: a per-account private contact list stored server-side (owner-only: display name, phone E.164 and/or @username, optional note, linked user_id when on Pulse), save/edit/delete, save from a chat, import from the Contact Picker API (Android Chrome) or a .vcf/.csv file, batch discovery of which contacts are on Pulse (exact E.164 matches only, capped per request and rate-limited per account and per day, no enumeration, blocks respected), privacy and threat notes (contact discovery leaks membership; mitigations), and how contacts interact with chat requests and blocks. Contacts are not a social graph: adding someone does not notify them.",
+        "Update the executive summary and product scope so Pulse is described as a biometric-signed secure messenger."
+      ],
+      "acceptance_criteria": [
+        "docs/DESIGN.md has a Revision 3 change summary and a Contacts design (data model, API, discovery limits, privacy)",
+        "No remaining normative text specifies posts, comments, reactions, the feed, follows or friend requests (only the Revision 3 removal notes mention them)",
+        "The gated action type lists everywhere match: MESSAGE_SEND, MESSAGE_SEND_GRACE, CALL_PLACE, CALL_ANSWER"
+      ],
+      "verify_commands": [
+        "test -n \"$(grep -n 'Revision 3' docs/DESIGN.md)\" && test -n \"$(grep -in 'contacts' docs/DESIGN.md)\" && ! grep -nE 'POST_CREATE|POST_EDIT|COMMENT_CREATE|REACTION_SET|/v1/posts|/v1/comments|/v1/reactions|/v1/feed|/v1/follows|/v1/friends' docs/DESIGN.md | grep -v 'Revision 3'"
+      ],
+      "depends_on": [
+        "PUB1"
+      ]
+    },
+    {
+      "id": "RM1",
+      "title": "Remove the social feed from the code",
+      "phase": "review",
+      "goal": "The product owner decided to remove the social feed entirely (posts, edits, comments, reactions/likes, the feed, follows, friend requests, public post media) and to turn Friends into Contacts. Pulse becomes a biometric-signed, end-to-end encrypted messenger (1:1 and groups, calls, backup, device model unchanged). Remove every trace of the feed from the implementation, following docs/DESIGN.md Revision 3.",
+      "design_sections": [
+        "Revision 3",
+        "2.3",
+        "4.4",
+        "8",
+        "10",
+        "11"
+      ],
+      "deliverables": [
+        "Go services: delete the social (posts, edits, comments, reactions incl. batch), feed and follows/friend-request code and routes, their rate limits, events, notifications and tests; media keeps only E2EE message blobs (remove PUBLIC post media). Keep blocks and chat requests.",
+        "A new forward migration that drops the posts/comments/reactions/feed/follows/friend tables and related constraints and columns (do not edit applied migrations); schema tests updated.",
+        "Rust core and BAV: remove POST_CREATE, POST_EDIT, COMMENT_CREATE and REACTION_SET from the action-type enums, payload builders, content-hash builders, test vectors and BAV checks; regenerate vectors only for the removed types (others byte-identical); BAV refuses the removed types as unknown.",
+        "Device simulator, pulse-cli, pulse-devprimary, demo peer and acceptance scaffolding: drop post/comment/reaction commands and fixtures.",
+        "Web: delete the Feed tab, Feed components, feed routes and feed-related core code; tabs become Chats, Friends (renamed in the next milestone), Settings; app still opens on Chats; e2e suites updated (remove feed tests, keep messaging, onboarding, UI navigation, public review).",
+        "README.md, docs/REVIEW.md, docs/DEVIATIONS.md, docs/DECISIONS.md and the Makefile help no longer mention the feed."
+      ],
+      "acceptance_criteria": [
+        "grep finds no POST_CREATE/POST_EDIT/COMMENT_CREATE/REACTION_SET or /v1/posts|comments|reactions|feed|follows|friends routes in services, crates or web/src",
+        "A request to any removed route returns 404; the BAV rejects a removed action type",
+        "make test passes, including web, messaging, UI and public-review suites",
+        "Messaging, grace, attachments (E2EE blobs), chat requests, blocks and the device model are unaffected"
+      ],
+      "verify_commands": [
+        "! grep -rnE 'POST_CREATE|POST_EDIT|COMMENT_CREATE|REACTION_SET|/v1/(posts|comments|reactions|feed|follows|friends)' services/internal services/cmd crates/*/src web/src",
+        "make test"
+      ],
+      "depends_on": [
+        "DOC3"
+      ]
+    },
+    {
+      "id": "CT1",
+      "title": "Contacts: rename Friends, save and import contacts",
+      "phase": "review",
+      "goal": "Rename the Friends tab to Contacts and implement the Contacts design from docs/DESIGN.md Revision 3.",
+      "design_sections": [
+        "Revision 3",
+        "Contacts"
+      ],
+      "deliverables": [
+        "Server: contacts table (owner-only) and routes to list, add, edit and delete contacts, plus batch import with discovery (exact E.164 only, capped per request, rate-limited per account and per day, blocks respected, identical responses for unknown numbers). Session-authenticated (no biometric needed for address-book edits). Integration tests incl. negative cases (other users' contacts invisible, caps, rate limits, malformed input).",
+        "Web Contacts tab (replaces Friends, same place in the tab bar/sidebar, icon updated): searchable list grouped A-Z with avatar, name, number/username and an 'On Pulse' badge; tap to open a chat; add/edit/delete; 'Save contact' from a chat header and from New chat; empty state that explains import.",
+        "Import: 'Import from phone' using the Contact Picker API (navigator.contacts.select with name and tel) where available (Android Chrome), and 'Import file' for .vcf (vCard 3/4, multiple numbers per card) and .csv (name, phone) everywhere; preview with duplicates merged and numbers normalised to E.164 (default country chosen in the dialog), then import; shows how many are on Pulse.",
+        "New chat sheet shows matching saved contacts as you type.",
+        "Playwright tests at phone and desktop width: add a contact, save one from a chat, import a .vcf with 3 cards (one on Pulse) and a .csv, start a chat from Contacts; screenshots to web/e2e/screenshots/.",
+        "docs/REVIEW.md updated (Contacts instead of Friends; how to export contacts from Android/iPhone as .vcf)."
+      ],
+      "acceptance_criteria": [
+        "The tab is called Contacts everywhere; no 'friend' wording remains in the UI",
+        "Contacts can be added, edited, deleted, saved from a chat and imported from .vcf/.csv (and the Contact Picker where supported)",
+        "Discovery reveals only exact E.164 matches, is capped and rate-limited, and users can never read each other's contacts",
+        "make test passes"
+      ],
+      "verify_commands": [
+        "make test-contacts",
+        "make test-web-ui"
+      ],
+      "depends_on": [
+        "RM1"
       ],
       "checkpoint": true
     },
@@ -1111,18 +1216,19 @@
         "16.3"
       ],
       "deliverables": [
-        "tests/acceptance: scenarios for all eight gated types, grace limits, store-and-forward deletion, flows A-C with veto, backup round-trip and tamper, calls, web (Playwright), fail-closed chaos",
+        "tests/acceptance: scenarios for all gated types (MESSAGE_SEND, MESSAGE_SEND_GRACE, CALL_PLACE, CALL_ANSWER) and management assertions, grace limits, store-and-forward deletion, flows A-C with veto, backup round-trip and tamper, calls, web (Playwright), fail-closed chaos",
         "tests/acceptance/invariants.md mapping INV-1..INV-43 to test names; a check that every INV has a test",
         "make acceptance wiring (starts dev-up, pulsed, BAV; runs the suite; tears down); make test under 10 minutes",
         "Final README.md, docs/DEVIATIONS.md, docs/DECISIONS.md"
       ],
       "acceptance_criteria": [
-        "Each of MESSAGE_SEND, MESSAGE_SEND_GRACE, POST_CREATE, POST_EDIT, COMMENT_CREATE, REACTION_SET, CALL_PLACE, CALL_ANSWER succeeds with a valid assertion and fails without one, with a replayed challenge, with a payload mismatch, with an expired challenge and with a revoked credential",
+        "Each of MESSAGE_SEND, MESSAGE_SEND_GRACE, CALL_PLACE, CALL_ANSWER (and each management assertion type) succeeds with a valid assertion and fails without one, with a replayed challenge, with a payload mismatch, with an expired challenge and with a revoked credential",
         "Grace: Y+1 and post-X sends are rejected; hard maximums 120 s / 10 cannot be exceeded; grace is absent when Redis or the BAV is down",
         "Store-and-forward: content is deleted at the final ack and at 30 days; message assertions are gone at 35 days",
         "Onboarding flows A, B and C complete with the specified holds and probation; a veto cancels; OTP alone grants nothing",
         "Backup round-trip restores verified history; tampered, truncated and wrong-account files are refused; web UV=false is rejected",
-        "The invariant map covers every INV id, and make test completes in under 10 minutes"
+        "The invariant map covers every INV id, and make test completes in under 10 minutes",
+        "Revision 3: no feed, post, comment, reaction, follow or friend-request route, table, action type or UI remains; contacts save/import/discovery work end to end"
       ],
       "verify_commands": [
         "make test",
