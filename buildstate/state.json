@@ -1,12 +1,13 @@
 {
-  "checkpoint": {
-    "at": "2026-11-28T07:09:12Z",
-    "milestone": "UI2"
-  },
+  "checkpoint": null,
   "checkpoints_passed": [
     {
       "at": "2026-11-28T01:51:12Z",
       "milestone": "M24"
+    },
+    {
+      "at": "2026-11-28T07:09:12Z",
+      "milestone": "UI2"
     }
   ],
   "events": [
@@ -405,6 +406,10 @@
     {
       "e": "UI2: review checkpoint reached; the build waits for `pb continue`",
       "t": "2026-11-28T07:09:12Z"
+    },
+    {
+      "e": "review checkpoint after UI2 released; building the rest",
+      "t": "2026-11-28T09:35:10Z"
     }
   ],
   "fixups": 0,
