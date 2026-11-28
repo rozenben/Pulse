@@ -30,11 +30,14 @@ func tokens(m map[string]any) (string, string) {
 
 // create runs the FIRST flow on a fresh simulated Android device and makes
 // the credential ACTIVE (dev shortcut, see package doc).
-func (c *client) create(name string) error {
+func (c *client) create(name, phone string) error {
 	if _, err := c.dev.Init("android", "Dev primary (pulse-sim)"); err != nil {
 		return err
 	}
-	c.st.Phone = fmt.Sprintf("+1555%07d", 1_000_000+rand.IntN(8_999_999))
+	c.st.Phone = phone
+	if c.st.Phone == "" {
+		c.st.Phone = fmt.Sprintf("+1555%07d", 1_000_000+rand.IntN(8_999_999))
+	}
 	if name == "" {
 		name = fmt.Sprintf("devprimary%x", rand.Uint32())
 	}

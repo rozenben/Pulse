@@ -133,3 +133,29 @@ The same flows also run as automated browser tests: `make test-web` and `make te
 ## Giving feedback
 
 Write it in the chat in any form, for example "the chat should look like WhatsApp", "posts need photos", or "this step was confusing". For each item, tell me whether it should be fixed **before** continuing or added to the plan for later. Then say **continue** and the build resumes with M19.
+
+## Use it from your phone and a friend's phone
+
+1. On your PC run `make review-public` (natively), or `bash scripts/docker-review.sh public` (Docker toolbox; works from Windows Git Bash).
+2. The terminal prints a **public HTTPS URL** (Cloudflare quick tunnel by default; set `NGROK_AUTHTOKEN` and `NGROK_DOMAIN` for a stable ngrok URL), a **review password** (generated, or `PULSE_REVIEW_PASSWORD`), and a **QR code** of the URL.
+3. Scan the QR code with your phone. The browser asks for a user name and password: any user name works, and the password is the one printed. Send the URL and password to a friend.
+4. Sign up with your real phone number. There is no SMS, so the code appears on the **Dev outbox** page, and that page only shows codes for the number you are signing up with in that browser.
+5. Native apps are not part of this build, so the review helper creates a simulated primary device for any new number and approves your browser's link automatically. Your phone browser still signs every action with its own passkey, unlocked by your fingerprint or face.
+6. Find your friend by phone number, chat (messages show the verified badge) and post.
+7. Press Enter in the terminal to shut everything down.
+
+**Install as an app:** in Settings, the "Install Pulse" card has these steps. On Android (Chrome), open the browser menu and choose *Install app*. On iPhone (Safari), tap Share, then *Add to Home Screen*. The app opens full-screen at Chats. Its service worker caches only the app shell, never API responses, keys or messages.
+
+Account binding: the simulated primary for a number belongs to the browser that first signed up with it. Only that browser sees the number's OTP on the Dev outbox, and only link sessions that browser creates are auto-approved. A friend (or anyone else with the password) typing your number gets no code and is never linked; the page tells them so ("This number already has a Pulse account that was set up from a different browser…") instead of waiting. Signing in again from another browser is not supported in review mode.
+
+### Running it again (stop, then start later)
+
+A passkey only works on the web address it was created on, so what happens on the next run depends on the URL:
+
+- **New URL every run (the default Cloudflare quick tunnel).** Nobody can sign in to the previous run's accounts any more: the passkeys belong to the old address. At start the helper therefore **retires the review accounts it created under the old URL and releases their phone numbers** (the terminal prints how many). Sign up again with the same number; you get a fresh account, and the old one's posts and friends do not come along. Accounts the helper did not create are never touched.
+- **Same URL every run (`NGROK_AUTHTOKEN` + `NGROK_DOMAIN`).** Accounts are kept. Your phone browser normally just opens the app, still signed in. If you sign up again with your number from the **same browser**, it works (the code is shown and the link is approved) even though the password changed, because the gate remembers browsers across restarts with a signing key stored in `.dev/review-public/gate.key`. A different browser still cannot claim your number.
+- **Start clean on purpose:** `PULSE_REVIEW_RESET=1 make review-public` (or `PULSE_REVIEW_RESET=1 bash scripts/docker-review.sh public`) retires every review account the helper created and releases all their numbers, whatever the URL. Use this if you cleared your browser's data or switched browsers on a stable URL.
+- The password is new on every start unless you set `PULSE_REVIEW_PASSWORD`. An old password, or a browser that only knew the old one, no longer gets in.
+- Codes are limited to 3 per number per hour (the design's OTP limit). If you tap "Start over" several times you will see "too many codes"; wait, or use another number.
+
+Safety: the password gate and auto-provisioning refuse to start unless `PULSE_ENV=dev`, and clock advance is disabled in public mode.

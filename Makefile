@@ -18,7 +18,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web run stop \
-        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-grace test-queue-lifecycle test-client-messaging test-grace-client test-social test-reactions-feed test-web-messaging test-web-ui demo-peer build-client build-bav clean
+        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-grace test-queue-lifecycle test-client-messaging test-grace-client test-social test-reactions-feed test-web-messaging test-web-ui test-review-public review-public docker-review-public demo-peer build-client build-bav clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -223,6 +223,22 @@ test-web-messaging: web/node_modules build-wasm ## M24: web chat, badges, settin
 	cd web && npx tsc -p tsconfig.app.json
 	PULSE_RUN_BUILD_ONLY=1 scripts/run.sh
 	cd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/messaging.test.mjs
+
+test-review-public: web/node_modules build-wasm ## PUB1: public review mode (password gate, auto primaries, two phones, PWA) with a simulated public origin
+	cd services && gofmt -l internal/review cmd/pulse-review | (! grep .) && go vet ./internal/review/ ./cmd/pulse-review/ && \
+		go test -count=1 ./internal/review/
+	bash -n scripts/review-public.sh
+	cd web && npx tsc -p tsconfig.app.json
+	PULSE_RUN_BUILD_ONLY=1 scripts/run.sh
+	cd web && npm run --silent build
+	cd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/review-public.test.mjs
+
+review-public: ## Public review: HTTPS tunnel URL + password + QR, use Pulse from real phones (dev only)
+	@scripts/review-public.sh
+
+docker-review-public: docker-toolbox ## Public review inside Docker
+	$(DOCKER_RUN) -e PULSE_REVIEW_PASSWORD -e PULSE_REVIEW_RESET -e NGROK_AUTHTOKEN -e NGROK_DOMAIN \
+		pulse-toolbox bash -lc "make setup && scripts/review-public.sh"
 
 DEMO_PEER_URL ?= http://127.0.0.1:8080
 DEMO_PEER_STATE ?= .dev/demopeer/peer.json

@@ -11,7 +11,7 @@ alive() {
   ! grep -Eq '^State:[[:space:]]+Z' "/proc/$1/status" 2>/dev/null
 }
 
-for n in web pulsed bav; do
+for n in review web pulsed bav; do
   f="$RUN_DIR/$n.pid"
   [ -f "$f" ] || continue
   pid="$(cat "$f")"
@@ -26,4 +26,12 @@ for n in web pulsed bav; do
   kill -KILL "$pid" 2>/dev/null || true
   rm -f "$f"
 done
+# The public-review tunnel (scripts/review-public.sh), unless run.sh is
+# restarting the stack underneath a live tunnel.
+tf="$DEV_DIR/review-public/tunnel.pid"
+if [ "${PULSE_STOP_KEEP_TUNNEL:-0}" != 1 ] && [ -f "$tf" ]; then
+  tp="$(cat "$tf")"
+  case "$tp" in ''|*[!0-9]*) ;; *) kill -TERM -- "-$tp" 2>/dev/null || kill -TERM "$tp" 2>/dev/null || true ;; esac
+  rm -f "$tf"
+fi
 log "stack stopped"

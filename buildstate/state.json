@@ -1,5 +1,8 @@
 {
-  "checkpoint": null,
+  "checkpoint": {
+    "at": "2026-11-28T10:48:33Z",
+    "milestone": "PUB1"
+  },
   "checkpoints_passed": [
     {
       "at": "2026-11-28T01:51:12Z",
@@ -410,6 +413,34 @@
     {
       "e": "review checkpoint after UI2 released; building the rest",
       "t": "2026-11-28T09:35:10Z"
+    },
+    {
+      "e": "PUB1: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-28T09:35:13Z"
+    },
+    {
+      "e": "PUB1: reviewer requested 3 change(s)",
+      "t": "2026-11-28T10:06:54Z"
+    },
+    {
+      "e": "PUB1: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-28T10:06:54Z"
+    },
+    {
+      "e": "PUB1: reviewer requested 2 change(s)",
+      "t": "2026-11-28T10:18:57Z"
+    },
+    {
+      "e": "PUB1: implement, attempt 3/4 with claude-fable-5.2",
+      "t": "2026-11-28T10:18:57Z"
+    },
+    {
+      "e": "PUB1: done (spend so far $219.04)",
+      "t": "2026-11-28T10:48:33Z"
+    },
+    {
+      "e": "PUB1: review checkpoint reached; the build waits for `pb continue`",
+      "t": "2026-11-28T10:48:33Z"
     }
   ],
   "fixups": 0,
@@ -834,6 +865,27 @@
       "stage": null,
       "status": "done"
     },
+    "PUB1": {
+      "attempts": 3,
+      "base_commit": "90e59ee1e25c6e399eb622c479c07c0d72aeb849",
+      "feedback": null,
+      "finished_at": "2026-11-28T10:48:33Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "Approved. I read the diff plus the pre-existing code it relies on (devapi, server mounts, session htu, auth handle normalisation, pulse-devprimary approve); I did not run anything myself.\n\nWhat I checked and found sound:\n- **Password gate.** `review.Gate.ServeHTTP` requires basic auth or a signed cookie before any routing, including static files, `/v1`, the WebSocket upgrade and `/healthz`. The cookie carries a separate proof of the current password, the review cookie and basic header are stripped before proxying, and the gate refuses to start unless `Env == \"dev\"`. `pulse-review` checks `PULSE_ENV` before anything else. Go and e2e tests cover no/wrong password across routes and a raw WS upgrade, forged cookies, password change and the non-dev refusal.\n- **Path tricks.** Unclean or percent-encoded paths cannot reach pulsed's outbox or clock-advance handlers behind the gate's back. The gate matches on the decoded path, and pulsed's mux answers unclean paths with a redirect rather than serving them.\n- **Auto-provisioning.** It lives only in `pulse-review` (dev-only binary, opt-in via `PULSE_REVIEW_AUTO_PRIMARY=1`). Ownership is bound to the creating review session and origin, and only the exact QR returned to the owning browser is approved. Approval is still a real `DEVICE_LINK` assertion through pulsed and the BAV. Negative tests (foreign browser, externally created account, non-2xx upstream, COMPANION kind) would fail if the ownership check were removed.\n- **Production path.** pulsed/BAV code is unchanged apart from the new `auth.ResetSendBudget`, which pulsed never calls. pulsed uses the configured `PULSE_PUBLIC_URL` for DPoP htu and trusts no `X-Forwarded-*` header, which is stricter than the deliverable and documented in DEVIATIONS.\n- **PWA.** The service worker returns early for `/v1` and caches only shell paths; the manifest, icons and meta tags are present, and theme/background colours match the `--brand` / `--bg` tokens. The e2e asserts Chromium installability and that no `/v1` URL is in any cache.\n- **Tests and secrets.** No skipped or stubbed tests; the Go unit tests fake only the upstream and the devprimary runner, not the gate logic. No secrets committed: gate key, `review.env` and TLS test certs are under `.dev/` or tmp.\n\nNon-blocking suggestions:\n1. The gate blocks only `/v1/dev/clock/*`. Other dev endpoints stay reachable by anyone with the review password: `POST /v1/dev/jobs/auth-tick`, `POST /v1/dev/jobs/queue-tick` and `POST /v1/dev/grace/limits` (system grace maximums / kill switch). Consider denying all of `/v1/dev/` except the scoped outbox and `GET /v1/dev/clock`.\n2. With `PULSE_REVIEW_AUTO_PRIMARY=0` the outbox is scoped to whatever handle the browser last typed, with no ownership check, so a password holder can read the OTP for any number, including an existing account's. That matches the deliverable's wording, but REVIEW.md should say so, or the outbox should be refused for handles that already have an account.\n3. `scripts/review-public.sh` sets `PULSE_ENV=dev` when the variable is unset and refuses only on an explicit non-dev value. Fine for a dev launcher; a comment would help.\n4. `deploy/toolbox.Dockerfile` and `ensure_cloudflared` pin cloudflared by version but do not verify a sha256 of the downloaded binary.\n5. `auth.ResetSendBudget` is exported from the production `auth` package. Consider moving it behind a dev-only build tag or into the review package so it cannot be wired into pulsed later by accident.\n6. `gate.go` uses `httptest.NewRecorder` in non-test code to buffer the link-session response, and has an unused `Since` helper. A small buffering `ResponseWriter` would be cleaner.\n7. The e2e does not assert that the script output contains the QR code; `qr.mjs || true` would hide a failure. Neither tunnel path (cloudflared, ngrok) can be exercised in CI, so both remain manually verified only.\n8. `run.sh` still starts the Vite dev server in public mode although the gate serves `web/build`; it could be skipped.\n9. `retire()` leaves the retired user's credentials ACTIVE in the database (sessions revoked, user DELETED). Acceptable for review tooling, but marking them REVOKED would be tidier.",
+        "verdict": "approve"
+      },
+      "last_summary": "Both reviewer items are fixed, and both verify commands exit 0 on the final tree: `make test-review-public` (Go review package plus 6/6 e2e) and `make test-web-messaging` (11/11). `go vet` and `gofmt` are clean. The real Cloudflare/ngrok tunnel path was not exercised here (no outbound hosts); the tests use a simulated public origin behind a local TLS proxy.\n\n**1. Second run no longer dead-ends on a number used before**\n- **Persisted cookie key:** the gate's cookie HMAC key is now stored 0600 in the gitignored state dir (`PULSE_REVIEW_KEY_FILE`). A browser keeps its identity across a restart on the same origin, so the documented same-browser re-login works with an ngrok static domain.\n- **Password change:** the cookie has an identity part and a part tied to the current password. After a restart with a new password the old cookie alone gets 401; once the browser presents the new password it keeps its identity.\n- **Stale origin:** helper state now records the origin each account was created under. At start, helper-created accounts from a different or unknown origin are retired (user soft-deleted, phone number released, sessions revoked, state files removed), and the script prints how many were retired. `PULSE_REVIEW_RESET=1` retires all of them explicitly.\n- **Same origin stays protected:** ownership requires the recorded origin to match, so a different browser can never claim a live account.\n- **No silent hang:** when no code will be shown, the outbox response carries a `review_notice` (`NUMBER_IN_USE`, `PROVISION_FAILED`, `PHONE_REQUIRED` or `START_OVER`) and the onboarding page renders it.\n- **OTP send budget:** I added `auth.ResetSendBudget`, dev tooling only with no HTTP route, called after a helper create or a retire. Without it the 3-per-hour send limit blocked the helper's own create on a re-sign-up.\n- **Tests:** Go tests cover restart with the same origin and a new password, resume mid sign-up, a new origin, explicit reset and legacy state files. A new e2e test stops and restarts the whole stack twice: on the same origin a stranger sees `NUMBER_IN_USE` and the owner signs up again; on a new origin the accounts are retired and a fresh browser signs up with the same number and posts.\n\n**2. The link-session approval test can now fail**\n- The upstream stub returns a real link-session body (`{\"qr\":\"pulse-link:v1:...\",\"kind\":\"SIGNING\"}`).\n- The test asserts the owning browser gets exactly one `Approve` with that exact QR, and that a foreign browser, a non-2xx upstream response, or a `COMPANION` kind each get none.\n- Removing the `Owns` check or the 2xx check in `linkSession` makes the test fail; I confirmed this by mutation.\n\n`docs/REVIEW.md` has a new subsection \"Running it again (stop, then start later)\", `docs/DEVIATIONS.md` has four new PUB1 bullets, and `README.md` and the docker-review scripts pass the new variables through.",
+      "last_verify": "ubtest: installable PWA: manifest, icons, service worker; never caches /v1/\nok 5 - installable PWA: manifest, icons, service worker; never caches /v1/\n  ---\n  duration_ms: 245.369724\n  type: 'test'\n  ...\n# Subtest: stop and start again: the same URL keeps a number with its browser; a new URL releases it\nok 6 - stop and start again: the same URL keeps a number with its browser; a new URL releases it\n  ---\n  duration_ms: 11660.435139\n  type: 'test'\n  ...\n1..6\n# tests 6\n# suites 0\n# pass 6\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 85146.55895\n\n\n$ make test-web-messaging\nexit 0 (57s)\nscripts/build-wasm.sh\nwasm: built crates/pulse-wasm/pkg-node and web/pkg\ncd web && npm test --silent\nTAP version 13\n# Subtest: built-in default is 60 s / 5 and valid ranges are enforced\nok 1 - built-in default is 60 s / 5 and valid ranges are enforced\n  ---\n  duration_ms: 1.274529\n  type: 'test'\n  ...\n# Subtest: reviewer scenario: reading the head for a default-scope set never creates a per-chat override\nok 2 - reviewer scenario: reading the head for a default-scope set never creates a per-chat override\n  ---\n  duration_ms: 1.527231\n  type: 'test'\n  ...\n# Subtest: a legacy synced per-chat copy (earlier builds) cannot loosen a default signed here\nok 3 - a legacy synced per-chat copy (earlier builds) cannot loosen a default signed here\n  ---\n  duration_ms: 0.328945\n  type: 'test'\n  ...\n# Subtest: a per-chat policy signed here overrides the default in both directions\nok 4 - a per-chat policy signed here overrides the default in both directions\n  ---\n  duration_ms: 0.326963\n  type: 'test'\n  ...\n# Subtest: server reports tighten only, per dimension, and stale reports are ignored\nok 5 - server reports tighten only, per dimension, and stale reports are ignored\n  ---\n  duration_ms: 0.365427\n  type: 'test'\n  ...\n# Subtest: a signature here supersedes only the overlays in its scope\nok 6 - a signature here supersedes only the overlays in its scope\n  ---\n  duration_ms: 1.148135\n  type: 'test'\n  ...\n# Subtest: user verification is always required\nok 7 - user verification is always required\n  ---\n  duration_ms: 0.636025\n  type: 'test'\n  ...\n# Subtest: rejects a digest that is not 32 bytes\nok 8 - rejects a digest that is not 32 bytes\n  ---\n  duration_ms: 0.185582\n  type: 'test'\n  ...\n# Subtest: rejects an empty allow-list\nok 9 - rejects an empty allow-list\n  ---\n  duration_ms: 0.078396\n  type: 'test'\n  ...\n1..9\n# tests 9\n# suites 0\n# pass 9\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 60.142139\ncd web && npx tsc -p tsconfig.app.json\nPULSE_RUN_BUILD_ONLY=1 scripts/run.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\n[pulse] building BAV, simulator, pulsed, pulse-devprimary, WASM and web deps\ncd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/messaging.test.mjs\nTAP version 13\n# Subtest: web and simulator exchange messages; each side shows verified only after local verification\nok 1 - web and simulator exchange messages; each side shows verified only after local verification\n  ---\n  duration_ms: 14303.816489\n  type: 'test'\n  ...\n# Subtest: grace messages from the simulator render with the grace badge, linked to the anchor, never a shield\nok 2 - grace messages from the simulator render with the grace badge, linked to the anchor, never a shield\n  ---\n  duration_ms: 363.233012\n  type: 'test'\n  ...\n# Subtest: setting quick-send Off from the web ends the simulator's live chain\nok 3 - setting quick-send Off from the web ends the simulator's live chain\n  ---\n  duration_ms: 912.445373\n  type: 'test'\n  ...\n# Subtest: grace is checked against the browser's own policy, not the server's claim (MITM ignores the signed Off)\nok 4 - grace is checked against the browser's own policy, not the server's claim (MITM ignores the signed Off)\n  ---\n  duration_ms: 3484.58658\n  type: 'test'\n  ...\n# Subtest: a grace item forwarded after the web signed Off is reported and never rendered\nok 5 - a grace item forwarded after the web signed Off is reported and never rendered\n  ---\n  duration_ms: 1753.986327\n  type: 'test'\n  ...\n# Subtest: a transient ledger fetch failure is retried, not reported as a verification failure\nok 6 - a transient ledger fetch failure is retried, not reported as a verification failure\n  ---\n  duration_ms: 4573.409224\n  type: 'test'\n  ...\n# Subtest: UV=false blocks message send from the web; the draft is kept and nothing is submitted\nok 7 - UV=false blocks message send from the web; the draft is kept and nothing is submitted\n  ---\n  duration_ms: 1796.68949\n  type: 'test'\n  ...\n# Subtest: an invalid forwarded message is dropped, reported and never rendered\nok 8 - an invalid forwarded message is dropped, reported and never rendered\n  ---\n  duration_ms: 2946.031947\n  type: 'test'\n  ...\n# Subtest: default scope: Off signed for all chats binds every chat locally, even one the server reported as 60/5 just before\nok 9 - default scope: Off signed for all chats binds every chat locally, even one the server reported as 60/5 just before\n  ---\n  duration_ms: 11905.348681\n  type: 'test'\n  ...\n# Subtest: quick-send Custom stays selected after saving, leaving Settings and reloading\nok 10 - quick-send Custom stays selected after saving, leaving Settings and reloading\n  ---\n  duration_ms: 517.84783\n  type: 'test'\n  ...\n# demo-peer: accepted conversation cnv_01M8GW4V74E5WVVHAQQPM76T02 from usr_01M8GW3D2NFQGTNM54VSJMXCJR\n# demo-peer: replied in cnv_01M8GW4V74E5WVVHAQQPM76T02\n# Subtest: make demo-peer: a web user exchanges verified messages with the demo peer\nok 11 - make demo-peer: a web user exchanges verified messages with the demo peer\n  ---\n  duration_ms: 9841.889714\n  type: 'test'\n  ...\n# make[1]: *** [Makefile:248: demo-peer] Terminated\n1..11\n# tests 11\n# suites 0\n# pass 11\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 52693.244439\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5",
+        "3": "claude-fable-5.2"
+      },
+      "spend_usd": 18.243149,
+      "stage": null,
+      "status": "done"
+    },
     "UI1": {
       "attempts": 2,
       "base_commit": "49103073655a55a3e7f5e8d6dac5f195b20e20d8",
@@ -880,10 +932,10 @@
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 136.793454,
+    "implementer": 147.24006,
     "planner": 5.460783,
-    "reviewer": 58.538979
+    "reviewer": 66.335523
   },
-  "spend_usd": 200.793219,
+  "spend_usd": 219.036368,
   "version": 1
 }

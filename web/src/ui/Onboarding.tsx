@@ -121,18 +121,27 @@ export function Onboarding({ onDone, onStartOver }: { onDone: () => void; onStar
 /** Dev only: the newest one-time code sent to this handle (the dev outbox; 404 in production, then hidden). */
 function DevCode({ handle, onUse }: { handle: string; onUse: (c: string) => void }) {
   const [code, setCode] = useState<string>();
+  // Public review mode only: why no code will appear in this browser (the
+  // review gate adds `review_notice` to its scoped outbox response).
+  const [notice, setNotice] = useState<{ code: string; message: string }>();
   useEffect(() => {
     const h = handle.includes("@") ? handle.trim().toLowerCase() : handle.replace(/[\s().-]/g, "");
     if (!h) return;
     const load = () =>
       fetch(`/v1/dev/outbox?order=desc&limit=20&recipient=${encodeURIComponent(h)}`)
         .then((r) => (r.ok ? r.json() : { entries: [] }))
-        .then((j) => setCode((j.entries ?? []).find((e: any) => e.kind === "otp")?.body?.code))
+        .then((j) => {
+          setCode((j.entries ?? []).find((e: any) => e.kind === "otp")?.body?.code);
+          setNotice(typeof j.review_notice?.message === "string" ? j.review_notice : undefined);
+        })
         .catch(() => undefined);
     void load();
     const t = setInterval(load, 2000);
     return () => clearInterval(t);
   }, [handle]);
+  if (!code && notice) {
+    return <div className="notice error" role="alert" data-testid="review-notice" data-code={notice.code}>{notice.message}</div>;
+  }
   if (!code) return null;
   return (
     <div className="notice" data-testid="dev-code">

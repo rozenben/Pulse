@@ -24,7 +24,7 @@ set -a; . "$ENV_FILE"; set +a
 if [ "${PULSE_RUN_SKIP_BUILD:-0}" != 1 ]; then
   log "building BAV, simulator, pulsed, pulse-devprimary, WASM and web deps"
   (cd "$PULSE_ROOT" && cargo build -q -p pulse-bav -p pulse-sim -p pulse-client)
-  (cd "$PULSE_ROOT/services" && go build -o "$BIN/pulsed" ./cmd/pulsed && go build -o "$BIN/pulse-devprimary" ./cmd/pulse-devprimary)
+  (cd "$PULSE_ROOT/services" && go build -o "$BIN/pulsed" ./cmd/pulsed && go build -o "$BIN/pulse-devprimary" ./cmd/pulse-devprimary && go build -o "$BIN/pulse-review" ./cmd/pulse-review)
   "$PULSE_ROOT/scripts/build-wasm.sh" >/dev/null
   if [ ! -d "$PULSE_ROOT/web/node_modules" ]; then (cd "$PULSE_ROOT/web" && npm ci --no-audit --no-fund --silent); fi
 fi
@@ -49,6 +49,17 @@ for spec in "web:$WEB_PORT" "pulsed:$API_PORT" "bav:$BAV_PORT"; do
 done
 
 origins="http://localhost:$WEB_PORT,http://127.0.0.1:$WEB_PORT"
+rp_id=localhost
+# Public review mode (scripts/review-public.sh): WebAuthn RP ID, allowed
+# origin and the DPoP htu origin all come from the public (tunnel) URL.
+PUBLIC_URL="${PULSE_RUN_PUBLIC_URL:-}"
+public_host=""
+if [ -n "$PUBLIC_URL" ]; then
+  PUBLIC_URL="${PUBLIC_URL%/}"
+  public_host="${PUBLIC_URL#*://}"; public_host="${public_host%%/*}"
+  rp_id="${public_host%%:*}"
+  origins="$PUBLIC_URL"
+fi
 wait_http() { # url pid name
   for _ in $(seq 1 300); do
     kill -0 "$2" 2>/dev/null || { tail -n 40 "$RUN_DIR/$3.log" >&2; die "$3 exited"; }
@@ -60,20 +71,20 @@ wait_http() { # url pid name
 
 PULSE_ENV=dev PULSE_BAV_ADDR="127.0.0.1:$BAV_PORT" PULSE_WEBAUTHN_DEV_PLATFORM=1 \
   PULSE_WEBAUTHN_DEV_ALLOW_SYNCED="${PULSE_WEBAUTHN_DEV_ALLOW_SYNCED:-1}" \
-  PULSE_WEBAUTHN_ORIGINS="$origins" PULSE_WEBAUTHN_RP_ID=localhost \
+  PULSE_WEBAUTHN_ORIGINS="$origins" PULSE_WEBAUTHN_RP_ID="$rp_id" \
   setsid "$PULSE_ROOT/target/debug/pulse-bav" >"$RUN_DIR/bav.log" 2>&1 &
 echo $! >"$RUN_DIR/bav.pid"
 wait_http "http://127.0.0.1:$BAV_PORT/internal/v1/health" "$(cat "$RUN_DIR/bav.pid")" bav
 
 PULSE_ENV=dev PULSE_HTTP_ADDR="127.0.0.1:$API_PORT" PULSE_BAV_URL="http://127.0.0.1:$BAV_PORT" \
-  PULSE_BAV_CALLER=pulsed PULSE_BLOB_DIR="$RUN_DIR/blobs" \
+  PULSE_BAV_CALLER=pulsed PULSE_BLOB_DIR="$RUN_DIR/blobs" PULSE_PUBLIC_URL="$PUBLIC_URL" \
   setsid "$BIN/pulsed" >"$RUN_DIR/pulsed.log" 2>&1 &
 echo $! >"$RUN_DIR/pulsed.pid"
 wait_http "http://127.0.0.1:$API_PORT/healthz" "$(cat "$RUN_DIR/pulsed.pid")" pulsed
 
 # The subshell execs setsid, so $! is the session/group leader that stop.sh
 # signals (not a wrapper shell, which would leave Vite orphaned).
-(cd "$PULSE_ROOT/web" && PULSE_API_URL="http://127.0.0.1:$API_PORT" \
+(cd "$PULSE_ROOT/web" && PULSE_ALLOWED_HOSTS="${public_host%%:*}" PULSE_API_URL="http://127.0.0.1:$API_PORT" \
   exec setsid node node_modules/vite/bin/vite.js --port "$WEB_PORT" --strictPort --host "${PULSE_RUN_WEB_HOST:-localhost}") \
   >"$RUN_DIR/web.log" 2>&1 &
 echo $! >"$RUN_DIR/web.pid"

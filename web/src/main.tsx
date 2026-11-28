@@ -13,4 +13,9 @@ if (import.meta.env.DEV) {
     ([api, gated, dpop, state, messaging]) => ((window as any).pulseDev = { ...api, ...gated, ...dpop, ...state, messaging }),
   );
 }
+// Installable app (PWA): the service worker caches only the app shell.
+// Production builds only, so the dev server (and its HMR) is never cached.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(() => undefined));
+}
 createRoot(document.getElementById("root")!).render(<App />);

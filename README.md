@@ -428,3 +428,6 @@ fails if any key material is tracked in git.
 - Caps: 1 primary, 3 linked, 4 signing credentials, 4 companions (`409 DEVICE_LIMIT`).
 - Re-login on a device whose credential is still PROBATION/ACTIVE: OTP plus the enrollment binding
   signature (one ASK signature) with the same key; it returns a session with no hold.
+
+### Public review mode
+`make review-public` publishes the app over a public HTTPS tunnel behind a password and prints the URL, the password and a QR code (see docs/REVIEW.md). On a later run with a new tunnel URL the review accounts of the old URL are retired and their numbers can sign up again; on a stable URL (ngrok static domain) they are kept; `PULSE_REVIEW_RESET=1` releases them all. `make test-review-public` tests it, including a stop/restart with a previously used number.

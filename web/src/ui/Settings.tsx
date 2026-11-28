@@ -265,6 +265,31 @@ function Appearance() {
   );
 }
 
+/** "Install Pulse": add the web app to the home screen (PWA, opens full-screen). */
+function InstallHint() {
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  const installed = typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches;
+  return (
+    <section data-testid="install-hint" data-platform={ios ? "ios" : android ? "android" : "other"}>
+      <h3>Install Pulse</h3>
+      {installed ? (
+        <p className="small muted" data-testid="install-installed">Pulse is installed on this device and opens full-screen from its icon.</p>
+      ) : (
+        <>
+          <p className="small muted">Add Pulse to your home screen so it opens full-screen with its own icon, like an app.</p>
+          <ul className="small">
+            <li style={ios ? { fontWeight: 600 } : undefined}><strong>iPhone / iPad (Safari):</strong> tap Share, then <em>Add to Home Screen</em>.</li>
+            <li style={android ? { fontWeight: 600 } : undefined}><strong>Android (Chrome):</strong> open the browser menu (⋮), then <em>Install app</em> (or <em>Add to Home screen</em>).</li>
+            <li><strong>Desktop (Chrome / Edge):</strong> click the install icon in the address bar.</li>
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Settings({ onForget }: { onForget?: () => void }) {
   return (
     <div data-testid="settings" className="settings">
@@ -273,6 +298,7 @@ export function Settings({ onForget }: { onForget?: () => void }) {
       <Card><QuickSend /></Card>
       <Card><Activity /></Card>
       <Card><Appearance /></Card>
+      <Card><InstallHint /></Card>
       {onForget && (
         <Card>
           <h3>Sign out</h3>

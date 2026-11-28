@@ -26,6 +26,17 @@ RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-to
  && cargo install wasm-bindgen-cli --version 0.2.100 --locked \
  && rm -rf /root/.cargo/registry /root/.cargo/git
 
+# Public review mode (scripts/review-public.sh): Cloudflare quick tunnel
+# (default, no account) and the ngrok agent library for a stable static
+# domain (NGROK_AUTHTOKEN + NGROK_DOMAIN). Both pinned to exact versions.
+ARG CLOUDFLARED_VERSION=2025.8.1
+RUN curl -fsSL -o /usr/local/bin/cloudflared \
+      "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-$(dpkg --print-architecture)" \
+ && chmod +x /usr/local/bin/cloudflared && cloudflared --version
+ARG NGROK_JS_VERSION=1.8.1
+RUN mkdir -p /opt/pulse-tools && cd /opt/pulse-tools \
+ && npm install --no-audit --no-fund --save-exact "@ngrok/ngrok@${NGROK_JS_VERSION}"
+
 # The repository is bind-mounted from the host with the host's file owner.
 RUN git config --system --add safe.directory /work
 

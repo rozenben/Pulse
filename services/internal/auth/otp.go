@@ -115,6 +115,17 @@ func (s *OTPStore) ReserveSend(ctx context.Context, handle string, now time.Time
 	return 0, nil
 }
 
+// ResetSendBudget forgets the sends counted against handle. DEV/REVIEW
+// TOOLING ONLY (cmd/pulse-review, which refuses to run outside
+// PULSE_ENV=dev): it is called when the review helper has just created the
+// simulated primary for a number with no account, so the helper's own code
+// request (standing in for a native phone that signed up long ago) is not
+// charged to the visitor, and when the helper retires such an account and
+// releases its number. No HTTP route reaches it.
+func ResetSendBudget(ctx context.Context, rdb *redis.Client, handle string) error {
+	return rdb.Del(ctx, sendsKey(handle)).Err()
+}
+
 // Put stores a fresh code for (onboarding, handle), replacing any previous
 // one (a resend invalidates the old code and resets the attempt counter).
 func (s *OTPStore) Put(ctx context.Context, onb, handle, jkt, code string, now time.Time) error {

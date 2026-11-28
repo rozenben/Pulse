@@ -42,11 +42,14 @@ type state struct {
 }
 
 type client struct {
-	url   string
-	path  string
-	dev   *simdriver.Device
-	st    state
-	clock int64 // server clock offset (ms)
+	url string
+	// htuOrigin overrides the DPoP htu origin when pulsed runs with
+	// PULSE_PUBLIC_URL (public review mode) and is reached directly.
+	htuOrigin string
+	path      string
+	dev       *simdriver.Device
+	st        state
+	clock     int64 // server clock offset (ms)
 }
 
 func die(f string, a ...any) {
@@ -64,6 +67,7 @@ func main() {
 	qr := fs.String("qr", "", "link-session QR payload (pulse-link:v1:<id>:<key_hash>)")
 	conv := fs.String("conversation", "", "conversation id")
 	name := fs.String("name", "", "username for create (default random)")
+	phone := fs.String("phone", "", "create: phone number (E.164) for the new account (default random +1555…)")
 	from := fs.String("from", "", "serve: only accept conversations from this user id")
 	quick := fs.Bool("quick", false, "serve: reply with quick-send (anchor + grace)")
 	once := fs.Bool("once", false, "serve: one pass then exit")
@@ -85,7 +89,8 @@ func main() {
 	} else {
 		_ = fs.Parse(os.Args[2:])
 	}
-	c := &client{url: strings.TrimRight(*url, "/"), path: *statePath}
+	c := &client{url: strings.TrimRight(*url, "/"), path: *statePath,
+		htuOrigin: strings.TrimRight(os.Getenv("PULSE_DEVPRIMARY_HTU_ORIGIN"), "/")}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
 		die("%v", err)
 	}
@@ -94,7 +99,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "create":
-		err = c.create(*name)
+		err = c.create(*name, *phone)
 	case "approve":
 		err = c.load()
 		if err == nil {
@@ -131,7 +136,7 @@ func main() {
 		}
 	case "serve":
 		if _, serr := os.Stat(c.path); serr != nil {
-			err = c.create(*name)
+			err = c.create(*name, *phone)
 		} else {
 			err = c.load()
 		}
@@ -198,7 +203,11 @@ func (c *client) do(method, path string, body any, at string, want int) (map[str
 		req.Header.Set("Authorization", "DPoP "+at)
 	}
 	c.dev.NowMs = c.now()
-	p, err := c.dev.DPoPProof(method, c.url+path, ath, "")
+	origin := c.url
+	if c.htuOrigin != "" {
+		origin = c.htuOrigin
+	}
+	p, err := c.dev.DPoPProof(method, origin+path, ath, "")
 	if err != nil {
 		return nil, err
 	}

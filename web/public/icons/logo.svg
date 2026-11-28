@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Pulse logo: one source for every icon (scripts/gen-icons.mjs). The
+       artwork stays inside the central 80% safe zone so it also works as a
+       maskable icon. -->
+  <rect width="512" height="512" fill="#6d4aff"/>
+  <path d="M96 268h76l36-84 56 168 44-120 24 36h84" fill="none" stroke="#ffffff"
+        stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
