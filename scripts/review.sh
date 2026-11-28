@@ -58,26 +58,35 @@ cat <<EOF
   Pulse needs a phone as your main device; a simulated phone stands in for it here.
   Its number is:   $PHONE
 
-  - Copy that number exactly (a typo is only caught at the passkey step) and press Continue.
+  - Type that number (with the +) and press Send code. A typo only shows up
+    at the passkey step, as "a web credential cannot create an account".
   - Get the 6-digit code from the Dev outbox page: $WEB/#/outbox
   - Create the passkey. Your browser asks for your fingerprint, face or PIN
-    (Touch ID, Windows Hello). Pulse requires a biometric-capable authenticator.
-  - The browser then shows a QR text block: copy all of it.
+    (Touch ID, Windows Hello).
+  - Nothing to copy: the simulated phone approves your browser by itself.
 EOF
 
-if [[ -n "${PULSE_REVIEW_QR:-}" ]]; then
-  QR=$PULSE_REVIEW_QR
-else
-  bold "2. Paste the QR text here and press Enter (the simulated phone approves your browser):"
-  IFS= read -r QR
-fi
-QR=$(printf '%s' "$QR" | tr -d '[:space:]')
-if .dev/bin/pulse-devprimary approve --url "$API" --state "$PRIMARY_STATE" --qr "$QR" >/dev/null; then
-  echo "  Approved. Your browser is now linked; it shows the Home feed."
-else
-  echo "  The approval failed. Check that you copied the whole QR text, then run 'make review' again."
+bold "2. Waiting for your browser to ask to link (up to 15 minutes)..."
+APPROVED=""
+LAST=""
+for _ in $(seq 1 450); do
+  if out=$(.dev/bin/pulse-devprimary approve-pending --url "$API" --state "$PRIMARY_STATE" 2>&1); then
+    APPROVED=1
+    break
+  fi
+  msg=$(printf '%s' "$out" | tail -n 1)
+  if [[ "$out" != *"no browser is waiting"* && "$msg" != "$LAST" ]]; then
+    echo "  Approval attempt failed: $msg"
+    echo "  Retrying. If this repeats, click 'Forget this browser' in the page and sign up again."
+    LAST=$msg
+  fi
+  sleep 2
+done
+if [[ -z "$APPROVED" ]]; then
+  echo "  No browser asked to link within 15 minutes. Run the review again when you are ready."
   exit 1
 fi
+echo "  Approved. Your browser is now linked; it shows the Home feed within a few seconds."
 
 step 3 "Starting a demo chat partner..."
 : >"$PEER_LOG"

@@ -80,7 +80,7 @@ make review
 
    ![Create passkey](review/03-create-passkey.png)
 
-4. **Copy the `pulse-link:v1:…` line** the browser shows, paste it into the terminal and press Enter. The simulated phone approves your browser and the Home feed opens.
+4. **Wait a few seconds.** The page shows "Waiting for your primary device", and the simulated phone approves your browser by itself. Nothing to copy. Then the Home feed opens.
 
    ![Approve on phone](review/04-approve-on-phone.png)
 

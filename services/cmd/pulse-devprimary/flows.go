@@ -172,3 +172,39 @@ func (c *client) approve(qr string) error {
 		map[string]any{"action_assertion": sa.Envelope}, c.st.AT, 200)
 	return err
 }
+
+// errNoPendingLink means no browser is waiting for approval yet.
+var errNoPendingLink = fmt.Errorf("no browser is waiting to be linked")
+
+// approvePending approves the newest open signing link session of this
+// account without the QR text (dev review helper). A real phone shows the
+// QR's key hash for the user to compare; the simulated phone reads the same
+// link session from the dev database, so `make review` needs no copy-paste.
+func (c *client) approvePending() error {
+	dsn := os.Getenv("PULSE_DATABASE_URL")
+	if dsn == "" {
+		return fmt.Errorf("PULSE_DATABASE_URL is required (source .dev/env)")
+	}
+	user, err := ids.ParseKind(c.st.UserID, ids.User)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
+	var id ids.UUID
+	var keyHash []byte
+	err = conn.QueryRow(ctx, `SELECT id, key_hash FROM link_sessions
+		WHERE user_id = $1 AND state = 'OPEN' AND device_kind = 'SIGNING' AND expires_at > now()
+		ORDER BY created_at DESC LIMIT 1`, user).Scan(&id, &keyHash)
+	if err == pgx.ErrNoRows {
+		return errNoPendingLink
+	}
+	if err != nil {
+		return err
+	}
+	return c.approve("pulse-link:v1:" + ids.Wire(ids.LinkSession, id) + ":sha256:" + hex.EncodeToString(keyHash))
+}

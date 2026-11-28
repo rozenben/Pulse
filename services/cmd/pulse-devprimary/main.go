@@ -97,6 +97,15 @@ func main() {
 		if err == nil {
 			err = c.approve(*qr)
 		}
+	case "approve-pending":
+		err = c.load()
+		if err == nil {
+			err = c.approvePending()
+		}
+		if err == errNoPendingLink {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(3)
+		}
 	case "accept":
 		err = c.load()
 		if err == nil {
