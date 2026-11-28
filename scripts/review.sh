@@ -53,7 +53,7 @@ cat <<EOF
   Pulse needs a phone as your main device; a simulated phone stands in for it here.
   Its number is:   $PHONE
 
-  - Enter that number and press Continue.
+  - Copy that number exactly (a typo is only caught at the passkey step) and press Continue.
   - Get the 6-digit code from the Dev outbox page: $WEB/#/outbox
   - Create the passkey. Your browser asks for your fingerprint, face or PIN
     (Touch ID, Windows Hello). Pulse requires a biometric-capable authenticator.

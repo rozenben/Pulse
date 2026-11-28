@@ -20,13 +20,20 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Show the server's explanation next to the code (RFC 9457 `detail`).
+  const describe = (e: any): string => {
+    const detail = e?.body?.detail;
+    const code = e?.code ?? e?.message ?? String(e);
+    return detail ? `${code}: ${detail}` : code;
+  };
+
   const run = async (f: () => Promise<void>) => {
     setErr("");
     setBusy(true);
     try {
       await f();
     } catch (e: any) {
-      setErr(e?.code ?? e?.message ?? String(e));
+      setErr(describe(e));
     } finally {
       setBusy(false);
     }
@@ -37,7 +44,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     const t = setInterval(() => {
       tryComplete()
         .then((ok) => ok && onDone())
-        .catch((e) => setErr(e?.code ?? String(e)));
+        .catch((e) => setErr(describe(e)));
     }, 1000);
     return () => clearInterval(t);
   }, [step, onDone]);
