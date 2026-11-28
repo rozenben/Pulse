@@ -446,10 +446,55 @@
     {
       "e": "review checkpoint after PUB1 released; building the rest",
       "t": "2026-11-28T12:22:12Z"
+    },
+    {
+      "e": "DOC3: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-28T12:22:22Z"
+    },
+    {
+      "e": "DOC3: reviewer requested 6 change(s)",
+      "t": "2026-11-28T12:26:44Z"
+    },
+    {
+      "e": "DOC3: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-28T12:26:44Z"
+    },
+    {
+      "e": "DOC3: reviewer requested 5 change(s)",
+      "t": "2026-11-28T12:29:06Z"
+    },
+    {
+      "e": "DOC3: implement, attempt 3/4 with claude-fable-5.2",
+      "t": "2026-11-28T12:29:06Z"
+    },
+    {
+      "e": "DOC3: done (spend so far $224.50)",
+      "t": "2026-11-28T12:32:26Z"
     }
   ],
   "fixups": 0,
   "milestones": {
+    "DOC3": {
+      "attempts": 3,
+      "base_commit": "0b4545338325c5d79475520b44b8d76183428de2",
+      "feedback": null,
+      "finished_at": "2026-11-28T12:32:26Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "Docs-only milestone (docs/DESIGN.md, docs/DEVIATIONS.md). I checked the acceptance criteria against the resulting file with targeted searches and section reads, not only the diff. No blocking issues.\n\n**Acceptance criteria**\n- **Revision 3 change summary:** present directly under the title. It covers the owner decision, what was removed, what Contacts replace, the four gated types, the management assertions and the list of changed sections.\n- **Contacts design:** present in \u00a72.2a, \u00a710.5a (DDL, owner-only rows, the 5,000-contact cap, the rule that `linked_user_id` is set only by the server) and \u00a711.6a. \u00a711.6a has the CRUD, save-from-chat, import and discover endpoints, the discovery limits (100 numbers per request, 10 requests per minute, 1,000 distinct numbers per 24 h, 25% for new accounts), block-aware omission that looks identical to \"not on Pulse\", the chat-request and block interaction, and a privacy/threat table.\n- **No remaining feed text:** searches for posts, comments, feed, follows, friends, pages, timeline and the removed action types and routes hit only the Revision 3 removal notes, the out-of-scope list and unrelated words (HTTP POST, \"post-quantum\", \"follows\"). Removed sections keep their headings with the one-line note.\n- **Gated type lists agree:** the change summary, the Revision 2 summary, \u00a71, \u00a72.3, \u00a74.4, \u00a76.5, \u00a76.6, \u00a76.14, \u00a78.1, \u00a710.2, \u00a711.1, \u00a711.2, \u00a717.8 and \u00a718.1 all give `MESSAGE_SEND`, `MESSAGE_SEND_GRACE`, `CALL_PLACE`, `CALL_ANSWER`. Where grace is left out (\u00a74.4 payload, challenge CHECK, \u00a711.2 endpoint table) that is correct, because grace has its own payload and no challenge.\n- **Invariants:** none weakened. Batching is narrowed to the offline outbox, grace exclusions are intact, and contacts are session-only and grant no authority.\n\n**Judgment call (not blocking)**\nMessage reactions are kept as ordinary E2EE `MESSAGE_SEND` messages (\u00a72.3, \u00a75.4, \u00a77.2, \u00a719.2). I read the owner decision as removing post and comment reactions, not this messenger feature, and the grace exclusion for reactions depends on the text staying. If the owner meant to drop message reactions too, say so explicitly for RM1.\n\n**Non-blocking cleanups**\n- \u00a711.6a refers to a conversation state `REQUESTED` and a \"discoverable by phone number\" setting, but the \u00a717.12 `conversations` DDL and the \u00a710.1 `users` DDL have no matching columns. Add them in the doc or in CT1.\n- \u00a710.2 `action_challenges`: the comment says \"or a management type\" but the CHECK lists only the three gated types.\n- \u00a713.1 gives about 4 k/s peak for calls; \u00a718.11 still says about 3 k/s and \"under 3% of BAV load\", which is now about 4\u20135% of 75 k/s.\n- Small leftovers: \"visibility\" in \u00a74.6 step 10, \"the graph\" in \u00a78.4 step 1, and the \u00a716.3 \"Document consistency\" row still says \"a consolidated Revision 3 should fold the amendments in\".\n- Contact Picker `select([... 'email'])` requests email, which is neither stored nor used; drop it for data minimization.\n- Username-only contacts never get `linked_user_id` through discovery (discovery is phone-only). State how such a contact gets linked (for example at chat creation by handle).\n- Inconsistencies that predate this milestone and are covered by the digest remain: the 60 s challenge TTL, the 5-credential cap in \u00a714.1, \u00b1120 s skew in \u00a711, and \"\u00a718 grace\" in \u00a719.2.",
+        "verdict": "approve"
+      },
+      "last_summary": "All five reviewer findings on `docs/DESIGN.md` are fixed, and the milestone verify command exits 0. Only `docs/DESIGN.md` changed in this attempt.\n\n- **\u00a76.14**: management assertions are now \"not among the four gated action types\", with the four named.\n- **\u00a717.8**: retention now reads that `MESSAGE_SEND_GRACE` follows `MESSAGE_SEND` (35 days, `message_assertions`), while `CALL_PLACE`, `CALL_ANSWER` and management assertions keep 13 months.\n- **\u00a718.1 and \u00a75.6.9**: the \"five to seven\" and \"sixth action type\" counts are gone. \u00a718.1 now says the list gains `CALL_PLACE` and `CALL_ANSWER` and states the complete four-type list.\n- **\u00a713.2**: capacity figures are recomputed from the revised \u00a713.1 (\u22482.1 B assertions/day, \u224875 k/s peak): about 4\u20138 cores of signature verification and about 0.95 TB/day of assertion storage.\n- **Contacts cross-references**: every pointer to the Contacts design now reads \u00a710.5a / \u00a711.6a (\u00a72.2a, \u00a78.3, \u00a79, \u00a710.5a rules, \u00a711.9, \u00a713.1, \u00a714.1). The only remaining bare \u00a710.5 and \u00a711.6\u2013\u00a711.8 mentions are the change summary's removal notes.\n\nBeyond the review list, I made four related edits so the document stays self-consistent:\n\n- **\u00a713.2 challenge store**: the live-key estimate was also derived from the old 115 k/s peak; it is now about 4.5 M keys (around 1.3 GB).\n- **\u00a716.2 item 19**: it quoted \"115k assertions/s\" for \u00a713.1; it now says about 75k.\n- **\u00a716.1 item 8**: it said \"Other types keep 13 months\"; it now matches the \u00a717.8 wording.\n- **Change summary**: the \"Sections changed\" list now includes \u00a75.6.9, \u00a76.14, \u00a717.8, \u00a718.1 and \u00a716.2 item 19, and notes the \u00a713 recomputation.\n\nI also grepped for any remaining numeric count of gated action types and for feed-era terms; nothing normative remains outside the Revision 3 removal notes.",
+      "last_verify": "$ test -n \"$(grep -n 'Revision 3' docs/DESIGN.md)\" && test -n \"$(grep -in 'contacts' docs/DESIGN.md)\" && ! grep -nE 'POST_CREATE|POST_EDIT|COMMENT_CREATE|REACTION_SET|/v1/posts|/v1/comments|/v1/reactions|/v1/feed|/v1/follows|/v1/friends' docs/DESIGN.md | grep -v 'Revision 3'\nexit 0 (0s)\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5",
+        "3": "claude-fable-5.2"
+      },
+      "spend_usd": 5.459176,
+      "stage": null,
+      "status": "done"
+    },
     "M01": {
       "attempts": 1,
       "base_commit": "b9c43a65877b6989fa501710f2b12db82da6b939",
@@ -938,10 +983,10 @@
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 147.24006,
+    "implementer": 149.050075,
     "planner": 5.460783,
-    "reviewer": 66.335523
+    "reviewer": 69.984683
   },
-  "spend_usd": 219.036368,
+  "spend_usd": 224.495543,
   "version": 1
 }

@@ -1,4 +1,26 @@
-# Pulse — System Design Document (Revision 2)
+# Pulse — System Design Document (Revision 3)
+
+## Revision 3 — Change Summary
+
+**Owner decision.** The product owner removed the social network from Pulse. Pulse is now a **biometric-signed, end-to-end encrypted messenger**: 1:1 and group chats, audio and video calls, the Single Primary device model, store-and-forward delivery and user-held encrypted backups, all unchanged from Revision 2. The reason is focus: every remaining write is end-to-end encrypted and biometrically authorized, and the plaintext public-content surface (moderation, ranking, public media, follower abuse) is gone.
+
+**Removed.** Posts and post edits, comments and replies, reactions/likes on posts and comments, the feed and its ranking and fan-out, follows, friend requests and the friend graph, pages, and public post media. Their action types (`POST_*`, `COMMENT_*`, `REACTION_*` from Revision 2), routes, tables, sequence diagram, capacity numbers, abuse rules and roadmap rows are deleted. A removed section keeps its heading with the note "Removed in Revision 3 (social feed dropped)."
+
+**Added: Contacts.** "Friends" is replaced by a private, per-account Contacts list stored server-side and visible only to its owner: display name, phone (E.164) and/or @username, an optional note, and a linked `user_id` when the contact is on Pulse. Contacts can be saved, edited and deleted, saved from a chat, and imported from the Contact Picker API (Android Chrome) or a `.vcf` / `.csv` file. Batch discovery reports which contacts are on Pulse by exact E.164 match only, capped per request and rate-limited per account and per day, with blocks respected. Adding a contact does not notify the contact and grants nothing; contacts are not a social graph. Design: §2.2a, §10.5a, §11.6a.
+
+**Gated action types (complete list).**
+
+| Type | Signed by |
+|---|---|
+| `MESSAGE_SEND` (1:1 and group, any content, including message reactions) | ASK, per action |
+| `MESSAGE_SEND_GRACE` (1:1 text follow-up) | Grace Key delegated by an ASK-signed anchor (§5.6) |
+| `CALL_PLACE` | ASK, per action (§18) |
+| `CALL_ANSWER` | ASK, per action (§18) |
+
+**Management assertions (unchanged).** `DEVICE_LINK`, `PRIMARY_TRANSFER`, `PRIMARY_SPONSOR`, `DEVICE_REVOKE`, `ONBOARDING_VETO`, `REENROLL_GRANT`, `RECOVERY_ATTEST`, `UNFREEZE`, `GRACE_POLICY_SET`, `CALL_MODIFY`, and the account and group settings changes (group membership or rename, handle change, recovery contacts, strict mode). Contact edits, imports and discovery are session-only.
+
+**Sections changed.** Title; §1 (executive summary); §2.2 (removed, replaced by §2.2a Contacts); §2.3; §2.4; §3 (T1, T5); §4.4; §5.1, §5.3, §5.4 (batching now covers only the offline outbox), §5.6.9, §5.7; §6.3, §6.6, §6.14; §7.2; §8.1–§8.3 (Post/Comment/Reaction and Feed services removed; Contacts and Relationship services added); §9; §10.2; §10.4 (removed); §10.5 (removed, replaced by §10.5a Contacts); §10.6; §11.1, §11.2, §11.4; §11.6–§11.8 (removed, §11.6a Contacts API added); §11.9, §11.10; §12.3 (removed); §13.1–§13.4 (capacity recomputed for ≈2.1 B assertions/day, ≈75 k/s peak); §14.1, §14.2; §15; §16 (including §16.2 item 19); §17.5, §17.8, §17.11, §17.12; §18.1 (gated-type count); §19.2, §19.4; §6.5.
+
 
 ## Revision 2 — Change Summary
 
@@ -14,7 +36,7 @@ Revision 2 responds to five product-owner requests. Four are adopted as asked or
 | 4 | Continuous Chat Grace Period with recipient control and explicit UI | **Adopted for 1:1 text messages only**, in the safest form found. A hash-chained delegation is signed inside the anchor's Action Assertion. The server enforces X, Y, the conversation and the connection. The window does not slide. Defaults are X = 60 s and Y = 5, with hard maximums of 120 s and 10. The recipient sets the limits or turns grace off, the sender can opt out, and Pulse has a kill switch. Grace messages are always labelled and never show the shield badge. | §5 rewritten (§5.6 new). Amends §1, §2.3, T1, T3, T8, T9, §4.1, §4.4, §4.6, §6.4, §7.3, §10, §11, §14.2, §16. | **Weakened, deliberately and visibly.** A grace message proves "this device, shortly after a verified message in this chat". It does not prove "this person, now". A phone snatched mid-chat can send up to the remaining Y text messages to that one recipient within the remaining X. Non-repudiation for grace messages is correspondingly weaker. ASK key parameters and attestation claims are unchanged. |
 | 5 | Manual encrypted text-only backup and in-app import | **Adopted.** A `.pulsebackup` file of at most 256 MB that never touches Pulse servers. It holds evidence tuples, so every imported message is re-verified. It is encrypted with XChaCha20-Poly1305 under a per-file key sealed to a 64-digit Backup Recovery Key that does not stay on the device. A passphrase slot is optional. Export and import each take one biometric prompt. | New §19. Amends §7.2, §7.5, §8.3, §11.9, §14.2–14.4, §17.9–17.10. | **Unchanged for writes.** A backup carries no keys and no authority. The export and import gates are app-enforced, not BAV-enforced, so they are weaker than the write gate. Restored messages show "Biometrically verified · restored" because the delivery-channel check cannot be repeated. Backed-up messages lose forward secrecy. |
 
-**Gated action types after Revision 2.** There are eight. Seven are biometric-signed per action: `MESSAGE_SEND`, `POST_CREATE`, `POST_EDIT`, `COMMENT_CREATE`, `REACTION_SET`, `CALL_PLACE` and `CALL_ANSWER`. One is delegated: `MESSAGE_SEND_GRACE`. Where §6 says "the five action types", read "all gated action types".
+**Gated action types** (as reduced by Revision 3). There are four. Three are biometric-signed per action: `MESSAGE_SEND`, `CALL_PLACE` and `CALL_ANSWER`. One is delegated: `MESSAGE_SEND_GRACE`.
 
 ### Sections superseded or amended
 
@@ -34,7 +56,7 @@ Revision 2 responds to five product-owner requests. Four are adopted as asked or
 
 ## 1. Executive Summary
 
-Pulse combines WhatsApp-style end-to-end encrypted messaging and calling with a Facebook-style social network. Its defining property is that **every write that expresses user intent is cryptographically authorized by a biometric verification**, and the server enforces this, not the UI.
+Pulse is a biometric-signed, end-to-end encrypted messenger: 1:1 and group chats, audio and video calls, multi-device with a single primary, and user-held encrypted backups. It has no social network (Revision 3). People are found through a private, per-account Contacts list (§2.2a). Its defining property is that **every write that expresses user intent is cryptographically authorized by a biometric verification**, and the server enforces this, not the UI.
 
 In Revision 2 that authorization is a fresh biometric match for every gated action, with one bounded and always-visible exception. A follow-up text message in a 1:1 chat may be sent under a short delegation from the previous biometrically verified message (the grace period, §5.6).
 
@@ -42,10 +64,10 @@ The core design decisions are:
 
 1. **Biometrics stay on the device.** Pulse never collects, transmits or stores fingerprints, face images or templates. The OS matches the biometric inside secure hardware (Secure Enclave, TEE or StrongBox). A successful match releases one signature from a non-exportable, hardware-bound P-256 key, the Action Signing Key (ASK).
 2. **Every gated write carries an Action Assertion.** This is a signature over a canonical description of the exact action: type, target, content hash, server-issued single-use challenge and timestamp.
-   - Seven action types are signed by the ASK after a biometric match: `MESSAGE_SEND`, `POST_CREATE`, `POST_EDIT`, `COMMENT_CREATE`, `REACTION_SET`, `CALL_PLACE` and `CALL_ANSWER`.
-   - An eighth, `MESSAGE_SEND_GRACE`, is signed by an ephemeral Grace Key that an ASK-signed anchor message delegated to. It carries a weaker meaning, stated below.
+   - Three action types are signed by the ASK after a biometric match: `MESSAGE_SEND`, `CALL_PLACE` and `CALL_ANSWER`.
+   - A fourth, `MESSAGE_SEND_GRACE`, is signed by an ephemeral Grace Key that an ASK-signed anchor message delegated to. It carries a weaker meaning, stated below.
 3. **A dedicated Biometric Attestation Verifier (BAV) sits on the synchronous write path.** No write service can commit a gated action without a BAV-verified assertion, and the path fails closed. The data model enforces this with non-null references to the assertion record.
-4. **A session token alone is read-only, and a handle alone is nothing.** A stolen token, a scripted client or an unlocked phone in the wrong hands cannot create content. A token cannot produce a grace message either, because the Grace Key never leaves the device. A phone number or email OTP opens only an onboarding-scope session, which can neither read nor write (§6.3).
+4. **A session token alone is read-only, and a handle alone is nothing.** A stolen token, a scripted client or an unlocked phone in the wrong hands cannot send a message or place a call. A token cannot produce a grace message either, because the Grace Key never leaves the device. A phone number or email OTP opens only an onboarding-scope session, which can neither read nor write (§6.3).
 5. **Assertions can be verified by third parties.** Recipients' clients verify every message, grace chain and call offer or answer independently against the sender's device ledger and the key-transparency log. A compromised server cannot forge user actions without detection.
 6. **Server-side face matching is rejected for action authorization.** It is weaker against deepfakes, creates GDPR Art. 9 and BIPA liability, and adds nothing the hardware-key design lacks. It is considered only as an opt-in recovery signal (§4.8).
 7. **Calls are biometric at both ends.** The caller signs `CALL_PLACE` and every callee signs `CALL_ANSWER`. Media is end-to-end encrypted with SFrame under keys that can only be derived from values inside those two signatures. TURN relays and the SFU cannot decrypt it (§18).
@@ -81,28 +103,33 @@ These residual risks are listed in §3, §5.6.6, §6.16, §17.4, §18.15, §19.1
 
 ### 2.2 Social network
 
-- Profiles, a friend graph (mutual) and a follow graph (asymmetric).
-- Posts (text and media), comments (threaded one level deep) and reactions.
-- A ranked news feed, groups, pages and notifications (push and in-app).
+Removed in Revision 3 (social feed dropped). It is replaced by Contacts (§2.2a).
+
+### 2.2a Contacts
+
+- A private, per-account **Contacts** list stored server-side and visible only to its owner (§10.5a, §11.6a).
+- Save, edit and delete contacts; save a contact from a chat; import from the Contact Picker API (Android Chrome) or from a `.vcf` / `.csv` file.
+- Exact-match discovery of which contacts are on Pulse (E.164 numbers only, capped and rate-limited, §11.6a).
+- Contacts are not a social graph. Adding someone never notifies them and grants them nothing.
+- Minimal profiles (display name, @username) exist only so chats can be addressed.
 
 ### 2.3 Which actions are biometric-gated
 
 | Action | Action type | Gated? |
 |---|---|---|
 | Send a 1:1 or group message (any content type) | `MESSAGE_SEND` | **Yes** |
-| Create a post (profile, group or page) | `POST_CREATE` | **Yes** |
-| Edit a post | `POST_EDIT` | **Yes** |
-| Write a comment or reply | `COMMENT_CREATE` | **Yes** |
-| Set, change or remove a reaction | `REACTION_SET` (`reaction: null` means remove) | **Yes** |
+| Place a call / answer a call | `CALL_PLACE` / `CALL_ANSWER` (§18) | **Yes** |
+| Follow-up 1:1 text in a grace window | `MESSAGE_SEND_GRACE` (§5.6) | Delegated from a biometric anchor |
+| Reaction to a message | Sent as an encrypted `MESSAGE_SEND` | **Yes** |
 | Typing indicators, read and delivery receipts, presence | n/a | No. These are automatic signals, not expressed intent. They require a session only. |
-| Reads (feed, profiles, message sync) | n/a | No. Session only. |
-| Deleting own post, comment or message | n/a | No. Session only, soft-deleted with a 30-day restore and rate-limited. |
-| Friend or follow requests, profile edits, group administration | n/a | Session only in the MVP. The assertion envelope is versioned so new action types can be added later. |
+| Reads (profiles, contacts, message sync) | n/a | No. Session only. |
+| Deleting own message | n/a | No. Session only; an E2EE control message (§17.9). |
+| Contact list edits, imports and discovery, chat requests, blocks, profile edits, group administration other than membership | n/a | Session only in the MVP. The assertion envelope is versioned so new action types can be added later. |
 | Enrolling or revoking devices, account recovery | n/a | Requires a signature from an existing enrolled credential, or the recovery flow. |
 
 ### 2.4 Non-functional targets
 
-- Design target is 100M DAU, with a peak of about 60k gated writes per second (dominated by `MESSAGE_SEND` and `REACTION_SET`).
+- Design target is 100M DAU, with a peak of about 60k gated writes per second (dominated by `MESSAGE_SEND`).
 - BAV verification p99 ≤ 15 ms.
 - Latency added by the authorization protocol, excluding sensor time, is ≤ 1 network round trip, and 0 when challenges are pre-fetched.
 - The gated write path fails closed: if the BAV is unavailable, writes are rejected and never waved through.
@@ -115,11 +142,11 @@ These residual risks are listed in §3, §5.6.6, §6.16, §17.4, §18.15, §19.1
 
 | # | Threat | Attack | Mitigations | Residual risk |
 |---|---|---|---|---|
-| T1 | **Stolen unlocked phone** | A thief opens Pulse and tries to message, post or react as the owner. | Every gated write needs a signature from a key whose use requires a biometric match *for each signature*. There is no passcode fallback (`.biometryCurrentSet` on iOS, `AUTH_BIOMETRIC_STRONG` only on Android). A thief who knows the passcode and adds their own biometric **invalidates the key** in the OS, which forces re-enrollment (T7). | The thief can read content on screen. Mitigated by an optional app lock, by remote device revocation and by the session-only deletes being soft and restorable (30 days). |
+| T1 | **Stolen unlocked phone** | A thief opens Pulse and tries to message or call as the owner. | Every gated write needs a signature from a key whose use requires a biometric match *for each signature*. There is no passcode fallback (`.biometryCurrentSet` on iOS, `AUTH_BIOMETRIC_STRONG` only on Android). A thief who knows the passcode and adds their own biometric **invalidates the key** in the OS, which forces re-enrollment (T7). | The thief can read content on screen. Mitigated by an optional app lock, and by remote device revocation. |
 | T2 | **Stolen session token** | The token is exfiltrated by malware, a proxy or logs and replayed from the attacker's machine. | The token grants read scope only. Writes need an Action Assertion from a hardware key the attacker does not hold. Tokens are also sender-constrained: each request carries a DPoP-style proof from a non-biometric device key. | Read access until the token expires (15-minute access tokens with rotating refresh). |
 | T3 | **Malicious client or API scripting** | A modified app, a bot farm or a script calls write endpoints directly. | Enforcement is server-side: no valid assertion, no write. The signing key is non-exportable. On Android, key attestation proves the key is hardware-backed and biometric-gated per use. On iOS, App Attest proves a genuine app instance on a genuine device. Signing cannot be automated because the secure hardware demands a live biometric match for each signature. | A user can still operate their own account quickly by hand. Covered by rate limits and abuse controls. |
 | T4 | **Replay** | A captured assertion is resubmitted, or reused for a different target or content. | The challenge is single-use and consumed atomically. It is bound to user and credential and expires after 120 seconds. The signature covers action type, target, content hash and timestamp. The server *recomputes* the canonical payload from the actual request. `challenge_id` is unique in `action_assertions`, and `client_action_id` gives idempotent retries. | None of practical significance. |
-| T5 | **Compromised server or insider** | An attacker with backend access fabricates posts or messages, or substitutes a user's public key. | The server holds no signing keys, so it cannot produce valid assertions. Credential public keys are published in an append-only **key-transparency log**, which clients audit for their own account and check for peers. Recipients' clients verify assertions independently. Message content is E2EE. | The server can drop or withhold content (denial of service). A key substitution is detectable but not preventable in real time. |
+| T5 | **Compromised server or insider** | An attacker with backend access fabricates messages or calls, or substitutes a user's public key. | The server holds no signing keys, so it cannot produce valid assertions. Credential public keys are published in an append-only **key-transparency log**, which clients audit for their own account and check for peers. Recipients' clients verify assertions independently. Message content is E2EE. | The server can drop or withhold content (denial of service). A key substitution is detectable but not preventable in real time. |
 | T6 | **Deepfake or presentation attack on face recognition** | A photo, mask, replayed video or injected synthetic stream is used. | No face image is ever sent to Pulse, so there is no remote camera pipeline to inject into. Matching is done by OS sensors with hardware anti-spoofing (Face ID depth and attention detection, Android **Class 3** biometrics only). Class 2 ("convenience") face unlock cannot release Keystore keys and is therefore unusable for Pulse. | Vendor sensor flaws. Mitigated by an attestation-based device and patch-level policy that lets us block vulnerable models. |
 | T7 | **Account takeover** | SIM swap, phishing of login credentials or social-engineered recovery, followed by enrolling the attacker's device. | Login alone never grants write capability. Enrolling a new credential requires approval signed by an existing enrolled credential. Without one, recovery imposes a 72-hour cooling-off period, notifies all devices and contacts' clients ("security code changed"), and exposes the new key in the transparency log. | A patient attacker who also controls every notification channel. Mitigated by recovery contacts or opt-in identity verification (§4.8). |
 | T8 | **Compromised device OS** (root, jailbreak, malware) | Malware changes the payload between what the user sees and what gets signed, or phishes a biometric prompt. | Android attestation gives verified-boot state and patch level, backed by Play Integrity. iOS has App Attest. Devices that fail are refused. The prompt shows an action summary. The secure hardware still requires a real biometric for each signature, so malware can hijack only one action per genuine touch. | **Not fully solvable.** A rooted device can lie to its user. Accepted and documented. |
@@ -201,10 +228,10 @@ An Action Assertion is the canonical action payload plus the signature and metad
 ```json
 {
   "v": 1,
-  "action_type": "COMMENT_CREATE",
+  "action_type": "MESSAGE_SEND",
   "actor_id": "usr_01HZX3Q9",
   "credential_id": "cred_01HZX4AB",
-  "target": { "type": "post", "id": "pst_01J0A7KM" },
+  "target": { "type": "conversation", "id": "cnv_01J0A7KM" },
   "content_hash": "sha256:9f2c…e1",
   "challenge_id": "chl_01J0B2XY",
   "challenge": "b64url(32 random bytes)",
@@ -216,9 +243,9 @@ An Action Assertion is the canonical action payload plus the signature and metad
 
 | Field | Meaning |
 |---|---|
-| `action_type` | One of `MESSAGE_SEND`, `POST_CREATE`, `POST_EDIT`, `COMMENT_CREATE`, `REACTION_SET`. |
-| `target` | `MESSAGE_SEND`: the conversation. `POST_CREATE`: the destination timeline, group or page. `POST_EDIT`: the post. `COMMENT_CREATE`: the post or parent comment. `REACTION_SET`: the post, comment or message. |
-| `content_hash` | SHA-256 of the **exact content bytes submitted to the server**. For plaintext content this is the canonical content object (text, media object digests, visibility). For E2EE messages it is the hash of the **ciphertext envelope**, so the server verifies the binding without reading content. For `REACTION_SET` it is the hash of `{"reaction":"love"}` or `{"reaction":null}`. |
+| `action_type` | One of `MESSAGE_SEND`, `CALL_PLACE`, `CALL_ANSWER` (`MESSAGE_SEND_GRACE` uses its own payload, §5.6.3). |
+| `target` | `MESSAGE_SEND` and `CALL_PLACE`: the conversation. `CALL_ANSWER`: the call. |
+| `content_hash` | SHA-256 of the **exact content bytes submitted to the server**. For messages it is the hash of the Sealed Content `C` (the ciphertext envelope), so the server verifies the binding without reading content. For calls it is defined in §18.3. |
 | `challenge_id`, `challenge` | The server-issued single-use nonce. |
 | `client_action_id` | A UUIDv7 used as the idempotency key for retries. |
 | `client_ts` | Client time in milliseconds. Must be within ±90 seconds of server time. |
@@ -233,7 +260,7 @@ digest = SHA-256( "PULSE-AA-v1" ‖ 0x00 ‖ JCS(payload) )
 - **iOS and Android:** `signature = ECDSA-P256-SHA256(digest)`, produced only after the biometric prompt succeeds.
 - **WebAuthn:** `navigator.credentials.get` is called with `challenge = digest` and `userVerification: "required"`. The authenticator signs `authenticatorData ‖ SHA-256(clientDataJSON)`. The assertion carries `authenticator_data` and `client_data_json` alongside the signature.
 
-**Prompt content.** The OS prompt's reason string summarizes the action, for example "Send to Maya: 'On my way…'" or "React ❤️ to Sam's post", so the user approves a specific action and not a generic "Verify".
+**Prompt content.** The OS prompt's reason string summarizes the action, for example "Send to Maya: 'On my way…'" or "Video call Sam", so the user approves a specific action and not a generic "Verify".
 
 ### 4.5 Protocol flow
 
@@ -314,7 +341,7 @@ Detailed in the UX section; summarized here.
 
 ### 5.1 Design goal and what changed in Revision 2
 
-Revision 1 stated an absolute rule: no gated write is accepted unless a biometric verification authorized that exact action. Revision 2 keeps that rule for `POST_CREATE`, `POST_EDIT`, `COMMENT_CREATE`, `REACTION_SET` and for `MESSAGE_SEND` in groups. By product-owner decision it adds **one bounded exception**: the Continuous Chat Grace Period for 1:1 chats (§5.6).
+Revision 1 stated an absolute rule: no gated write is accepted unless a biometric verification authorized that exact action. Revision 2 keeps that rule for `CALL_PLACE`, `CALL_ANSWER` and for `MESSAGE_SEND` in groups. By product-owner decision it adds **one bounded exception**: the Continuous Chat Grace Period for 1:1 chats (§5.6).
 
 The UX goal is otherwise unchanged: make the check cheap, not rarer. The grace period is the only place where the check becomes rarer. It is designed so that the exception is small, enforced by the server, verifiable by the recipient, and always visible.
 
@@ -371,10 +398,10 @@ Strict signing remains the path for every anchor message and every non-grace act
 
 1. **Challenge pool.** The WebSocket gateway keeps up to 4 unused one-time challenges per active device. Each is single-use, bound to the credential, and subject to the TTL in §4. A write costs zero extra round trips before the prompt. The pool refills after each use and is flushed on backgrounding.
 2. **Prepare before prompting.** The client canonicalizes, seals (§7) and hashes the payload before showing the prompt. After the match, only the signature and one request remain.
-3. **The send button is the prompt.** Tapping Send, Post, Comment or a reaction immediately opens the OS biometric sheet, with no intermediate confirmation dialog.
+3. **The send button is the prompt.** Tapping Send, Call or Answer immediately opens the OS biometric sheet, with no intermediate confirmation dialog.
    - Android: `BiometricPrompt` with a `CryptoObject` wrapping the `Signature`, `setAllowedAuthenticators(BIOMETRIC_STRONG)`, and no `DEVICE_CREDENTIAL`.
    - iOS: a fresh `LAContext` per signature with `touchIDAuthenticationAllowableReuseDuration = 0`, invalidated after use. This is unchanged by grace, because grace never reuses an `LAContext`.
-4. **Prompt text names the action.** Example: "React ❤️ to Sam's post". When the signature will also open a grace window, the text says so: "Send to Maya: 'On my way…' · starts quick-send (5 messages, 60 s)". The text is supplied by the app, so it is a usability aid and not a trusted display.
+4. **Prompt text names the action.** Example: "Send ❤️ reaction to Sam". When the signature will also open a grace window, the text says so: "Send to Maya: 'On my way…' · starts quick-send (5 messages, 60 s)". The text is supplied by the app, so it is a usability aid and not a trusted display.
 5. **Optimistic UI is local only.** A pending item renders in an "awaiting verification" style and is not visible to anyone else until the server accepts its assertion.
 6. **Failure handling.**
    - A failed or cancelled prompt leaves the content as a draft, and nothing is sent.
@@ -393,35 +420,28 @@ A batch Action Assertion extends the canonical payload of §4.4. The signed hash
   "v": 1,
   "challenge": "b64url(32B)",
   "credential_id": "cred_01HV…",
-  "timestamp": "2025-06-01T14:02:11.412Z",
+  "client_ts": 1767225600123,
   "actions": [
-    {"action_type": "REACTION_SET", "target_id": "post_81f…", "content_hash": "sha256:…", "nonce": "…"},
-    {"action_type": "REACTION_SET", "target_id": "post_c20…", "content_hash": "sha256:…", "nonce": "…"}
+    {"action_type": "MESSAGE_SEND", "target": {"type": "conversation", "id": "cnv_81f…"}, "content_hash": "sha256:…", "nonce": "…"},
+    {"action_type": "MESSAGE_SEND", "target": {"type": "conversation", "id": "cnv_c20…"}, "content_hash": "sha256:…", "nonce": "…"}
   ]
 }
 ```
 
 | Rule | Value (default) | Rationale |
 |---|---|---|
-| Batchable types | `REACTION_SET`, and `MESSAGE_SEND` from the outbox only | Posts, edits and comments are always signed singly. |
+| Batchable types | `MESSAGE_SEND` from the offline outbox only | Online messages and calls are always signed singly. |
 | Max items | 10 | The list must fit in a reviewable sheet. |
 | Composition rule | Every item exists before the prompt opens, and the list is frozen when it opens | This is the difference from a window. |
-| Max pending age | 60 s for reactions, then silently dropped. Outbox messages persist as drafts. | A stale like no longer reflects intent. |
+| Max pending age | Outbox messages persist as drafts until committed or discarded. | Nothing is sent that the user did not see listed. |
 | Server semantics | The BAV verifies one signature. Each item is authorized, rate-limited and persisted independently, with per-item results. | One blocked target must not fail the rest. |
 | Audit | One `action_assertions` row per item, sharing `assertion_id` plus `batch_index` | Every write maps to a signature. |
 | Interaction with grace | A batch assertion can **never** be a grace anchor, and `MESSAGE_SEND_GRACE` can never appear in a batch | The two relaxations must not compound. |
 
-**Likes and reactions.**
-- A tap marks the reaction as pending, shown as an outlined icon.
-- The batch commits at the first of: 4 s of idle time, 10 pending items, or leaving the screen.
-- The prompt reads "Confirm 6 reactions" and can be expanded to show the list.
-- A long-press "react now" commits immediately.
-- Removing a reaction is gated the same way.
-- Reactions, including message reactions inside a 1:1 chat with an active grace window, are never covered by grace.
-
 **Messages.**
 - Online, each message is signed individually, or sent under grace where §5.6 allows.
 - An album or a message with attachments is one action and always takes a biometric prompt.
+- Message reactions are ordinary `MESSAGE_SEND` messages, are signed singly, and are never covered by grace.
 - Messages composed offline queue unsigned and are committed on reconnect with one prompt: "Send 3 queued messages". There is no grace while offline.
 
 ### 5.5 Accessibility and the "exclusively biometric" rule
@@ -656,7 +676,7 @@ Three chain-breakers (backgrounding, leaving the chat, clock jump) rely on the g
 | Scenario | Revision 1 | Revision 2 with grace |
 |---|---|---|
 | **Phone snatched while unlocked, no active window** | No writes | No writes. The thief cannot start a chain, because that needs a biometric. |
-| **Phone snatched mid-conversation with a window active** | No writes | Up to the remaining grace messages (at most Y), text only, to that one recipient, within the remaining seconds (at most X), while the chat stays in the foreground. Leaving the chat, or the screen locking, ends it. No other chat, post, comment, reaction, media, device or settings change is possible, and the chain cannot be extended. |
+| **Phone snatched mid-conversation with a window active** | No writes | Up to the remaining grace messages (at most Y), text only, to that one recipient, within the remaining seconds (at most X), while the chat stays in the foreground. Leaving the chat, or the screen locking, ends it. No other chat, call, media, device or settings change is possible, and the chain cannot be extended. |
 | **Stolen session token on another machine** | Read only | Read only. No GK, and the wrong connection. |
 | **In-app malware or a hooked client (T8)** | One hijacked action per genuine touch | One hijacked action per touch, plus up to Y injected text messages to the same conversation within X, which the user may notice in the thread |
 | **Compromised server** | Cannot forge | Cannot forge. It holds no GK, and cannot fabricate a grant without the ASK. It can end chains early. It cannot loosen the recipient's policy without the recipient's clients rejecting the result. |
@@ -730,14 +750,14 @@ These sections must be updated in Revision 2 for consistency with §5.6:
 
 | Section | Change |
 |---|---|
-| §1 | Guarantee wording as given in §5.1. Decision 2 lists `MESSAGE_SEND_GRACE` as a sixth action type, with its weaker meaning. |
+| §1 | Guarantee wording as given in §5.1. Decision 2 lists `MESSAGE_SEND_GRACE` as a gated action type of its own (delegated, not biometric-signed per action), with its weaker meaning. |
 | §2.3 | New row: follow-up 1:1 text message in a grace window, `MESSAGE_SEND_GRACE`, gated by delegation and not by a fresh biometric. |
 | §3 (T1, T3, T8, T9) | Residual-risk cells updated per §5.6.6. |
 | §4.1 principle 2, §4.4, §4.6 | Principle 2 gains the grace exception. The payload gains the optional `grace` object. The checklist gains the §5.6.4 path. |
 | §6.4 | `GRACE_POLICY_SET` added as a management assertion. |
 | §7.3 | Recipient checks from §5.6.3. |
 | §10, §11 | `anchor_assertion_id` and `grace_index` columns. Grace policy record. `grace.end` frame. Error codes `GRACE_NOT_ACTIVE`, `GRACE_EXPIRED`, `GRACE_LIMIT_REACHED`, `GRACE_CHAIN_BROKEN` and `GRACE_POLICY_CHANGED`, all with the client behaviour "prompt and resend as `MESSAGE_SEND`". |
-| §14.2, §16 | The activity log separates grace messages. Open question 1 is closed for 1:1 chat and stays open for reactions. A new risk is added: "grace normalizes unverified sending and creates pressure to extend it to groups or raise the maximums". |
+| §14.2, §16 | The activity log separates grace messages. Open question 1 is closed for 1:1 chat. A new risk is added: "grace normalizes unverified sending and creates pressure to extend it to groups or raise the maximums". |
 
 ## 6. Device Onboarding, Session Management & Recovery
 
@@ -792,7 +812,7 @@ An OTP therefore filters out unsophisticated remote attackers and prompt-spammin
 
 **Recommendation:**
 
-1. An OTP is required to open any onboarding attempt. Success yields an **onboarding-scope session**, which can run enrollment, show its own status and cancel itself. It cannot read the feed, profiles, contacts or anything else. This is tighter than Revision 1, where a logged-in session had read scope, so a SIM swap alone no longer gives read access to friends-only content.
+1. An OTP is required to open any onboarding attempt. Success yields an **onboarding-scope session**, which can run enrollment, show its own status and cancel itself. It cannot read profiles, contacts or anything else. This is tighter than Revision 1, where a logged-in session had read scope, so a SIM swap alone no longer gives read access to contacts or conversations.
 2. Channel policy:
    - With an existing device approving (flows A and B), one OTP on any verified handle. Email is the default where one is verified, because of cost.
    - With no credential left (flow C), an OTP on **every** verified handle. An attacker must then compromise both the number and the mailbox, but the code remains necessary and never sufficient.
@@ -833,8 +853,8 @@ The model as proposed is that logging in on a second device automatically logs o
 
 | Role | What it is | Cap | Powers |
 |---|---|---|---|
-| **Primary** | One phone with an ASK | Exactly 1 | Signs the five action types. It is the only role that can link devices instantly, transfer the primary role, change handles and recovery contacts, and export a §19 backup. |
-| **Linked signing device** | A tablet or second phone with its own ASK, or a biometric FIDO2 security key (§5.5) | Up to 3 | Signs the five action types. It can veto pending onboarding, freeze the account and revoke a device, including a lost primary. It can sponsor a primary replacement, but only with a hold (flow B). It cannot link devices or change security settings. |
+| **Primary** | One phone with an ASK | Exactly 1 | Signs all gated action types. It is the only role that can link devices instantly, transfer the primary role, change handles and recovery contacts, and export a §19 backup. |
+| **Linked signing device** | A tablet or second phone with its own ASK, or a biometric FIDO2 security key (§5.5) | Up to 3 | Signs all gated action types. It can veto pending onboarding, freeze the account and revoke a device, including a lost primary. It can sponsor a primary replacement, but only with a hold (flow B). It cannot link devices or change security settings. |
 | **Companion** | A web or desktop session with E2EE keys and no ASK | Up to 4 | Composes actions, and the primary or a linked device signs them (§4.2). It holds no authority. It is linked and unlinked from the primary. |
 
 Rules:
@@ -868,15 +888,15 @@ stateDiagram-v2
     REVOKED --> [*]
 ```
 
-The states `HOLD` and `PROBATION` are new. `QUARANTINED` from §10.1 is removed, and `HOLD` replaces it. The BAV accepts the five action types from `ACTIVE` and `PROBATION` credentials. It accepts management assertions that grant anything from `ACTIVE` credentials only.
+The states `HOLD` and `PROBATION` are new. `QUARANTINED` from §10.1 is removed, and `HOLD` replaces it. The BAV accepts all gated action types from `ACTIVE` and `PROBATION` credentials. It accepts management assertions that grant anything from `ACTIVE` credentials only.
 
 **What a device can do in each state:**
 
 | Capability | PENDING / HOLD | PROBATION | ACTIVE |
 |---|---|---|---|
-| Read feed, profiles, conversations list | No (onboarding scope only) | Yes | Yes |
+| Read profiles, contacts, conversations list | No (onboarding scope only) | Yes | Yes |
 | Appear in delivery sets and publish E2EE keys (§17.6) | No | Yes | Yes |
-| Sign the five action types | No | Yes. After flows B and C, the rate limits are 25% of §14.1 and first contact with non-contacts is blocked. | Yes |
+| Sign gated action types | No | Yes. After flows B and C, the rate limits are 25% of §14.1 and first contact with non-contacts is blocked. | Yes |
 | Receive a history transfer or import a §19 backup | No | Yes | Yes |
 | Export a §19 backup | No | No | Primary only |
 | Link a device, transfer the primary role, approve recovery for a contact | No | No | Per role (§6.5) |
@@ -1087,7 +1107,7 @@ Management assertions use the Action Assertion envelope of §11.2 with a `mgmt_t
 - `RECOVERY_ATTEST`
 - `UNFREEZE`
 
-They are not among the five gated action types.
+They are not among the four gated action types (`MESSAGE_SEND`, `MESSAGE_SEND_GRACE`, `CALL_PLACE`, `CALL_ANSWER`).
 
 | Endpoint |Auth | Purpose |
 |---|---|---|
@@ -1296,10 +1316,10 @@ The server learns nothing beyond what any E2EE relay already sees: sender, conve
 - **Cancelled prompts cost nothing.** No ratchet or MLS generation is consumed before the signature exists.
 - **Plaintext binding.** `commit` is inside `C`, so the signature transitively commits to the plaintext even though the AEAD is not key-committing. The sender cannot show different plaintexts to different recipients under one assertion. A recipient can prove an abuse report by revealing `P` and `r`.
 - **Media and voice notes.** Blobs are encrypted on the client and uploaded ungated, and are invisible until referenced. Their keys and hashes sit inside `P`, so the biometric signature covers them.
-- **Message reactions.** These are REACTION_SET with `target_id = message_id` and use the same sealing envelope, with the capsule sent over the conversation's existing ratchet or MLS group. In a batch (§5.4), each item has its own `C` and `content_hash`.
+- **Message reactions.** These are ordinary `MESSAGE_SEND` messages whose plaintext references the target message, and use the same sealing envelope, with the capsule sent over the conversation's existing ratchet or MLS group.
 - **Offline outbox.** Queued messages are sealed at compose time. Their capsules are encrypted only after the batch signature on reconnect.
 
-**Scope.** This envelope applies to E2EE conversations. Public posts and comments are not end-to-end encrypted, so their `content_hash` is taken over the canonical plaintext payload, and the server can check it directly.
+**Scope.** This envelope applies to every conversation; since Revision 3 Pulse has no plaintext user content.
 
 ### 7.3 Recipient-side verification
 
@@ -1346,13 +1366,13 @@ A message that fails any check is dropped and reported, and is never shown as un
 
 ### 8.1 Architectural principles
 
-1. **The biometric check is a server-side write precondition, not a UI feature.** No code path can persist a `MESSAGE_SEND`, `POST_CREATE`, `POST_EDIT`, `COMMENT_CREATE` or `REACTION_SET` without a verified, single-use Action Assertion. This is enforced at three independent layers:
+1. **The biometric check is a server-side write precondition, not a UI feature.** No code path can persist a `MESSAGE_SEND`, `MESSAGE_SEND_GRACE`, `CALL_PLACE` or `CALL_ANSWER` without a verified, single-use Action Assertion. This is enforced at three independent layers:
    - **Edge:** the API Gateway and WebSocket Gateway reject any intent-write request that lacks an Action Assertion envelope, before it reaches a domain service.
    - **Domain service:** the owning service recomputes the canonical payload hash from the request it is about to execute. It then calls the Biometric Attestation Verifier (BAV) with `VerifyAndConsume`. The client's claimed hash is never trusted.
    - **Storage:** every intent-bearing row has a non-null `assertion_id`. The domain services' database roles have no `UPDATE` rights on content columns outside the assertion-carrying stored procedures and prepared statements.
 2. **BAV is the only component that says "yes".** It is small, stateless apart from its stores, written in a memory-safe language, and deployed in its own namespace and account. It fails closed: if BAV or the challenge store is unavailable, writes are rejected and reads continue.
 3. **The server is untrusted for content and for authorship.** Message content is end-to-end encrypted. Action Assertions are forwarded to recipients so clients can verify authorship themselves; a compromised server cannot forge a message that carries a valid assertion.
-4. **Reads and writes are separated.** Reads (feed, timelines, history sync) never touch BAV. Only the write path pays the verification cost, which is one P-256 signature verification and two store round-trips.
+4. **Reads and writes are separated.** Reads (conversation lists, contacts, queue sync) never touch BAV. Only the write path pays the verification cost, which is one P-256 signature verification and two store round-trips.
 
 ### 8.2 High-level diagram
 
@@ -1379,18 +1399,17 @@ flowchart TB
     subgraph Domain["Domain services"]
         MSG["Messaging Service"]
         KEYS["E2EE Key Directory<br/>prekeys, MLS KeyPackages"]
-        POST["Post / Comment / Reaction Service"]
-        GRAPH["Social Graph Service"]
-        FEED["Feed Service"]
+        CONTACTS["Contacts Service"]
+        REL["Relationship Service"]
         MEDIA["Media Service"]
         NOTIF["Notification Service"]
         ABUSE["Abuse / Risk Service"]
     end
 
     subgraph Data["Data plane"]
-        PG[("PostgreSQL<br/>users, devices, credentials,<br/>posts, comments, graph")]
-        SCY[("ScyllaDB<br/>messages, reactions,<br/>action_assertions")]
-        REDIS[("Redis Cluster<br/>challenges, presence,<br/>feed cache, rate limits")]
+        PG[("PostgreSQL<br/>users, devices, credentials,<br/>contacts, blocks")]
+        SCY[("ScyllaDB<br/>message queue,<br/>action_assertions")]
+        REDIS[("Redis Cluster<br/>challenges, presence,<br/>rate limits")]
         KAFKA{{"Kafka"}}
         S3[("S3 object storage")]
         AUDIT[("Audit archive<br/>S3 Object Lock + ClickHouse")]
@@ -1406,15 +1425,13 @@ flowchart TB
     CDN -. media GET .-> S3
 
     APIGW --> AUTH
-    APIGW --> POST
-    APIGW --> GRAPH
-    APIGW --> FEED
+    APIGW --> CONTACTS
+    APIGW --> REL
     APIGW --> MEDIA
     APIGW --> KEYS
     WSGW --> MSG
 
     MSG -- VerifyAndConsume --> BAV
-    POST -- VerifyAndConsume --> BAV
     AUTH -- IssueChallenge --> BAV
     BAV --> REDIS
     BAV --> SCY
@@ -1425,19 +1442,14 @@ flowchart TB
 
     MSG --> SCY
     MSG --> REDIS
-    POST --> PG
-    POST --> SCY
-    GRAPH --> PG
-    FEED --> REDIS
-    FEED --> GRAPH
+    CONTACTS --> PG
+    REL --> PG
     MEDIA --> S3
     KEYS --> PG
 
     MSG --> KAFKA
-    POST --> KAFKA
     BAV --> KAFKA
-    GRAPH --> KAFKA
-    KAFKA --> FEED
+    REL --> KAFKA
     KAFKA --> NOTIF
     KAFKA --> ABUSE
     KAFKA --> AUDIT
@@ -1456,10 +1468,10 @@ flowchart TB
 | **Biometric Attestation Verifier (BAV)** | Issues single-use challenges. Verifies Action Assertions: signature against the enrolled public key, UV flag, signature counter where available, nonce freshness, expiry, credential status, and payload binding against the hash recomputed by the caller. Atomically consumes the challenge, writes the `action_assertions` record, and emits an audit event. Also verifies attestation chains at enrollment. | `action_challenges` (Redis), `action_assertions` (ScyllaDB) | Internal gRPC only, with mTLS and an allowlist of caller identities. It has no public route. p99 target is under 15 ms. |
 | **Messaging Service** | Accepts encrypted envelopes; recomputes the ciphertext hash; calls BAV; persists; fans out to recipient devices via the WebSocket Gateway or push. Handles delivery and read receipts, typing indicators and the offline queue. | `conversations`, `conversation_members`, `messages` | It never sees plaintext. It stores the compact Action Assertion next to the ciphertext and forwards it so recipients can verify the "biometrically verified" badge locally. Receipts and typing indicators are not intent writes and need no assertion. |
 | **E2EE Key Directory** | Stores identity keys, signed prekeys and one-time prekeys (Signal) and MLS KeyPackages; key-transparency log. | Key bundles | Each device's E2EE identity key is cross-signed by its biometric-bound credential at enrollment. This links the two key hierarchies. |
-| **Post / Comment / Reaction Service** | CRUD for posts, comments and reactions. Canonicalizes content, computes `content_hash`, calls BAV, writes the row with its `assertion_id`, and emits events. | `posts`, `post_revisions`, `comments`, `reactions` | Edits create a new revision with its own assertion. |
-| **Social Graph Service** | Friend requests, follows, blocks, group and page membership; answers "can A see or write to B?". | `friendships`, `follows`, `blocks` | Domain services consult it for authorization before they call BAV. |
-| **Feed Service** | Hybrid fan-out: fan-out-on-write for authors with fewer than 10k followers, fan-out-on-read for larger accounts. Ranking; per-user timeline cache. | Timeline cache (Redis), feed index | Read-only with respect to user intent. Consumes Kafka. |
-| **Media Service** | Pre-signed upload URLs; malware scanning and transcoding for public media; opaque encrypted blobs for E2EE media. | Media metadata, S3 | Media is uploaded first. Its SHA-256 is included in the `content_hash` of the action that references it, so the biometric signature covers the media. |
+| **Contacts Service** (Revision 3) | Owner-only contact list CRUD, imports and exact-match discovery (§10.5a, §11.6a). | `contacts` | Session only; never notifies the contact; respects blocks. |
+| **Relationship Service** | Blocks, chat requests (message-request acceptance) and group membership; answers "may A message or call B?". | `blocks`, conversation acceptance flags | Domain services consult it for authorization before they call BAV. |
+| ~~Feed Service~~ | Removed in Revision 3 (social feed dropped). | | |
+| **Media Service** | Pre-signed upload URLs; opaque encrypted blobs for E2EE media only (there is no public media). | Media metadata, S3 | Media is uploaded first. Its SHA-256 is included in the `content_hash` of the action that references it, so the biometric signature covers the media. |
 | **Notification Service** | Consumes events; applies preferences and collapsing; delivers via APNs, FCM, Web Push or in-app socket. | Notification inbox | E2EE message pushes carry only a wake-up; the client fetches and decrypts. |
 | **Abuse / Risk Service** | Spam and automation detection (velocity, graph anomalies, device reputation). Feeds a risk score to BAV, which can refuse challenge issuance or require re-attestation. | Risk features | Biometric proof shows that a human approved the action. It does not show that the action is benign. |
 | **Audit pipeline** | Kafka → S3 Object Lock (WORM, hash-chained batches) → ClickHouse for investigation queries. | Audit archive | Stores assertion metadata and hashes only. It holds no content and no biometric data. |
@@ -1486,17 +1498,17 @@ BAV's audit record is written in step 3, before the domain row exists. If step 4
 | **Shared client core** | **Rust** crate exposed through UniFFI (iOS, Android) and WASM (web). It contains canonical payload encoding, hashing, libsignal, OpenMLS and assertion verification for the badge. | One implementation of canonicalization on all platforms removes signature mismatches. The same crate is linked into BAV. |
 | **Web client** | TypeScript, React, WebAuthn (`userVerification: "required"`), device-bound platform authenticators. | WebAuthn is the only viable biometric-bound key API on the web. |
 | **Edge** | Cloudflare or CloudFront with WAF; **Envoy** as API Gateway. | Mature rate-limit and ext-authz filters; gRPC-native. |
-| **Backend services** | **Go** for the Gateway glue, Auth, Messaging, Post, Graph, Feed, Media and Notification services. | Good concurrency for I/O-bound services, a large hiring pool, and fast builds. |
+| **Backend services** | **Go** for the Gateway glue, Auth, Messaging, Contacts, Relationship, Call, Media and Notification services. | Good concurrency for I/O-bound services, a large hiring pool, and fast builds. |
 | **BAV** | **Rust** (tonic gRPC, `p256`/`ring`, `webauthn-rs`, an X.509 attestation parser). | BAV parses attacker-controlled CBOR, ASN.1 and X.509 on the most security-critical path, so memory safety is a requirement there. It also shares the canonicalization crate with clients. |
 | **WebSocket Gateway** | Go (`epoll`-based, e.g. `gobwas/ws`), protobuf frames. | About 1 M or more connections per node with a small memory footprint per connection. |
 | **Internal RPC** | gRPC and protobuf, mTLS with SPIFFE identities (Istio ambient or Linkerd). | Strong service identity lets BAV restrict its callers by allowlist. |
-| **External API** | REST/JSON over HTTPS for the social features; WebSocket with protobuf for messaging. | REST is simple to cache and debug. Binary frames suit ciphertext. |
-| **Relational store** | **PostgreSQL 16**, Patroni HA, partitioned by hash on `user_id`. Move to Citus when a single primary is exhausted. | Users, credentials, posts, comments and graph edges need transactions, constraints and foreign keys. The `assertion_id NOT NULL` invariant lives here. |
-| **Wide-column store** | **ScyllaDB** | Messages, reactions and assertions are append-heavy, partition-keyed and very large. Scylla provides predictable p99 latency without JVM garbage-collection tuning. Lightweight transactions give the uniqueness guarantee on challenge consumption. |
-| **Cache / ephemeral** | **Redis Cluster** 7 | Challenges (TTL 60 s, atomic `GETDEL`), presence, typing, rate-limit counters, timeline cache. |
-| **Event bus** | **Kafka** (KRaft) | Durable fan-out to Feed, Notification, Abuse and Audit; replay for rebuilds. |
+| **External API** | REST/JSON over HTTPS for account, device, contacts and call endpoints; WebSocket with protobuf for messaging. | REST is simple to cache and debug. Binary frames suit ciphertext. |
+| **Relational store** | **PostgreSQL 16**, Patroni HA, partitioned by hash on `user_id`. Move to Citus when a single primary is exhausted. | Users, credentials, contacts and blocks need transactions, constraints and foreign keys. The `assertion_id NOT NULL` invariant lives here. |
+| **Wide-column store** | **ScyllaDB** | Message queues and assertions are append-heavy, partition-keyed and very large. Scylla provides predictable p99 latency without JVM garbage-collection tuning. Lightweight transactions give the uniqueness guarantee on challenge consumption. |
+| **Cache / ephemeral** | **Redis Cluster** 7 | Challenges (TTL 60 s, atomic `GETDEL`), presence, typing, rate-limit counters, grace chain state. |
+| **Event bus** | **Kafka** (KRaft) | Durable fan-out to Notification, Abuse and Audit; replay for rebuilds. |
 | **Blob storage** | S3 and CDN; S3 Object Lock for audit. | Standard choice. WORM storage gives a tamper-evident audit trail. |
-| **Search** | OpenSearch (public posts, people, pages only). | E2EE content is never indexed server-side. |
+| **Search** | None server-side. Contact discovery is exact-match only (§11.6a). | E2EE content is never indexed server-side. |
 | **Analytics / audit query** | ClickHouse | Fast investigation queries over billions of assertion records. |
 | **Secrets and keys** | Cloud KMS backed by HSM. BAV's receipt-signing key and the attestation root pins are stored there. | Limits the damage if a single service is compromised. |
 | **Platform attestation** | Android Key Attestation and Play Integrity; Apple App Attest and DeviceCheck; WebAuthn attestation with FIDO MDS. | Shows that the key is hardware-backed and that the app binary is genuine. |
@@ -1518,7 +1530,7 @@ BAV's audit record is written in step 3, before the domain row exists. If step 4
 - IDs are UUIDv7 (time-ordered) unless noted.
 - Hashes are raw SHA-256 (`BYTEA` or `blob`, 32 bytes).
 - All timestamps are UTC.
-- Relational tables use PostgreSQL DDL. High-volume tables (`action_assertions`, `messages`, `reactions`) use ScyllaDB CQL.
+- Relational tables use PostgreSQL DDL. High-volume tables (`action_assertions`, message queue tables) use ScyllaDB CQL.
 - Cross-store references such as `assertion_id` are enforced by the write-path contract in §8.4, not by foreign keys.
 
 ### 10.1 Identity, devices and credentials (PostgreSQL)
@@ -1603,7 +1615,7 @@ CREATE TABLE action_challenges (
     device_id      UUID        NOT NULL,
     credential_id  UUID        NOT NULL,
     action_type    TEXT        NOT NULL CHECK (action_type IN
-                   ('MESSAGE_SEND','POST_CREATE','POST_EDIT','COMMENT_CREATE','REACTION_SET')),
+                   ('MESSAGE_SEND','CALL_PLACE','CALL_ANSWER')),  -- or a management type
     nonce          BYTEA       NOT NULL CHECK (octet_length(nonce) = 32),  -- CSPRNG
     session_id     UUID        NOT NULL,      -- must match the session presenting the assertion
     issued_at      TIMESTAMPTZ NOT NULL,
@@ -1621,8 +1633,8 @@ CREATE TABLE action_assertions (
     device_id        uuid,
     credential_id    uuid,
     challenge_id     uuid,
-    action_type      text,            -- MESSAGE_SEND | POST_CREATE | POST_EDIT | COMMENT_CREATE | REACTION_SET
-    target_id        text,            -- conversation_id / post_id / comment_id, etc.
+    action_type      text,            -- MESSAGE_SEND | CALL_PLACE | CALL_ANSWER | management type
+    target_id        text,            -- conversation_id / call_id
     content_hash     blob,            -- SHA-256 of canonical content (ciphertext for messages)
     payload_hash     blob,            -- SHA-256 of the canonical action payload that was signed
     client_ts        timestamp,
@@ -1719,116 +1731,58 @@ CREATE TABLE device_inbox (
 
 ### 10.4 Social content
 
-```sql
--- PostgreSQL
-CREATE TABLE posts (
-    id                 UUID PRIMARY KEY,
-    author_id          UUID        NOT NULL REFERENCES users(id),
-    container_type     TEXT        NOT NULL DEFAULT 'PROFILE'
-                       CHECK (container_type IN ('PROFILE','GROUP','PAGE')),
-    container_id       UUID,
-    visibility         TEXT        NOT NULL DEFAULT 'FRIENDS'
-                       CHECK (visibility IN ('PUBLIC','FRIENDS','GROUP','ONLY_ME')),
-    body               TEXT        NOT NULL DEFAULT '',
-    media              JSONB       NOT NULL DEFAULT '[]',  -- [{media_id, sha256, type}]
-    content_hash       BYTEA       NOT NULL,               -- over canonical(body, media hashes, visibility)
-    assertion_id       UUID        NOT NULL UNIQUE,        -- POST_CREATE assertion; also the idempotency key
-    revision           INT         NOT NULL DEFAULT 1,
-    last_edit_assertion_id UUID,                           -- latest POST_EDIT assertion
-    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-    edited_at          TIMESTAMPTZ,
-    deleted_at         TIMESTAMPTZ,
-    CHECK ((revision = 1) = (last_edit_assertion_id IS NULL))
-);
-CREATE INDEX posts_author_idx ON posts (author_id, created_at DESC) WHERE deleted_at IS NULL;
-CREATE INDEX posts_container_idx ON posts (container_type, container_id, created_at DESC);
-
--- Immutable edit history: every revision is individually biometric-authorized.
-CREATE TABLE post_revisions (
-    post_id       UUID        NOT NULL REFERENCES posts(id),
-    revision      INT         NOT NULL,
-    body          TEXT        NOT NULL,
-    media         JSONB       NOT NULL,
-    content_hash  BYTEA       NOT NULL,
-    assertion_id  UUID        NOT NULL UNIQUE,   -- POST_CREATE (rev 1) or POST_EDIT (rev > 1)
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (post_id, revision)
-);
-
-CREATE TABLE comments (
-    id                UUID PRIMARY KEY,
-    post_id           UUID        NOT NULL REFERENCES posts(id),
-    parent_comment_id UUID        REFERENCES comments(id),
-    author_id         UUID        NOT NULL REFERENCES users(id),
-    body              TEXT        NOT NULL,
-    media             JSONB       NOT NULL DEFAULT '[]',
-    content_hash      BYTEA       NOT NULL,
-    assertion_id      UUID        NOT NULL UNIQUE,   -- COMMENT_CREATE assertion
-    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deleted_at        TIMESTAMPTZ
-);
-CREATE INDEX comments_post_idx ON comments (post_id, created_at);
-```
-
-```sql
--- ScyllaDB (CQL). One reaction per user per target, by construction of the primary key.
-CREATE TABLE reactions (
-    target_type   text,            -- POST | COMMENT
-    target_id     uuid,
-    user_id       uuid,
-    reaction      text,            -- LIKE | LOVE | HAHA | WOW | SAD | ANGRY | NONE (removed)
-    assertion_id  timeuuid,        -- REACTION_SET assertion; not unique if a batched assertion covers several targets
-    updated_at    timestamp,
-    PRIMARY KEY ((target_type, target_id), user_id)
-);
-
-CREATE TABLE reaction_counts (
-    target_type text,
-    target_id   uuid,
-    reaction    text,
-    cnt         counter,
-    PRIMARY KEY ((target_type, target_id), reaction)
-);
-```
-
-Removing a reaction is a `REACTION_SET` with `reaction = 'NONE'`. It also expresses intent, so it requires an assertion. Reactions to E2EE messages are ordinary encrypted messages (`MESSAGE_SEND`) and do not use this table.
+Removed in Revision 3 (social feed dropped).
 
 ### 10.5 Social graph (PostgreSQL)
 
-```sql
--- Symmetric friendship stored once per pair.
-CREATE TABLE friendships (
-    user_low      UUID        NOT NULL REFERENCES users(id),
-    user_high     UUID        NOT NULL REFERENCES users(id),
-    status        TEXT        NOT NULL
-                  CHECK (status IN ('PENDING','ACCEPTED','DECLINED','BLOCKED')),
-    requested_by  UUID        NOT NULL REFERENCES users(id),
-    blocked_by    UUID        REFERENCES users(id),
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    responded_at  TIMESTAMPTZ,
-    PRIMARY KEY (user_low, user_high),
-    CHECK (user_low < user_high),
-    CHECK (requested_by IN (user_low, user_high))
-);
-CREATE INDEX friendships_high_idx ON friendships (user_high, status);
+Removed in Revision 3 (social feed dropped).
 
--- Asymmetric follow edges (pages, public profiles).
-CREATE TABLE follows (
-    follower_id  UUID        NOT NULL REFERENCES users(id),
-    followee_id  UUID        NOT NULL,              -- user or page id
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (follower_id, followee_id)
+### 10.5a Contacts (PostgreSQL, Revision 3)
+
+A contact is a private, owner-only address-book entry. It is **not** a relationship: no row is written for, shown to or notified to the contact. Only the owner's sessions can read or write the owner's rows.
+
+```sql
+CREATE TABLE contacts (
+    id               UUID        PRIMARY KEY,               -- UUIDv7; ctc_… on the wire
+    owner_user_id    UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    display_name     TEXT        NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 100),
+    phone_e164       TEXT        CHECK (phone_e164 ~ '^\+[1-9][0-9]{6,14}$'),
+    username         TEXT        CHECK (username ~ '^[a-z0-9_]{3,32}$'),   -- without '@'
+    note             TEXT        CHECK (char_length(note) <= 500),
+    linked_user_id   UUID        REFERENCES users(id) ON DELETE SET NULL, -- set only by discovery or "save from chat"
+    source           TEXT        NOT NULL CHECK (source IN ('MANUAL','CHAT','PICKER','VCF','CSV')),
+    version          INTEGER     NOT NULL DEFAULT 1,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (phone_e164 IS NOT NULL OR username IS NOT NULL)
 );
-CREATE INDEX follows_followee_idx ON follows (followee_id);
+CREATE UNIQUE INDEX contacts_owner_phone ON contacts (owner_user_id, phone_e164) WHERE phone_e164 IS NOT NULL;
+CREATE UNIQUE INDEX contacts_owner_username ON contacts (owner_user_id, username) WHERE username IS NOT NULL;
+CREATE INDEX contacts_owner ON contacts (owner_user_id, display_name);
+
+-- Blocks survive Revision 3 unchanged in meaning (they are not contacts).
+CREATE TABLE blocks (
+    blocker_id  UUID        NOT NULL REFERENCES users(id),
+    blocked_id  UUID        NOT NULL REFERENCES users(id),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (blocker_id, blocked_id),
+    CHECK (blocker_id <> blocked_id)
+);
 ```
 
-Friend requests and follows are outside the five mandated action types, so they are session-authorized in the MVP. Bringing them under biometric authorization later would mean adding an action type to the canonical payload and the `action_challenges` check constraint, with no structural change.
+Rules:
+
+- At most 5,000 contacts per account. Phone numbers are normalized to E.164 by the client and re-validated by the server; invalid rows in an import are reported, not stored.
+- `linked_user_id` is never accepted from the client as-is. The server sets it from an exact discovery match (§11.6a) or from the peer of a conversation the owner is a member of ("save from chat"), and clears it when the matched handle changes owner or a block exists in either direction.
+- Contact rows are user content: exported by data-subject access requests, deleted with the account, excluded from logs and analytics, and never used for ranking or suggestions to anyone else.
+- Contact edits are session-only (no Action Assertion). A contact grants no authority: messaging and calling are still gated per action, and blocks still apply.
+- Discovery rate-limit counters live in Redis (`disc:{user_id}:min`, `disc:{user_id}:day`).
 
 ### 10.6 Invariants enforced by the model
 
 | Invariant | Mechanism |
 |---|---|
-| No intent write without an assertion | `assertion_id NOT NULL` on `posts`, `post_revisions` and `comments`. The `messages` and `reactions` rows are written only through service code paths that require a BAV `OK`. Database roles for other services have no write grants on these tables. |
+| No intent write without an assertion | `assertion_id NOT NULL` on `queued_messages`, `message_assertions`, `calls`, `call_participants`, `call_modifications` and `grace_policies`. Rows are written only through service code paths that require a BAV `OK`. Database roles for other services have no write grants on these tables. |
 | One assertion authorizes exactly one action (or one explicit batch) | `UNIQUE (assertion_id)` on relational rows; LWT on `consumed_challenges`; Redis `GETDEL`. |
 | The assertion covers the exact content stored | `content_hash` is stored on the row and in `action_assertions`. A nightly reconciliation job recomputes and compares samples. |
 | Only hardware-backed, attested, non-syncable keys can sign | `CHECK` on `credentials`; BAV rejects credentials whose status is not `ACTIVE`. |
@@ -1843,7 +1797,7 @@ Friend requests and follows are outside the five mandated action types, so they 
 |---|---|
 | Base URL | `https://api.pulse.example/v1` (REST/JSON). Real-time traffic uses `wss://rt.pulse.example/v1/ws` with frames that mirror the REST bodies. |
 | Session auth | `Authorization: Bearer <access_token>` (short-lived, device-bound). A session token **alone never authorizes a write of user intent**; it only authorizes reads and requests for challenges. |
-| Action authorization | Every `MESSAGE_SEND`, `POST_CREATE`, `POST_EDIT`, `COMMENT_CREATE` and `REACTION_SET` request carries an `action_assertion` object in the body. The gateway rejects requests without one (`428`) before they reach a domain service. |
+| Action authorization | Every `MESSAGE_SEND`, `CALL_PLACE` and `CALL_ANSWER` request carries an `action_assertion` object in the body. The gateway rejects requests without one (`428`) before they reach a domain service. |
 | Canonicalization | The signed payload is serialized with RFC 8785 (JSON Canonicalization Scheme). `action_hash = SHA-256(JCS(signed_payload))`. |
 | Encoding | Binary values are base64url without padding. Hashes are prefixed with the algorithm, e.g. `sha256:…`. |
 | Errors | RFC 9457 `application/problem+json` with a stable `code` field. |
@@ -1884,10 +1838,8 @@ There are two formats:
 | Action type | Endpoint | `target_id` | `content_hash` input |
 |---|---|---|---|
 | `MESSAGE_SEND` | `POST /v1/messages` | `conversation_id` | Raw bytes of the E2E `ciphertext` (the server never sees plaintext) |
-| `POST_CREATE` | `POST /v1/posts` | Container: `usr_…`, `grp_…` or `page_…` | `JCS({text, media:[{media_id, sha256}], audience})` |
-| `POST_EDIT` | `PATCH /v1/posts/{id}` | `post_id` | Same as `POST_CREATE`, plus `base_version` |
-| `COMMENT_CREATE` | `POST /v1/comments` | `post_id` (or the parent `comment_id` for replies) | `JCS({text, media})` |
-| `REACTION_SET` | `POST /v1/reactions` | `post_id` or `comment_id` | `JCS({reaction})`, where `reaction` may be `"NONE"` (removing a reaction is also an intent and also requires an assertion) |
+| `CALL_PLACE` | `POST /v1/calls` | `conversation_id` | §18.3 (`JCS({call_id, kind, media, offer_hash, …})`) |
+| `CALL_ANSWER` | `POST /v1/calls/{id}/answer` | `call_id` | §18.3 (`JCS({call_id, place_action_hash, media, answer_hash, …})`) |
 
 **BAV verification order** (fail fast, cheapest checks first):
 
@@ -1964,7 +1916,7 @@ Other device endpoints:
 ```json
 // Request
 {
-  "action_type": "REACTION_SET",
+  "action_type": "MESSAGE_SEND",
   "credential_id": "cred_01HZX4T9M2Q8",
   "count": 1
 }
@@ -1975,7 +1927,7 @@ Other device endpoints:
     {
       "challenge_id": "chl_01J2F6K3ZV7P",
       "nonce": "q83vEjRWeJAbzev_3q2-7w",
-      "action_type": "REACTION_SET",
+      "action_type": "MESSAGE_SEND",
       "expires_at": "2025-06-01T12:01:00Z"
     }
   ],
@@ -2046,114 +1998,61 @@ Notes:
 - The delivered frame includes the full `action_assertion`. Recipient clients verify it against the sender's credential public key from the key-transparency log, and only then show the "biometrically verified" badge. The server's `biometric_verified: true` is advisory and is never trusted by clients.
 - Read receipts and typing indicators are not intent-expressing writes. They need only the session and are sent as E2E control messages.
 
-### 11.6 `POST /v1/posts` and `PATCH /v1/posts/{post_id}`
+### 11.6 Post endpoints
 
-```json
-// POST /v1/posts — Request
-{
-  "container_id": "usr_8f3a21",
-  "text": "Shipping Pulse today.",
-  "media": [{ "media_id": "med_5521", "sha256": "sha256:ab41…" }],
-  "audience": "FRIENDS",
-  "action_assertion": {
-    "version": 1,
-    "format": "webauthn",
-    "credential_id": "cred_01HZY7WEB",
-    "challenge_id": "chl_01J2F7A1",
-    "signed_payload": {
-      "v": 1,
-      "user_id": "usr_8f3a21",
-      "credential_id": "cred_01HZY7WEB",
-      "action_type": "POST_CREATE",
-      "target_id": "usr_8f3a21",
-      "content_hash": "sha256:1c7d…",
-      "nonce": "pX2c…",
-      "client_ts": "2025-06-01T12:10:00.000Z"
-    },
-    "authenticator_data": "SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2MFAAAAEw",
-    "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0Iiwi…",
-    "signature": "MEYCIQC…"
-  }
-}
+Removed in Revision 3 (social feed dropped).
 
-// Response 201
-{
-  "post_id": "pst_01J2F7B9",
-  "version": 1,
-  "created_at": "2025-06-01T12:10:00.412Z",
-  "assertion_id": "aa_01J2F7BA",
-  "biometric_verified": true,
-  "next_challenge": { "challenge_id": "chl_01J2F7BC", "nonce": "…", "action_type": "POST_CREATE", "expires_at": "…" }
-}
-```
+### 11.6a Contacts API (Revision 3)
 
-`PATCH /v1/posts/{post_id}` takes `{ "base_version": 1, "text": "...", "media": [...], "audience": "...", "action_assertion": {…} }` with `action_type = POST_EDIT` and `target_id = post_id`. Each post version stores its own `assertion_id`, so edit history is individually provable. A stale `base_version` returns `409 VERSION_CONFLICT`. The challenge is still consumed, and the client must prompt again.
+All endpoints are session-only (no Action Assertion), owner-scoped, and refused to onboarding-scope tokens (`403 ONBOARDING_SCOPE`). A request for another account's contact returns `404`.
 
-### 11.7 `POST /v1/comments`
+| Method and path | Purpose |
+|---|---|
+| `GET /v1/contacts?cursor=` | List the caller's contacts. |
+| `POST /v1/contacts` | Create `{display_name, phone_e164?, username?, note?}`. Duplicate phone or username returns `409` with the existing id. |
+| `PATCH /v1/contacts/{id}` | Edit; carries `version`, a stale value gives `409 CONTACT_CONFLICT`. |
+| `DELETE /v1/contacts/{id}` | Delete. Never notifies anyone; does not block. |
+| `POST /v1/contacts/from-conversation` | `{conversation_id, display_name?}`: save the peer of a 1:1 conversation the caller is a member of; sets `linked_user_id`. |
+| `POST /v1/contacts/import` | Up to 500 entries per request, already parsed by the client from the Contact Picker API (Android Chrome, `navigator.contacts.select(['name','tel','email'])`), a `.vcf` (vCard 3/4: `FN`, `TEL`, `NOTE`) or a `.csv` (`name,phone,username,note` header). Returns `{created, updated, skipped:[{index, reason}]}`. Merge-only: existing contacts are matched by phone or username and never deleted. Files are parsed on the client; the server never receives the raw file. |
+| `POST /v1/contacts/discover` | `{phones_e164: [...]}` (1–100 per request). Returns `{matches: [{phone_e164, user_id, username, display_name}]}` for exact matches only. |
 
-```json
-// Request
-{
-  "post_id": "pst_01J2F7B9",
-  "parent_comment_id": null,
-  "text": "Congrats!",
-  "action_assertion": { "…": "action_type=COMMENT_CREATE, target_id=pst_01J2F7B9" }
-}
+**Discovery rules (server-enforced).**
 
-// Response 201
-{ "comment_id": "cmt_01J2F8", "created_at": "2025-06-01T12:11:09Z", "assertion_id": "aa_01J2F8A", "biometric_verified": true, "next_challenge": { "…": "…" } }
-```
+- Exact E.164 equality only; no prefix, fuzzy, username or email search, and no "people you may know".
+- At most 100 numbers per request, 10 requests per minute and 1,000 distinct numbers per account per rolling 24 h (`429 RATE_LIMITED` with `Retry-After`); new accounts in their first 7 days get 25%.
+- Accounts that blocked the caller, or that the caller blocked, are omitted from results, and the response is identical to "not on Pulse". Users who disabled "discoverable by phone number" are also omitted.
+- Unmatched numbers are not stored, logged or retained; only the counts feed the rate limiter. Matches update `linked_user_id` on the caller's own contact rows.
+- Results reveal only `user_id`, `username` and the public display name, never other handles, devices or last-seen.
 
-### 11.8 `POST /v1/reactions` (`REACTION_SET`)
+**Interaction with chats and blocks.**
 
-```json
-// Request
-{
-  "target_id": "pst_01J2F7B9",
-  "reaction": "LIKE",
-  "action_assertion": {
-    "version": 1,
-    "format": "pulse-native-v1",
-    "credential_id": "cred_01HZX4T9M2Q8",
-    "challenge_id": "chl_01J2F9C2",
-    "signed_payload": {
-      "v": 1,
-      "user_id": "usr_8f3a21",
-      "credential_id": "cred_01HZX4T9M2Q8",
-      "action_type": "REACTION_SET",
-      "target_id": "pst_01J2F7B9",
-      "content_hash": "sha256:5e0a…",
-      "nonce": "m4Qx…",
-      "client_ts": "2025-06-01T12:12:00.101Z",
-      "counter": 4183
-    },
-    "signature": "MEQCIG…"
-  }
-}
+- A message from someone who is **not** in the recipient's contacts (by `linked_user_id`) and with whom no accepted conversation exists arrives as a **chat request**: the conversation is `REQUESTED`, grace never applies (§5.6.1), calls from them ring only after acceptance, and first-contact limits (§14.1) apply to the sender.
+- Saving a contact does not auto-accept pending requests from them; accepting is an explicit, session-only action.
+- A block hides the blocked user from the blocker's discovery and vice versa, rejects their messages and calls (`403 FORBIDDEN_TARGET`), and keeps the contact row (marked blocked in the UI) until the owner deletes it.
 
-// Response 200
-{
-  "target_id": "pst_01J2F7B9",
-  "reaction": "LIKE",
-  "previous_reaction": "NONE",
-  "assertion_id": "aa_01J2F9D",
-  "biometric_verified": true,
-  "next_challenge": { "…": "…" }
-}
-```
+**Privacy and threats.**
 
-The call is an upsert, and `reaction: "NONE"` removes the reaction.
+| Threat | Mitigation |
+|---|---|
+| Discovery leaks membership: anyone who knows a number learns that it uses Pulse | Exact-match only, per-request, per-minute and daily caps, block-aware omission, an opt-out of phone discoverability, and abuse scoring on high miss ratios. Residual: a determined attacker with many accounts can still test numbers slowly; account creation needs OTP and attestation, which bounds this. |
+| Enumeration by scanning number ranges | Caps above, plus refusal of sequential-range patterns and a `RATE_LIMITED` lock-out for the day. |
+| Server learns the user's address book | Only the contacts the user chose to save or import are stored; discovery inputs are not retained. A private-set-intersection or enclave-based discovery is a future option (§16). |
+| Contact list used as a social graph | No reverse index is exposed, rows are owner-only, and contacts never affect what other users see. |
 
-**Batch variant, `POST /v1/reactions/batch`.** This endpoint supports the rapid-like batching UX. The client queues up to 10 reactions for at most 5 s and shows one prompt that lists them ("Like 4 posts"). It signs one assertion with `target_id = "batch"` and `content_hash = SHA-256(JCS([{target_id, reaction}, …]))`. The server verifies the assertion once and applies the items atomically per item. Every reaction row references the same `assertion_id` with a `batch_index`. Every reaction is still explicitly enumerated in a payload signed after a fresh biometric check, so no reaction is authorized that the user did not see listed.
+### 11.7 Comment endpoint
+
+Removed in Revision 3 (social feed dropped).
+
+### 11.8 Reactions endpoint
+
+Removed in Revision 3 (social feed dropped).
 
 ### 11.9 Read endpoints (session only, no assertion)
 
-- `GET /v1/feed?cursor=`
-- `GET /v1/posts/{id}`
-- `GET /v1/posts/{id}/comments`
 - `GET /v1/conversations`
 - `GET /v1/conversations/{id}/messages?after_seq=`
 - `GET /v1/users/{id}`
+- `GET /v1/contacts` (owner only, §11.6a)
 - `GET /v1/users/{id}/credentials` (public keys plus key-transparency proofs)
 - `GET /v1/assertions/{assertion_id}` (visible to the actor and to parties allowed to see the action)
 
@@ -2186,7 +2085,7 @@ The call is an upsert, and `reaction: "NONE"` removes the reaction.
 | 400 | `ASSERTION_CLOCK_SKEW` | `client_ts` outside ±120 s | Sync with `server_time` and prompt again |
 | 403 | `CREDENTIAL_REVOKED` | Credential revoked, suspended, or invalidated by a biometric change | Re-enroll the device |
 | 403 | `ATTESTATION_REJECTED` | Enrollment attestation failed policy (software key, rooted device, unknown root) | Show the unsupported-device flow |
-| 409 | `VERSION_CONFLICT` | `POST_EDIT` on a stale `base_version` | Refetch, then prompt again |
+| 409 | `CONTACT_CONFLICT` | Contact edited concurrently (stale `version`) | Refetch and retry (no assertion involved) |
 | 403 | `FORBIDDEN_TARGET` | The assertion is valid but the user may not act on the target (blocked, not a member) | Show an error |
 | 429 | `RATE_LIMITED` | Limit hit per user, credential or action type; `Retry-After` is set | Back off |
 | 503 | `BAV_UNAVAILABLE` | The verifier is down. Writes **fail closed**. | Retry with backoff using the same assertion if the challenge has not expired |
@@ -2285,53 +2184,9 @@ sequenceDiagram
     end
 ```
 
-### 12.3 Liking a post (`REACTION_SET`)
+### 12.3 Reaction sequence
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor U as User
-    participant App as Pulse App
-    participant HW as Secure Enclave / StrongBox
-    participant GW as API Gateway
-    participant RS as Reaction Service (Social)
-    participant BAV as Biometric Attestation Verifier
-    participant R as Redis
-    participant DB as ScyllaDB
-    participant K as Kafka
-    participant FN as Feed and Notification Services
-
-    U->>App: Tap Like on post
-    App->>App: Optimistic UI shows pending state (not yet counted)
-    opt No cached challenge
-        App->>GW: POST /v1/actions/challenge (REACTION_SET)
-        GW-->>App: challenge_id and nonce
-    end
-    App->>App: Build signed_payload (REACTION_SET, post_id, hash of reaction LIKE, nonce, client_ts, counter)
-    App->>HW: Request signature over action_hash
-    HW->>U: Biometric prompt "Like this post"
-    U->>HW: Fingerprint or face match
-    HW-->>App: Signature
-    App->>GW: POST /v1/reactions with Action Assertion
-    GW->>GW: Session check, rate limit, reject if assertion absent (428)
-    GW->>RS: Forward
-    RS->>BAV: Verify(assertion, post_id, hash of reaction)
-    BAV->>R: GETDEL challenge
-    BAV->>BAV: Verify binding, freshness, payload, signature, UV, counter
-    alt Valid
-        BAV->>DB: Write action_assertions row
-        BAV-->>RS: OK assertion_id
-        RS->>DB: Upsert reaction (user_id, post_id, LIKE, assertion_id)
-        RS->>K: Publish reaction.set
-        RS-->>App: 200 with next_challenge
-        App->>App: Confirm like in UI
-        K-)FN: Update counters, ranking signals, notify post author
-    else Invalid
-        BAV-->>RS: Reject with code
-        RS-->>App: 4xx error
-        App->>App: Roll back pending like
-    end
-```
+Removed in Revision 3 (social feed dropped).
 
 ---
 
@@ -2343,31 +2198,29 @@ sequenceDiagram
 |---|---|
 | DAU | 50 M |
 | Messages | 40 per DAU per day → 2 B/day (≈23 k/s average, ≈70 k/s peak) |
-| Reactions, comments and posts | ≈24 per DAU per day → 1.2 B/day (≈14 k/s average, ≈45 k/s peak) |
-| Action Assertions to verify | ≈3.2 B/day (≈37 k/s average, ≈115 k/s peak) |
+| Calls placed and answered | ≈2 per DAU per day → 100 M/day (≈1.2 k/s average, ≈4 k/s peak) |
+| Action Assertions to verify | ≈2.1 B/day (≈25 k/s average, ≈75 k/s peak) |
 | Concurrent WebSocket connections | ≈15 M at peak |
-| Feed reads | ≈500 M/day |
+| Contact discovery lookups | ≤ 1,000 numbers per account per day (capped, §11.6a) |
 
 ### 13.2 The biometric path is the hot path
 
 | Concern | Design |
 |---|---|
-| **Signature verification CPU** | ECDSA P-256 verification costs roughly 50–100 µs per core. At 115 k/s peak that is about 12 cores of pure crypto. The BAV is stateless and autoscaled on CPU. It is provisioned at 3× peak across at least 3 availability zones, because it is a fail-closed dependency for every write. |
+| **Signature verification CPU** | ECDSA P-256 verification costs roughly 50–100 µs per core. At ≈75 k/s peak (§13.1) that is about 4–8 cores of pure crypto. The BAV is stateless and autoscaled on CPU. It is provisioned at 3× peak across at least 3 availability zones, because it is a fail-closed dependency for every write. |
 | **Credential lookup** | Public keys are cached in-process (LRU, 60 s TTL) and in Redis. Revocation is pushed through Kafka `credential.revoked` to bust caches within 2 s. A revoked credential therefore stops working within one cache TTL in the worst case. |
-| **Challenge store** | Redis Cluster holds `chl:{id}` → `{user, cred, action_type, nonce}` with a 60 s TTL. At peak there are about 7 M live keys (around 2 GB). Consumption is a single atomic `GETDEL`. Challenges are region-local: the ID encodes the region, and the gateway routes the write to the issuing region. This avoids cross-region replication races that would open a replay window. |
+| **Challenge store** | Redis Cluster holds `chl:{id}` → `{user, cred, action_type, nonce}` with a 60 s TTL. At ≈75 k/s peak there are about 4.5 M live keys (around 1.3 GB). Consumption is a single atomic `GETDEL`. Challenges are region-local: the ID encodes the region, and the gateway routes the write to the issuing region. This avoids cross-region replication races that would open a replay window. |
 | **Counter check** | The last counter per credential is updated with a compare-and-set Lua script (`if new > cur then set`) and flushed asynchronously to PostgreSQL. This tolerates out-of-order arrival of concurrent requests from one device, which the client serializes anyway because prompts are modal. |
 | **Extra round trip** | Removed by `next_challenge` piggybacking and WebSocket pre-push (§11.4). Target server-side overhead of authorization is ≤ 5 ms at p50 and ≤ 15 ms at p99. |
 | **Human latency** | The biometric prompt takes roughly 0.3–1.0 s, depending on sensor and modality, and dominates. The client starts encryption and media upload before the prompt and signs last, so the prompt is the only serial step. |
-| **Assertion storage** | About 450 bytes per assertion → about 1.4 TB/day raw. `action_assertions` lives in ScyllaDB, partitioned by `(user_id, day)` with time-window compaction. It stays hot for 90 days and is then compacted to Parquet in S3 (zstd, about 5× smaller) for the audit retention period. Message assertions are also stored inline with the message row, because recipients need them. |
+| **Assertion storage** | About 450 bytes per assertion × ≈2.1 B/day (§13.1) → about 0.95 TB/day raw. `action_assertions` lives in ScyllaDB, partitioned by `(user_id, day)` with time-window compaction. It stays hot for 90 days and is then compacted to Parquet in S3 (zstd, about 5× smaller) for the audit retention period. Message assertions are also stored inline with the message row, because recipients need them. |
 
 ### 13.3 Service-level scaling
 
 - **WebSocket gateway.** Target about 500 k connections per node, so about 30 nodes at peak plus headroom. Nodes are stateless apart from the connection table. A Redis presence map routes `user → gateway node`. Kafka consumers are partitioned by `conversation_id` for ordered fan-out. The gateway checks only that an assertion is present; all verification happens in the BAV behind the Messaging service.
 - **Messaging.** ScyllaDB is partitioned by `(conversation_id, bucket)` and clustered by `conversation_seq`. Each device has an offline queue with a 30-day TTL. Large-group fan-out is asynchronous through Kafka. MLS means one ciphertext per message regardless of group size.
-- **Feed.** Hybrid fan-out. Fan-out-on-write goes into Redis timelines for authors with fewer than 10 k followers, and fan-out-on-read merges in high-follower authors and pages. Ranking features are consumed from Kafka.
-- **Reactions and counters.** The reaction row is written synchronously as the source of truth and references `assertion_id`. Counts are aggregated asynchronously through Kafka into a Redis and ScyllaDB counter table and are eventually consistent within 2 s.
-- **Social graph.** PostgreSQL is sharded by `user_id` (Citus or application-level sharding), with read replicas and a Redis adjacency cache.
-- **Media.** Uploads go directly to S3 through pre-signed URLs, and a CDN serves public media. E2E media is stored as opaque ciphertext blobs.
+- **Contacts and blocks.** PostgreSQL sharded by `owner_user_id`; discovery is a single indexed equality lookup on `users.phone_e164` per number, behind Redis rate-limit counters.
+- **Media.** Uploads go directly to S3 through pre-signed URLs. All media is end-to-end encrypted and stored only as opaque ciphertext blobs; there is no public media and no CDN for it.
 
 ### 13.4 Availability and SLOs
 
@@ -2377,7 +2230,7 @@ sequenceDiagram
 | BAV verify latency | p99 ≤ 15 ms |
 | Message send → ack (server side) | p99 ≤ 150 ms |
 | Message end-to-end delivery (both parties online, excluding the prompt) | p99 ≤ 500 ms |
-| Feed load | p95 ≤ 300 ms |
+| Contact discovery | p95 ≤ 200 ms per 100-number request |
 | Credential revocation propagation | ≤ 5 s |
 
 **Failure policy.** If the BAV or the challenge store is unavailable, writes are rejected with `503 BAV_UNAVAILABLE`. There is **no degraded mode that skips verification**. This makes the BAV and the Redis challenge cluster tier-0 systems: multi-AZ, deployed independently, with their own on-call rotation, and with chaos tests in every release train.
@@ -2396,11 +2249,11 @@ Per-action biometrics raise the cost of automation, since each action needs a ph
 |---|---|
 | **Enrollment** | Hardware attestation is required where the platform offers it. Play Integrity and App Attest verdicts are required. There are caps of 5 active credentials per account and 3 accounts per attested device. Phone numbers are verified. Enrollment velocity is limited per IP, ASN and device model. |
 | **Challenge issuance** | At most 5 outstanding challenges and 120 challenges per minute per credential. A challenge-to-assertion ratio below 20% triggers throttling, since it indicates probing. |
-| **Action rate limits** (token buckets per user and per credential, held in Redis) | `MESSAGE_SEND` 60/min, with stricter limits toward non-contacts. `REACTION_SET` 120/min. `COMMENT_CREATE` 20/min. `POST_CREATE` 30/h. New accounts get 25% of these limits for 7 days. |
+| **Action rate limits** (token buckets per user and per credential, held in Redis) | `MESSAGE_SEND` 60/min, with stricter limits toward non-contacts. `CALL_PLACE` per §18.10. Contact discovery per §11.6a. New accounts get 25% of these limits for 7 days. |
 | **Behavioral signals** | Prompt-to-signature timing distribution, since sub-150 ms medians suggest instrumentation. Counter gaps, attestation level, integrity verdict drift, and graph-based spam clustering are also used. The outputs are risk scores that can force re-attestation or suspend a credential. |
-| **Public content** | Posts and comments are plaintext to the server. They pass through ML classifiers, hash matching (for example PhotoDNA for CSAM), URL reputation checks and human review queues. |
+| **No public content** | Since Revision 3 Pulse hosts no public posts or media; all user content is E2EE. Abuse handling relies on metadata, user reports with franking evidence (§7.2) and the limits in this table. |
 | **E2E content** | There is no server-side scanning. **Assertion-based franking** is used instead: when a recipient reports a message, the client discloses the plaintext, the content key, the ciphertext and the Action Assertion. The server checks that the ciphertext hashes to the signed `content_hash` and decrypts to the reported plaintext. This is cryptographic proof that the sender's enrolled key authorized exactly that message, and no backdoor is needed. |
-| **Metadata-level messaging defenses** | Limits on first contact with non-friends, limits on forwarding fan-out, friction for group invites, and block or report from the first message. |
+| **Metadata-level messaging defenses** | Chat requests and limits on first contact with people who have not saved you as a contact or accepted a chat, limits on forwarding fan-out, friction for group invites, and block or report from the first message. |
 | **Enforcement** | Graduated: rate reduction, then forced re-attestation, then credential suspension, then account suspension. Every moderation decision produces a statement of reasons and an appeal path, as the DSA requires. |
 
 ### 14.2 Audit logging
@@ -2415,7 +2268,7 @@ Per-action biometrics raise the cost of automation, since each action needs a ph
 | Recovery and fallback events | Method, verifier, and approvals |
 | Admin and staff access | Who queried which user's audit data, with a ticket reference |
 
-**Integrity.** Audit events flow through Kafka to an append-only store. Each partition is hash-chained. An hourly Merkle root is written to S3 with Object Lock in compliance mode and is cross-signed by a KMS key held in a separate cloud account. A compromised application server can refuse to log, which is detectable through resource rows that have no matching assertion. It cannot forge an assertion, because it holds no user private keys. A nightly reconciliation job asserts that every row in `messages`, `posts`, `post_versions`, `comments` and `reactions` references a valid, verifiable assertion, and any orphan pages security.
+**Integrity.** Audit events flow through Kafka to an append-only store. Each partition is hash-chained. An hourly Merkle root is written to S3 with Object Lock in compliance mode and is cross-signed by a KMS key held in a separate cloud account. A compromised application server can refuse to log, which is detectable through resource rows that have no matching assertion. It cannot forge an assertion, because it holds no user private keys. A nightly reconciliation job asserts that every row in `queued_messages`, `message_assertions`, `calls`, `call_participants`, `call_modifications` and `grace_policies` references a valid, verifiable assertion, and any orphan pages security.
 
 **User transparency.** Under Settings → "Verified activity", users see their own assertions (device, time, action type). An unrecognized entry leads to a one-tap revocation of that credential. The key-transparency log lets clients detect a server that injects rogue credentials for a user.
 
@@ -2452,11 +2305,11 @@ Durations are planning estimates, to be revised after Phase 0. Revision 2 adds s
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| **0. Feasibility spike** (about 8 weeks) | <ul><li>Prototype per-use biometric keys on iOS (Secure Enclave) and Android (Keystore/StrongBox).</li><li>Measure prompt latency and failure rates on a range of real devices.</li><li>Prototype the BAV's signature and attestation verification.</li><li>**Grace:** prototype the Grace Key and chain (§5.6.3). Measure prompts per message with and without grace, by modality.</li><li>**Calls:** measure answer latency from a locked device, and biometric-sheet behaviour over the lock screen with CallKit and ConnectionService (§18.9).</li><li>**Backup:** test Argon2id parameters on low-memory devices (§19.5).</li><li>UX tests on prompt fatigue for messages and reactions.</li><li>Start the DPIA and the legal review, including 35-day retention (§17.8) and hands-free answering (§18.15).</li></ul> | <ul><li>Measured prompt latency and failure rate per device class.</li><li>Go/no-go on per-action prompts for reactions.</li><li>A recommendation on grace defaults, including whether Face ID users benefit (§5.2).</li><li>A lock-screen compatibility matrix.</li><li>A list of supported devices.</li></ul> |
+| **0. Feasibility spike** (about 8 weeks) | <ul><li>Prototype per-use biometric keys on iOS (Secure Enclave) and Android (Keystore/StrongBox).</li><li>Measure prompt latency and failure rates on a range of real devices.</li><li>Prototype the BAV's signature and attestation verification.</li><li>**Grace:** prototype the Grace Key and chain (§5.6.3). Measure prompts per message with and without grace, by modality.</li><li>**Calls:** measure answer latency from a locked device, and biometric-sheet behaviour over the lock screen with CallKit and ConnectionService (§18.9).</li><li>**Backup:** test Argon2id parameters on low-memory devices (§19.5).</li><li>UX tests on prompt fatigue for messages and calls.</li><li>Start the DPIA and the legal review, including 35-day retention (§17.8) and hands-free answering (§18.15).</li></ul> | <ul><li>Measured prompt latency and failure rate per device class.</li><li>Go/no-go on per-action prompts for message reactions.</li><li>A recommendation on grace defaults, including whether Face ID users benefit (§5.2).</li><li>A lock-screen compatibility matrix.</li><li>A list of supported devices.</li></ul> |
 | **1. Internal alpha** (about 4 months) | <ul><li>OTP onboarding sessions, first-device enrollment with attestation, the unified credential state machine (§6.6) and the device ledger.</li><li>The challenge service and the BAV.</li><li>`MESSAGE_SEND` for 1:1 E2EE chats (Signal protocol, Sealed Content and Key Capsules) on iOS and Android.</li><li>**Store-and-forward from day one:** the queue tables of §17.12, delivery sets, ack and nack, the reaper, 35-day `message_assertions`. No durable message table is ever built.</li><li>Recipient-side verification, badges, and local evidence tuples.</li><li>**Grace period behind a server flag:** `MESSAGE_SEND_GRACE`, `GRACE_POLICY_SET`, BAV chain state, the quick-send UI and the kill switch.</li><li>Basic audit. One region.</li></ul> | <ul><li>Every queued message resolves to a valid assertion (reconciliation job clean).</li><li>Deletion verified: the canary finds no content older than TTL plus 3 days.</li><li>The queue workload is load-tested at the §13.1 design point, including tombstone behaviour.</li><li>BAV p99 within target.</li><li>Fail-closed behaviour proven in chaos tests, including "no grace when the BAV or Redis is down".</li><li>Grace chain-breakers of §5.6.5 pass adversarial tests.</li></ul> |
-| **2. Closed beta** (about 4 months) | <ul><li>Posts, comments, reactions (single and batch), feed with fan-out-on-write, media upload with the 30-day E2EE blob lifecycle, push notifications.</li><li>**Full device model:** Single Primary roles, flows A, B and C, hold, probation, veto, freeze, lost mode, recovery contacts, session list, re-enrollment grant, strict single-device mode (§6).</li><li>Device-to-device history transfer (§6.13).</li><li>**Manual backup export and import** (§19), with ledger-based verification.</li><li>Grace enabled for the beta cohort, with recipient and sender controls.</li><li>Rate limits and basic spam classifiers.</li><li>The "Verified activity" screen, with grace messages listed separately.</li></ul> | <ul><li>Retention and prompt-abandonment metrics acceptable.</li><li>A decision on the grace default (on, off, or fingerprint-only) from beta data.</li><li>Flows A to C and the veto tested end to end, including SIM-swap and QR-relay red-team exercises.</li><li>Hold lengths tuned from veto-timing data.</li><li>Measured backup record size, capacity and import time.</li><li>Measured SMS OTP cost.</li><li>External security review started.</li></ul> |
+| **2. Closed beta** (about 4 months) | <ul><li>Contacts (save, edit, import from Contact Picker / .vcf / .csv, rate-limited exact-match discovery), chat requests and blocks, the offline-outbox batch, media upload with the 30-day E2EE blob lifecycle, push notifications.</li><li>**Full device model:** Single Primary roles, flows A, B and C, hold, probation, veto, freeze, lost mode, recovery contacts, session list, re-enrollment grant, strict single-device mode (§6).</li><li>Device-to-device history transfer (§6.13).</li><li>**Manual backup export and import** (§19), with ledger-based verification.</li><li>Grace enabled for the beta cohort, with recipient and sender controls.</li><li>Rate limits and basic spam classifiers.</li><li>The "Verified activity" screen, with grace messages listed separately.</li></ul> | <ul><li>Retention and prompt-abandonment metrics acceptable.</li><li>A decision on the grace default (on, off, or fingerprint-only) from beta data.</li><li>Flows A to C and the veto tested end to end, including SIM-swap and QR-relay red-team exercises.</li><li>Hold lengths tuned from veto-timing data.</li><li>Measured backup record size, capacity and import time.</li><li>Measured SMS OTP cost.</li><li>External security review started.</li></ul> |
 | **3. Public launch** (about 5 months) | <ul><li>Web and desktop **companions** (the phone signs, §6.5). Direct WebAuthn signing only for allow-listed biometric security keys.</li><li>Group messaging with MLS.</li><li>**1:1 audio and video calls** (§18): Call Service, TURN fleet, SFrame, CallKit and ConnectionService integration, `CALL_MODIFY`, call abuse limits.</li><li>Key-transparency log with client auditing, anchoring ledger heads and BAV receipt keys (§19.8).</li><li>Assertion-based franking from evidence tuples, moderation tooling, DSA processes.</li><li>Tamper-evident audit pipeline, with Merkle roots only for message assertions.</li><li>Multi-AZ tier-0 hardening and SLO dashboards.</li></ul> | <ul><li>External crypto review and pen test findings closed. The scope includes the grace chain, the call key schedule and the backup format.</li><li>DPIA signed off.</li><li>Legal opinions obtained on US biometric laws, 35-day retention, and ledger survival after erasure.</li><li>Call setup SLOs (§18.11) and write SLOs met for 30 days.</li><li>Disclosures on non-repudiation, grace and backups shipped in onboarding.</li></ul> |
-| **4. Scale and hardening** (ongoing) | <ul><li>**Group calls** (SFU, roster verification), with evaluation of a per-call MLS subgroup.</li><li>Multi-region active-active, hybrid feed fan-out.</li><li>Cold-storage tiering for non-message assertions.</li><li>Behavioural risk scoring.</li><li>Hybrid post-quantum backup suite (`suite_id` 2).</li><li>Native desktop clients with attested biometrics.</li><li>The accessibility path, if mandated (§5.5).</li><li>SOC 2 / ISO 27001.</li></ul> | <ul><li>Design-point load of §13.1 and §18.11 sustained in load tests.</li><li>Media-plane egress cost validated.</li><li>Compliance audits passed.</li></ul> |
+| **4. Scale and hardening** (ongoing) | <ul><li>**Group calls** (SFU, roster verification), with evaluation of a per-call MLS subgroup.</li><li>Multi-region active-active.</li><li>Cold-storage tiering for non-message assertions.</li><li>Behavioural risk scoring.</li><li>Hybrid post-quantum backup suite (`suite_id` 2).</li><li>Native desktop clients with attested biometrics.</li><li>The accessibility path, if mandated (§5.5).</li><li>SOC 2 / ISO 27001.</li></ul> | <ul><li>Design-point load of §13.1 and §18.11 sustained in load tests.</li><li>Media-plane egress cost validated.</li><li>Compliance audits passed.</li></ul> |
 
 **Sequencing notes.**
 
@@ -2469,10 +2322,10 @@ Durations are planning estimates, to be revised after Phase 0. Revision 2 adds s
 
 - server-side biometric matching;
 - automatic, scheduled or Pulse-hosted backups, and media in backups;
-- grace for groups, media, reactions or any non-message action;
+- grace for groups, media, message reactions or any non-message action;
 - hands-free call answering, voicemail, calls from web companions (undecided, §18.15) and emergency calling;
 - disappearing messages;
-- ads and public pages at celebrity scale;
+- any social feed, posts, public pages or follower model (removed in Revision 3);
 - third-party API access. A third-party client cannot be allowed to hold assertion authority without a separate design.
 
 ## 16. Open Questions & Risks
@@ -2481,14 +2334,14 @@ Durations are planning estimates, to be revised after Phase 0. Revision 2 adds s
 
 | # | Revision 1 question | Status in Revision 2 |
 |---|---|---|
-| 1 | Is per-action friction viable? | **Closed for 1:1 chat** by the grace period (§5.6). **Still open for reactions**, where batching (§5.4) is the only relaxation and grace never applies. |
+| 1 | Is per-action friction viable? | **Closed for 1:1 chat** by the grace period (§5.6). **Message reactions** are signed per reaction like any message; grace never applies. |
 | 2 | What is the non-biometric path? | **Open.** The recommendation in §5.5 is unchanged. Such credentials could not anchor grace. |
 | 3 | Account recovery | **Designed, not solved.** Flows B and C (§6.9) define the evidence, holds, veto and probation. Flow C is still the weakest path in the system. |
 | 4 | Deniability | **Open, and wider.** Non-repudiation now also covers `CALL_PLACE`, and it persists in user-held backups. Grace messages carry weaker evidence. |
 | 5 | Synced passkeys and counters on the web | **Closed.** Synced passkeys are refused. Browsers are companions and do not sign. The exception is allow-listed external biometric keys (§5.5, §6.5). |
 | 6 | Attestation policy | **Mostly closed.** TEE and StrongBox are accepted. A failed re-attestation freezes the credential (§6.12). How policy should treat `IOS_APP_ATTESTED` differently is still open. |
-| 7 | Message edits, follows, blocks, profile changes | **Open.** "Delete for everyone" is now an ungated E2EE control message (§17.9). Security settings became management assertions (§6.14). The rest stay session-only. |
-| 8 | Retention of assertions | **Changed, awaiting legal.** `MESSAGE_SEND` records are kept 35 days with no WORM copy (§17.8). Other types keep 13 months. |
+| 7 | Message edits, blocks, profile changes | **Open.** "Delete for everyone" is now an ungated E2EE control message (§17.9). Security settings became management assertions (§6.14). The rest stay session-only. |
+| 8 | Retention of assertions | **Changed, awaiting legal.** `MESSAGE_SEND` and `MESSAGE_SEND_GRACE` records are kept 35 days with no WORM copy (§17.8). `CALL_PLACE`, `CALL_ANSWER` and management assertions keep 13 months. |
 | 9 | Offline composition | **Closed.** Drafts queue unsigned and are committed with one prompt on reconnect. There is no grace offline (§5.4). |
 
 ### 16.2 Open questions
@@ -2497,11 +2350,12 @@ Durations are planning estimates, to be revised after Phase 0. Revision 2 adds s
 
 1. **Grace defaults.** Should grace be on by default for everyone, for fingerprint users only, or off? This is decided at Phase 2 exit from measured prompts per message (§5.2).
 2. **Grace on probation credentials.** §5.6 does not say whether a `PROBATION` credential may anchor a grace chain. My recommendation is no after flows B and C, and yes after flow A. This needs a decision before Phase 2.
-3. **Reaction friction.** If batching is not enough, what then? Extending grace to reactions is not recommended and would need an explicit owner decision.
+3. **Message-reaction friction.** Each reaction is a signed `MESSAGE_SEND`. Extending grace to reactions is not recommended and would need an explicit owner decision.
+3a. **Private contact discovery.** Whether to replace exact-match discovery with private set intersection or an enclave (§11.6a).
 4. **Non-biometric accessibility path** (§5.5), and its counterpart for calls: **hands-free answering** (CarPlay, Android Auto, headsets) is impossible under the §18.9 invariant. Product and legal must accept this or define a labelled exception.
 5. **Answer latency.** Is the 30 s answering extension right, and is unlock-plus-biometric on a ringing phone tolerable (§18.15)?
 6. **Deniability.** Are designated-verifier assertions worth their complexity, given that calls and backups now add to the transferable evidence?
-7. **Which other actions become gated** (message edits, follows, blocks, profile changes), and when?
+7. **Which other actions become gated** (message edits, blocks, profile changes), and when?
 
 **Devices and recovery**
 
@@ -2519,13 +2373,13 @@ Durations are planning estimates, to be revised after Phase 0. Revision 2 adds s
 16. **Disappearing messages.** When designed, the feature must honour the §19.10 exclusion and work with the 30-day queue.
 17. **Group-call confidentiality.** Is the per-call MLS subgroup worth the extra commits, to keep non-joined members from deriving the call key (§18.4)?
 18. **Periodic re-verification on long calls.** It is not recommended by default. Should it be a user option?
-19. **Design-point mismatch.** §2.4 states 100M DAU and 60k writes/s, while §13.1 sizes for 50M DAU and 115k assertions/s. One figure must be chosen before infrastructure spend. §17.3 and §18.11 use §13.1.
+19. **Design-point mismatch.** §2.4 states 100M DAU and 60k writes/s, while §13.1 sizes for 50M DAU and about 75k assertions/s (as recomputed without the feed). One figure must be chosen before infrastructure spend. §17.3 and §18.11 use §13.1.
 
 ### 16.3 Risks
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| **Prompt fatigue and churn** | Users abandon the app or approve prompts reflexively. | Phase 0 measurements; batching; grace for 1:1 chat; prompt text naming the action; go/no-go gate before the social features. |
+| **Prompt fatigue and churn** | Users abandon the app or approve prompts reflexively. | Phase 0 measurements; batching; grace for 1:1 chat; prompt text naming the action; go/no-go gate before general availability. |
 | **Grace normalizes unverified sending** | Pressure builds to extend grace to groups, media or reactions, or to raise the maximums, which would erode the product's identity. | Maximums compiled into clients; grace messages never show the shield; any extension needs an explicit owner decision and a revision of §1. |
 | **Phone snatched mid-chat with grace active** | Up to Y text messages (at most 10) to one recipient within X (at most 120 s). | Fixed window; server-enforced limits and connection binding; recipient and sender opt-out; labelled badges; activity log; kill switch (§5.6.6). |
 | **Client-enforced chain-breakers** | A modified client can ignore backgrounding, leaving the chat or clock jumps. | The server still enforces X, Y, conversation, connection and policy. The Grace Key is treated as app-held in the threat model. |
@@ -2633,7 +2487,7 @@ Adopt **option C**. In concrete terms:
 
 Option A is rejected. Its only benefits are convenient history sync and long-range server forensics, and it makes Pulse the custodian of a permanent archive of signed, attributable communication records. Option B is rejected because "until all devices ack" has no bound.
 
-Public posts, comments and their reactions are not affected. They are server-readable by design and stay durable (§10.4).
+Since Revision 3 there is no public content; every user write that carries content goes through this model.
 
 ### 17.6 What "delivered" means
 
@@ -2722,7 +2576,7 @@ sequenceDiagram
 
 The server no longer keeps `media_refs`, the `kind` hint, `last_message_at` or `last_read_msg_id`. Read state syncs between a user's own devices as E2EE control messages.
 
-The 35-day figure replaces the 13-month default of §14.2 for `MESSAGE_SEND` only. The other four action types keep 13 months. This needs legal confirmation per jurisdiction (§16.1 item 8). Where a law mandates longer retention of traffic data, the longer period applies there, and the transparency report says so.
+The 35-day figure replaces the 13-month default of §14.2 for `MESSAGE_SEND`, and `MESSAGE_SEND_GRACE` follows `MESSAGE_SEND` (35 days, in `message_assertions`). `CALL_PLACE`, `CALL_ANSWER` and management assertions keep 13 months. This needs legal confirmation per jurisdiction (§16.1 item 8). Where a law mandates longer retention of traffic data, the longer period applies there, and the transparency report says so.
 
 ### 17.9 Functions that used to rely on stored ciphertext
 
@@ -2761,7 +2615,7 @@ This is the largest UX cost of the decision. Onboarding should state it and poin
 | §8.3 | The Messaging Service owns `conversations`, `conversation_members` and the queue tables of §17.12. It no longer owns a message archive. |
 | §10.2 | `MESSAGE_SEND` rows go to `message_assertions` (§17.12), not `action_assertions`. |
 | §10.3 | Replaced by §17.12. |
-| §10.4 | Reactions to E2EE messages travel through the same queue. |
+| §10.4 | (Removed in Revision 3.) Message reactions travel through the same queue. |
 | §10.6 | The invariant for messages reads: "every queued message row carries a non-null `assertion_id` that resolves in `message_assertions`". |
 | §13.2, §13.3 | Message storage sizing is replaced by the queue figures of §17.3. "Message assertions stored inline with the message row" now holds only while the message is queued. |
 | §14.2 | Retention for `MESSAGE_SEND` assertions is 35 days with no WORM copy. |
@@ -2865,7 +2719,7 @@ CREATE TABLE message_assertions (
     device_id          uuid,
     credential_id      uuid,
     challenge_id       uuid,
-    action_type        text,         -- always MESSAGE_SEND (includes reactions to E2EE messages, §10.4)
+    action_type        text,         -- always MESSAGE_SEND (includes message reactions)
     target_id          text,         -- conversation_id
     content_hash       blob,         -- SHA-256(C)
     payload_hash       blob,
@@ -2919,7 +2773,7 @@ The server enforces both, and the peer's client verifies both before any media k
 
 **Changes to earlier sections.**
 
-- The list of gated action types grows from five to seven. The enumerations in §2.3, §4.4, §10.2 and §11.2 gain `CALL_PLACE` and `CALL_ANSWER`.
+- The list of gated action types gains `CALL_PLACE` and `CALL_ANSWER`, in the enumerations in §2.3, §4.4, §10.2 and §11.2. The complete list is then `MESSAGE_SEND`, `MESSAGE_SEND_GRACE`, `CALL_PLACE` and `CALL_ANSWER`.
 - §15 listed calls as out of the MVP. Recommended placement: 1:1 calls in Phase 3, group calls in Phase 4.
 
 ### 18.2 Architecture
@@ -3512,7 +3366,6 @@ The costs are stated in §19.12. The main one is that a backup file is a long-li
 | Settings, contacts, block lists | These are server state or out of scope. |
 | Messages with a disappearing timer, and deleted messages | §19.10. |
 | Call history | Not in format v1. |
-| Public posts, comments and their reactions | These are durable on the server (§10.4). |
 
 Two clarifications follow from storing `P` exactly:
 
@@ -3563,7 +3416,7 @@ There are no linked multi-volume sets. Every file stands alone, and import is an
 | **Manifest** (chunk 0) | Account `user_id`, exporting `credential_id`, `created_at`, app version, and the selection: each conversation with its range, record count and truncation cut-off. It also holds the list of exclusions applied. It lets the importer preview the file before processing it. |
 | **Records** | `CONVERSATION`, `MESSAGE` (evidence tuple plus metadata), `TOMBSTONE`, `LEDGER_PIN`. |
 | **Trailer** | Total record count and a running SHA-256 over all plaintext records. This is defence in depth on top of the per-chunk AEAD. |
-| **Export statement** | An ASK signature over `"PULSE-BKP-EXPORT-v1" ‖ 0x00 ‖ JCS({file_id, header_hash, trailer_digest, record_count, user_id, credential_id, created_at})`. It is a management assertion, like device linking (§6.4). It is not one of the five action types and is never sent to the BAV. |
+| **Export statement** | An ASK signature over `"PULSE-BKP-EXPORT-v1" ‖ 0x00 ‖ JCS({file_id, header_hash, trailer_digest, record_count, user_id, credential_id, created_at})`. It is a management assertion, like device linking (§6.4). It is not one of the gated action types and is never sent to the BAV. |
 | **Length padding** | The file is padded to a 64 KiB boundary. |
 | **Versioning** | `format_version` and `suite_id` are in the header. Importers reject unknown versions and do not guess. |
 
