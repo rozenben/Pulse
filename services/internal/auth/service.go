@@ -218,9 +218,13 @@ var (
 )
 
 // normalizeHandle returns the canonical handle and its OTP channel.
+// phoneFormatting is what people type inside a phone number ("+1 555-010 (0)…").
+var phoneFormatting = strings.NewReplacer(" ", "", "-", "", ".", "", "(", "", ")", "", "\u00a0", "")
+
 func normalizeHandle(h string) (string, string, bool) {
 	h = strings.TrimSpace(h)
 	if strings.HasPrefix(h, "+") {
+		h = phoneFormatting.Replace(h)
 		return h, outbox.SMS, phoneRe.MatchString(h)
 	}
 	h = strings.ToLower(h)

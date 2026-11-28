@@ -74,11 +74,23 @@ func (o *PG) Send(ctx context.Context, m Message) error {
 // List returns entries with id > after, optionally filtered by recipient,
 // oldest first, at most limit (1..500).
 func (o *PG) List(ctx context.Context, recipient string, after int64, limit int) ([]Entry, error) {
+	return o.list(ctx, recipient, after, limit, "ASC")
+}
+
+// ListNewest returns the latest entries, newest first (dev outbox page).
+func (o *PG) ListNewest(ctx context.Context, recipient string, limit int) ([]Entry, error) {
+	return o.list(ctx, recipient, 0, limit, "DESC")
+}
+
+func (o *PG) list(ctx context.Context, recipient string, after int64, limit int, dir string) ([]Entry, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 500
 	}
+	if dir != "DESC" {
+		dir = "ASC"
+	}
 	rows, err := o.pool.Query(ctx, `SELECT id, channel, recipient, kind, body, created_at FROM dev_outbox
-		WHERE id > $1 AND ($2 = '' OR recipient = $2) ORDER BY id LIMIT $3`, after, recipient, limit)
+		WHERE id > $1 AND ($2 = '' OR recipient = $2) ORDER BY id `+dir+` LIMIT $3`, after, recipient, limit)
 	if err != nil {
 		return nil, err
 	}

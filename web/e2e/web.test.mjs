@@ -4,7 +4,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ROOT, WEB, startStack, stopStack, newPrimary, newBrowser, enroll, gotoFeed, pageApi, myPosts } from "./harness.mjs";
+import { ROOT, WEB, startStack, stopStack, newPrimary, newBrowser, enroll, gotoFeed, pageApi, myPosts, devEnv } from "./harness.mjs";
+import { execFileSync } from "node:child_process";
 
 let primary, b, page;
 
@@ -38,6 +39,35 @@ test("the digest computed in the browser equals the Rust test vectors", async ()
   }, vectors.filter((v) => v.domain === "PULSE-AA-v1" || v.domain === "PULSE-GA-v1"));
   const want = vectors.filter((v) => v.domain === "PULSE-AA-v1" || v.domain === "PULSE-GA-v1").map((v) => v.digest);
   assert.deepEqual(got, want);
+});
+
+test("dev outbox: the newest code is shown first and on the code step, even with many older entries", async () => {
+  // More than one page of older entries (the outbox used to list the oldest 50).
+  execFileSync("psql", [devEnv().PULSE_DATABASE_URL, "-qc",
+    "INSERT INTO dev_outbox (channel, recipient, kind, body) SELECT 'PUSH', 'filler', 'push', '{}'::jsonb FROM generate_series(1, 60)"],
+    { env: devEnv() });
+  const p2 = await newPrimary();
+  const b2 = await newBrowser({ isUserVerified: true });
+  try {
+    const pg = b2.page;
+    await pg.goto(WEB + "/");
+    // Typed with spaces: the helper normalises like the server does.
+    const spaced = p2.phone.replace(/^(\+\d)(\d{3})(\d{3})(\d+)$/, "$1 $2 $3 $4");
+    await pg.getByTestId("handle").fill(spaced);
+    await pg.getByTestId("start").click();
+    await pg.getByTestId("dev-code").waitFor({ timeout: 20_000 });
+    const shown = (await pg.locator('[data-testid="dev-code"] .otp-code').textContent()).trim();
+    assert.match(shown, /^\d{6}$/);
+    await pg.getByTestId("dev-code-use").click();
+    assert.equal(await pg.getByTestId("otp").inputValue(), shown);
+    await pg.goto(WEB + "/#/outbox");
+    const first = pg.getByTestId("outbox-row").first();
+    await first.waitFor({ timeout: 10_000 });
+    assert.match(await first.textContent(), new RegExp(p2.phone.replace("+", "\\+")));
+    assert.match(await first.textContent(), new RegExp(shown));
+  } finally {
+    await b2.browser.close();
+  }
 });
 
 test("UV=true: enrolled browser posts, comments, reacts and edits after server acceptance", async () => {

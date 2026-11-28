@@ -59,7 +59,13 @@ func Mount(mux *http.ServeMux, d Deps) bool {
 			q := r.URL.Query()
 			after, _ := strconv.ParseInt(q.Get("after"), 10, 64)
 			limit, _ := strconv.Atoi(q.Get("limit"))
-			entries, err := d.Outbox.List(r.Context(), q.Get("recipient"), after, limit)
+			var entries []outbox.Entry
+			var err error
+			if q.Get("order") == "desc" {
+				entries, err = d.Outbox.ListNewest(r.Context(), q.Get("recipient"), limit)
+			} else {
+				entries, err = d.Outbox.List(r.Context(), q.Get("recipient"), after, limit)
+			}
 			if err != nil {
 				problem.WriteError(w, r, err)
 				return

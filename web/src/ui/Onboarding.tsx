@@ -77,6 +77,7 @@ export function Onboarding({ onDone, onStartOver }: { onDone: () => void; onStar
             <form className="stack" onSubmit={(e) => (e.preventDefault(), run(async () => (await verifyOtp(code), setStep("enroll"))))}>
               <Input id="ob-otp" label="6-digit code" data-testid="otp" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} />
               <Button block data-testid="verify-otp" disabled={busy}>{busy ? <Spinner /> : "Verify"}</Button>
+              <DevCode handle={handle || loadState().handle || ""} onUse={setCode} />
             </form>
           )}
           {step === "enroll" && (
@@ -117,13 +118,37 @@ export function Onboarding({ onDone, onStartOver }: { onDone: () => void; onStar
   );
 }
 
+/** Dev only: the newest one-time code sent to this handle (the dev outbox; 404 in production, then hidden). */
+function DevCode({ handle, onUse }: { handle: string; onUse: (c: string) => void }) {
+  const [code, setCode] = useState<string>();
+  useEffect(() => {
+    const h = handle.includes("@") ? handle.trim().toLowerCase() : handle.replace(/[\s().-]/g, "");
+    if (!h) return;
+    const load = () =>
+      fetch(`/v1/dev/outbox?order=desc&limit=20&recipient=${encodeURIComponent(h)}`)
+        .then((r) => (r.ok ? r.json() : { entries: [] }))
+        .then((j) => setCode((j.entries ?? []).find((e: any) => e.kind === "otp")?.body?.code))
+        .catch(() => undefined);
+    void load();
+    const t = setInterval(load, 2000);
+    return () => clearInterval(t);
+  }, [handle]);
+  if (!code) return null;
+  return (
+    <div className="notice" data-testid="dev-code">
+      Developer mode, your code: <code className="otp-code">{code}</code>{" "}
+      <button type="button" className="btn secondary sm" data-testid="dev-code-use" onClick={() => onUse(code)}>Use it</button>
+    </div>
+  );
+}
+
 export function Outbox() {
   const [rows, setRows] = useState<any[]>([]);
   useEffect(() => {
     const load = () =>
-      fetch("/v1/dev/outbox?limit=50")
+      fetch("/v1/dev/outbox?limit=100&order=desc")
         .then((r) => (r.ok ? r.json() : { entries: [] }))
-        .then((j) => setRows([...(j.entries ?? [])].reverse()));
+        .then((j) => setRows(j.entries ?? []));
     load();
     const t = setInterval(load, 2000);
     return () => clearInterval(t);
@@ -135,14 +160,14 @@ export function Outbox() {
           <h2 style={{ margin: 0 }}>Dev outbox</h2>
           <a className="btn secondary sm" href="#/" onClick={(e) => (e.preventDefault(), history.length > 1 ? history.back() : (location.hash = "#/"))}>← Back</a>
         </div>
-        <p className="hint">One-time codes and notifications (development only).</p>
+        <p className="hint">One-time codes and notifications (development only), newest first.</p>
         <table className="outbox-table">
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} data-testid="outbox-row">
                 <td>{r.recipient}<div className="xs muted">{r.created_at}</div></td>
                 <td>{r.kind}</td>
-                <td><code>{r.kind === "otp" ? r.body?.code : JSON.stringify(r.body)}</code></td>
+                <td>{r.kind === "otp" ? <code className="otp-code">{r.body?.code}</code> : <code>{JSON.stringify(r.body)}</code>}</td>
               </tr>
             ))}
           </tbody>

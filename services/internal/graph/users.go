@@ -41,8 +41,12 @@ func (s *Service) MountUsers(mux *http.ServeMux, gw *gateway.Gateway) {
 // usernames). Anything else is malformed; no partial forms are accepted.
 func normalizeHandle(raw string) (col, val string, ok bool) {
 	h := strings.TrimSpace(raw)
-	if e164RE.MatchString(h) {
-		return "phone_e164", h, true
+	if strings.HasPrefix(h, "+") {
+		h = strings.NewReplacer(" ", "", "-", "", ".", "", "(", "", ")", "", "\u00a0", "").Replace(h)
+		if e164RE.MatchString(h) {
+			return "phone_e164", h, true
+		}
+		return "", "", false
 	}
 	h = strings.TrimPrefix(h, "@")
 	if usernameRE.MatchString(h) {
