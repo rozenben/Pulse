@@ -80,6 +80,12 @@ const (
 	// LinkSessionExpired: the 5-minute QR link session has lapsed or was
 	// already used (§6.9 flow A).
 	LinkSessionExpired Code = "LINK_SESSION_EXPIRED"
+	// ContactConflict: a contact edit carried a stale version (§11.6a).
+	ContactConflict Code = "CONTACT_CONFLICT"
+	// ContactExists: a contact with that phone or username already exists.
+	ContactExists Code = "CONTACT_EXISTS"
+	// ContactLimit: the 5,000-contacts-per-account cap (§10.5a).
+	ContactLimit Code = "CONTACT_LIMIT"
 )
 
 var statusOf = map[Code]int{
@@ -100,6 +106,7 @@ var statusOf = map[Code]int{
 	BadRequest: 400, NotFound: 404, MethodNotAllowed: 405,
 	PayloadTooLarge: 413, Internal: 500, Conflict: 409, HandleTaken: 409,
 	OTPInvalid: 400, ReplyDepthExceeded: 422, RestoreExpired: 410, LinkSessionExpired: 410,
+	ContactConflict: 409, ContactExists: 409, ContactLimit: 409,
 }
 
 // Status returns the fixed HTTP status for a code (500 for unknown codes).

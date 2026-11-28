@@ -23,6 +23,7 @@
     "src/core/b64.ts",
     "src/core/payload.ts",
     "src/core/policy.ts",
+    "src/core/contactsParse.ts",
     "test/**/*.ts"
   ]
 }

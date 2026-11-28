@@ -10,13 +10,16 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M8 9h8M8 13h8M8 17h5" />
     </>
   ),
-  friends: (
+  contacts: (
     <>
-      <circle cx="9" cy="8" r="3.5" />
-      <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
-      <path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6" />
+      <path d="M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5z" />
+      <path d="M3 7h3M3 12h3M3 17h3" />
+      <circle cx="12" cy="10" r="2.5" />
+      <path d="M8 17a4 4 0 0 1 8 0" />
     </>
   ),
+  upload: <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />,
+  trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />,
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />

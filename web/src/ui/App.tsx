@@ -9,7 +9,7 @@ import { Onboarding, Outbox } from "./Onboarding.js";
 import { Button, EmptyState } from "./components.js";
 import { Route, parseRoute, TABS } from "./route.js";
 import { Icon } from "./icons.js";
-import { Friends } from "./Friends.js";
+import { Contacts } from "./Contacts.js";
 import { applyTheme } from "./theme.js";
 
 applyTheme();
@@ -77,8 +77,8 @@ export function App() {
         <main className="content">
           {active === "chats" ? (
             <Chat sel={route.conversation} onSelect={(id) => (location.hash = `#/chats/${encodeURIComponent(id)}`)} />
-          ) : active === "friends" ? (
-            <Friends />
+          ) : active === "contacts" ? (
+            <Contacts />
           ) : active === "settings" ? (
             <Settings onForget={forgetBrowser} />
           ) : (

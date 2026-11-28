@@ -21,6 +21,7 @@ func (s *Service) Mount(mux *http.ServeMux, gw *gateway.Gateway) {
 	gw.HandleRead(mux, "DELETE /v1/blocks/{user_id}", s.httpUnblock)
 	gw.HandleRead(mux, "GET /v1/blocks", s.httpBlocks)
 	s.MountUsers(mux, gw)
+	s.MountContacts(mux, gw)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, err error) {

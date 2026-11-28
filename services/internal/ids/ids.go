@@ -36,13 +36,15 @@ const (
 	LinkSession  Kind = "lnk"
 	// Session (token family) is Go-only: it never appears in a signed payload.
 	Session Kind = "ses"
+	// Contact is Go-only: address-book rows never appear in signed payloads.
+	Contact Kind = "ctc"
 )
 
 var kinds = map[Kind]bool{
 	User: true, Credential: true, Device: true, Challenge: true, Assertion: true,
 	Conversation: true, Post: true, Comment: true, Call: true, Group: true,
 	Page: true, Media: true, Message: true, Onboarding: true, LinkSession: true,
-	Session: true,
+	Session: true, Contact: true,
 }
 
 // ErrInvalid is returned for any non-canonical or malformed id.

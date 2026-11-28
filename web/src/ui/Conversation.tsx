@@ -9,6 +9,7 @@ import { Avatar, Button } from "./components.js";
 import { Icon } from "./icons.js";
 import { nameOf, usePerson } from "./people.js";
 import { clock, errText } from "./Chat.js";
+import { SaveContactButton } from "./SaveContact.js";
 
 const READ_KEY = "pulse.read.";
 
@@ -119,6 +120,7 @@ export function Conversation({ sel, conv, me, msgs, reload }: { sel: string; con
           <div className="conv-name" data-testid="chat-peer-name">{name}</div>
           {person && <div className="xs muted">@{person.username}</div>}
         </div>
+        {conv && peerId && <SaveContactButton conversationId={sel} peerId={peerId} />}
       </div>
       {conv && !conv.accepted && (
         <p className="notice info small" data-testid="chat-request">

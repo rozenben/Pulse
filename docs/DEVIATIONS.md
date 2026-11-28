@@ -577,3 +577,10 @@ The web client opens on Chats after sign-in. "Start chat" creates the conversati
   (`single-call-place-native`, `single-message-webauthn-shape-no-seq`, `batch-messages-3`,
   `batch-messages-10`); every other vector is byte-identical. The web e2e replay/tamper
   checks moved from posts to `POST /v1/messages`.
+
+## CT1 Contacts
+
+- The contact `username` pattern also allows `.` because existing handles may contain dots.
+- The daily discovery budget counts every number submitted, not distinct numbers, so the server never stores submitted numbers.
+- `users.discoverable_by_phone` exists (default true) but there is no UI toggle yet.
+- Contacts are served by the graph package (`services/internal/graph/contacts*.go`) rather than a separate service.

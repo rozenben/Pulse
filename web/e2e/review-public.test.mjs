@@ -169,7 +169,7 @@ test("the gate and auto-primaries refuse to start unless PULSE_ENV=dev", async (
   assert.equal(r.status, 403);
 });
 
-test("two people sign up on phones, find each other by number, exchange verified messages and save each other as friends", async () => {
+test("two people sign up on phones, find each other by number, exchange verified messages and save each other as contacts", async () => {
   const [a, b] = users;
   await signUp(a);
   await signUp(b);
@@ -207,15 +207,16 @@ test("two people sign up on phones, find each other by number, exchange verified
   await inA.waitFor({ timeout: 30_000 });
   assert.equal(await inA.getAttribute("data-badge"), "verified");
 
-  // Each saves the other to the private friends list by phone number.
+  // Each saves the other to their private Contacts by phone number; the
+  // contact is discovered as "On Pulse".
   for (const [me, other] of [[a, b], [b, a]]) {
-    await me.page.getByTestId("nav-friends").click();
-    await me.page.getByTestId("friend-handle").fill(other.phone);
-    await me.page.getByTestId("friend-find").click();
-    await me.page.getByTestId("friend-found").waitFor({ timeout: 15_000 });
-    await me.page.getByTestId("add-friend").click();
-    await me.page.locator('[data-testid="friend-row"]').first().waitFor({ timeout: 15_000 }).catch(async (e) => {
-      throw new Error(e.message + "\nscreen: " + (await me.page.getByTestId("screen-friends").textContent()) + " url: " + me.page.url());
+    await me.page.getByTestId("nav-contacts").click();
+    await me.page.getByTestId("add-contact").click();
+    await me.page.getByTestId("contact-name").fill("My contact");
+    await me.page.getByTestId("contact-phone").fill(other.phone);
+    await me.page.getByTestId("contact-save").click();
+    await me.page.locator('[data-testid="contact-row"][data-on-pulse="1"]').first().waitFor({ timeout: 15_000 }).catch(async (e) => {
+      throw new Error(e.message + "\nscreen: " + (await me.page.getByTestId("screen-contacts").textContent()) + " url: " + me.page.url());
     });
   }
 });
@@ -295,8 +296,8 @@ test("installable PWA: manifest, icons, service worker; never caches /v1/", asyn
   await page.goto(ORIGIN + m.start_url);
   await page.locator('[data-testid="app-shell"][data-route="chats"]').waitFor({ timeout: 20_000 });
   assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller), "page is controlled by the service worker");
-  await page.getByTestId("nav-friends").click();
-  await page.getByTestId("screen-friends").waitFor();
+  await page.getByTestId("nav-contacts").click();
+  await page.getByTestId("screen-contacts").waitFor();
   const cached = await page.evaluate(async () => {
     const urls = [];
     for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) urls.push(r.url);

@@ -19,11 +19,11 @@ The build is paused here so you can try it. Send your feedback in the chat, then
 | Group chats (M25) and audio/video calls (M26, M27) | Not yet |
 | Key-transparency log, audit pipeline (M28, M29), final end-to-end suite | Not yet |
 
-**What changed since the first review (UI1, UI2):** a new mobile-first design with light and dark themes; Chats, Friends and Settings tabs that work from every screen (bottom bar on a phone, sidebar on a desktop); the app opens on Chats; start a chat or add a friend by **phone number or @username**; plain-language error messages.
+**What changed since the first review (UI1, UI2):** a new mobile-first design with light and dark themes; Chats, Contacts and Settings tabs that work from every screen (bottom bar on a phone, sidebar on a desktop); the app opens on Chats; start a chat or save a contact by **phone number or @username**; plain-language error messages.
 
-| Chats | Conversation | Friends | Settings |
+| Chats | Conversation | Contacts | Settings |
 |---|---|---|---|
-| ![Chats](review/ui2-phone-chats.png) | ![Conversation](review/ui2-phone-conversation.png) | ![Friends](review/ui2-phone-friends.png) | ![Settings](review/ui2-phone-settings.png) |
+| ![Chats](review/ui2-phone-chats.png) | ![Conversation](review/ui2-phone-conversation.png) | ![Contacts](review/ui2-phone-contacts.png) | ![Settings](review/ui2-phone-settings.png) |
 
 ![Desktop conversation](review/ui2-desktop-conversation.png)
 
@@ -132,7 +132,7 @@ Write it in the chat in any form, for example "the chat should look like WhatsAp
 3. Scan the QR code with your phone. The browser asks for a user name and password: any user name works, and the password is the one printed. Send the URL and password to a friend.
 4. Sign up with your real phone number. There is no SMS, so the code appears on the **Dev outbox** page, and that page only shows codes for the number you are signing up with in that browser.
 5. Native apps are not part of this build, so the review helper creates a simulated primary device for any new number and approves your browser's link automatically. Your phone browser still signs every action with its own passkey, unlocked by your fingerprint or face.
-6. Find your friend by phone number, save them to Friends and chat (messages show the verified badge).
+6. Find your friend by phone number, save them to Contacts (or import your address book, see below) and chat (messages show the verified badge).
 7. Press Enter in the terminal to shut everything down.
 
 **Install as an app:** in Settings, the "Install Pulse" card has these steps. On Android (Chrome), open the browser menu and choose *Install app*. On iPhone (Safari), tap Share, then *Add to Home Screen*. The app opens full-screen at Chats. Its service worker caches only the app shell, never API responses, keys or messages.
@@ -143,10 +143,21 @@ Account binding: the simulated primary for a number belongs to the browser that 
 
 A passkey only works on the web address it was created on, so what happens on the next run depends on the URL:
 
-- **New URL every run (the default Cloudflare quick tunnel).** Nobody can sign in to the previous run's accounts any more: the passkeys belong to the old address. At start the helper therefore **retires the review accounts it created under the old URL and releases their phone numbers** (the terminal prints how many). Sign up again with the same number; you get a fresh account, and the old one's posts and friends do not come along. Accounts the helper did not create are never touched.
+- **New URL every run (the default Cloudflare quick tunnel).** Nobody can sign in to the previous run's accounts any more: the passkeys belong to the old address. At start the helper therefore **retires the review accounts it created under the old URL and releases their phone numbers** (the terminal prints how many). Sign up again with the same number; you get a fresh account, and the old one's contacts and chats do not come along. Accounts the helper did not create are never touched.
 - **Same URL every run (`NGROK_AUTHTOKEN` + `NGROK_DOMAIN`).** Accounts are kept. Your phone browser normally just opens the app, still signed in. If you sign up again with your number from the **same browser**, it works (the code is shown and the link is approved) even though the password changed, because the gate remembers browsers across restarts with a signing key stored in `.dev/review-public/gate.key`. A different browser still cannot claim your number.
 - **Start clean on purpose:** `PULSE_REVIEW_RESET=1 make review-public` (or `PULSE_REVIEW_RESET=1 bash scripts/docker-review.sh public`) retires every review account the helper created and releases all their numbers, whatever the URL. Use this if you cleared your browser's data or switched browsers on a stable URL.
 - The password is new on every start unless you set `PULSE_REVIEW_PASSWORD`. An old password, or a browser that only knew the old one, no longer gets in.
 - Codes are limited to 3 per number per hour (the design's OTP limit). If you tap "Start over" several times you will see "too many codes"; wait, or use another number.
 
 Safety: the password gate and auto-provisioning refuse to start unless `PULSE_ENV=dev`, and clock advance is disabled in public mode.
+
+## Contacts: import your address book
+
+The **Contacts** tab is a private list only you can see. Add a contact with **+**, save one from a chat header ("Save contact") or from New chat, or tap **Import**:
+
+- **Import from phone** (Android Chrome only) opens the system contact picker; pick the people to import.
+- **Import file** accepts a `.vcf` (vCard 3/4, several numbers per card) or a `.csv` with `name,phone` columns. Pick the default country for numbers without `+`, check the preview (duplicates are merged, numbers normalised to E.164) and confirm. Pulse then tells you how many are on Pulse (exact number matches only).
+
+Exporting a `.vcf`:
+- **Android (Google Contacts):** Contacts app → Fix & manage → Export to file → choose the account → save `contacts.vcf`.
+- **iPhone:** Contacts app → Lists → long-press "All Contacts" → Export → save to Files. On a computer, icloud.com/contacts → select all → ⚙ → Export vCard.

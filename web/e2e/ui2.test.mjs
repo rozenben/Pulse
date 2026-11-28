@@ -1,5 +1,5 @@
 // UI2: chats by phone number / @username, verified exchange with a simulator
-// peer, a private friends list (find and save),
+// peer, private Contacts (add by @username),
 // settings, at phone (390x844) and desktop widths, with screenshots.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -18,7 +18,7 @@ before(async () => {
   await startStack();
   primary = await newPrimary(); // the web user's own phone
   peer = await newPrimary(); // a person to chat with (simulated phone)
-  peer2 = await newPrimary(); // a person who sends a friend request
+  peer2 = await newPrimary(); // a second person to save as a contact
   b = await newBrowser();
   page = b.page;
   await page.setViewportSize(PHONE);
@@ -136,18 +136,19 @@ test("phone: chat list shows name, preview, time and unread dot", async () => {
   assert.equal(await row.getByTestId("unread").count(), 0, "opening the chat clears the unread dot");
 });
 
-test("phone: find a person by @username and save them to the private friends list", async () => {
-  await page.getByTestId("nav-friends").click();
+test("phone: add people by @username to the private Contacts list", async () => {
+  await page.getByTestId("nav-contacts").click();
   await page.getByTestId("empty").waitFor();
-  for (const p of [peer, peer2]) {
-    await page.getByTestId("friend-handle").fill("@" + p.username);
-    await page.getByTestId("friend-find").click();
-    await page.getByTestId("friend-found").waitFor({ timeout: 15_000 });
-    await page.getByTestId("add-friend").click();
-    await page.locator(`[data-testid="friend-row"][data-user-id="${p.user_id}"]`).waitFor({ timeout: 15_000 });
+  for (const [i, p] of [peer, peer2].entries()) {
+    await page.getByTestId("add-contact").click();
+    await page.getByTestId("contact-name").fill(`Contact ${i + 1}`);
+    await page.getByTestId("contact-username").fill("@" + p.username);
+    await page.getByTestId("contact-save").click();
+    await page.getByTestId("contact-row").filter({ hasText: `Contact ${i + 1}` }).waitFor({ timeout: 15_000 });
   }
   assert.equal(await page.locator(".tab .ic svg").count(), 3, "tab icons are SVG; three tabs");
-  await shot("ui2-phone-friends");
+  assert.equal(await page.getByTestId("nav-contacts").textContent(), "Contacts");
+  await shot("ui2-phone-contacts");
 });
 
 test("phone: settings — profile name, devices with status chips, theme toggle", async () => {
@@ -165,7 +166,7 @@ test("phone: settings — profile name, devices with status chips, theme toggle"
   await shot("ui2-phone-settings");
 });
 
-test("desktop: screenshots of chats, conversation, friends and settings", async () => {
+test("desktop: screenshots of chats, conversation, contacts and settings", async () => {
   await page.setViewportSize(DESKTOP);
   await page.getByTestId("nav-chat").click();
   await page.getByTestId("conv").first().waitFor();
@@ -173,9 +174,9 @@ test("desktop: screenshots of chats, conversation, friends and settings", async 
   await page.locator(`[data-testid="conv"][data-conversation-id="${conv}"] [data-testid="open-conv"]`).click();
   await bubble("hi from the phone").waitFor();
   await shot("ui2-desktop-conversation");
-  await page.getByTestId("nav-friends").click();
-  await page.getByTestId("friend-row").first().waitFor();
-  await shot("ui2-desktop-friends");
+  await page.getByTestId("nav-contacts").click();
+  await page.getByTestId("contact-row").first().waitFor();
+  await shot("ui2-desktop-contacts");
   await page.getByTestId("nav-settings").click();
   await page.getByTestId("profile-name").waitFor();
   await shot("ui2-desktop-settings");

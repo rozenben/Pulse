@@ -11,7 +11,7 @@ const SHOTS = join(dirname(fileURLToPath(import.meta.url)), "screenshots");
 mkdirSync(SHOTS, { recursive: true });
 const TABS = [
   ["chats", "nav-chat", "chat"],
-  ["friends", "nav-friends", "screen-friends"],
+  ["contacts", "nav-contacts", "screen-contacts"],
   ["settings", "nav-settings", "settings"],
 ];
 let b, page, primary, peer;
@@ -137,15 +137,15 @@ for (const [label, vp] of [["phone", { width: 390, height: 844 }], ["desktop", {
 test("phone: conversation deep link opens the chat and Back returns to the list", async () => {
   const conv = await startChat(page, peer.phone);
   await peer.cli("accept", "--conversation", conv);
-  await page.getByTestId("nav-friends").click();
-  await page.getByTestId("screen-friends").waitFor();
+  await page.getByTestId("nav-contacts").click();
+  await page.getByTestId("screen-contacts").waitFor();
   await page.goto(WEB + `/#/chats/${conv}`);
   await page.getByTestId("chat").waitFor({ timeout: 20_000 });
   assert.match(page.url(), new RegExp(`#/chats/${conv}$`));
   await shot("phone-conversation");
   await page.goBack();
-  await page.waitForFunction(() => location.hash === "#/friends");
-  await page.getByTestId("screen-friends").waitFor();
+  await page.waitForFunction(() => location.hash === "#/contacts");
+  await page.getByTestId("screen-contacts").waitFor();
   // Open from the list, then Back returns to the list.
   await page.getByTestId("nav-chat").click();
   await page.locator(`[data-testid="conv"][data-conversation-id="${conv}"] [data-testid="open-conv"]`).click();
@@ -158,9 +158,13 @@ test("phone: conversation deep link opens the chat and Back returns to the list"
 });
 
 test("deep links and the legacy route resolve", async () => {
+  await page.goto(WEB + "/#/contacts");
+  await page.getByTestId("screen-contacts").waitFor();
+  assert.equal(await route(), "contacts");
+  // The pre-Revision-3 Friends link lands on Contacts.
   await page.goto(WEB + "/#/friends");
-  await page.getByTestId("screen-friends").waitFor();
-  assert.equal(await route(), "friends");
+  await page.getByTestId("screen-contacts").waitFor();
+  assert.equal(await route(), "contacts");
   // The removed Feed route is not a screen any more.
   await page.goto(WEB + "/#/feed");
   await page.getByText("Page not found").waitFor();

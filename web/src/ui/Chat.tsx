@@ -10,6 +10,10 @@ import { Avatar, Button, EmptyState, Sheet, friendlyError } from "./components.j
 import { Icon } from "./icons.js";
 import { lookup, nameOf, usePerson } from "./people.js";
 import { Conversation } from "./Conversation.js";
+import { Contact, cachedContacts, listContacts, matchContacts } from "../core/contacts.js";
+import { toE164 } from "../core/contactsParse.js";
+import { chatWith } from "./Contacts.js";
+import { ContactEditor, defaultCountry } from "./ContactEditor.js";
 
 export function errText(e: unknown): string {
   if (e instanceof ApiError) return e.code;
@@ -69,6 +73,30 @@ function NewChat({ open, onClose, onStarted }: { open: boolean; onClose: () => v
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
+  const [contacts, setContacts] = useState<Contact[]>(() => cachedContacts() ?? []);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (open) void listContacts().then(setContacts, () => undefined);
+  }, [open]);
+  const matches = matchContacts(contacts, q).slice(0, 8);
+  const handleInit = () => {
+    const t = q.trim();
+    const p = /^[+0-9(]/.test(t) ? toE164(t, defaultCountry()) : undefined;
+    return p ? { phone: p } : { username: t.replace(/^@/, "") };
+  };
+  const open1 = async (c: Contact) => {
+    setBusy(true);
+    setErr(undefined);
+    try {
+      const id = await chatWith(c);
+      setQ("");
+      onStarted(id);
+    } catch (e) {
+      setErr(e instanceof ApiError ? friendlyError(e) : String((e as Error)?.message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const go = async () => {
     if (!q.trim()) return;
     setBusy(true);
@@ -94,7 +122,7 @@ function NewChat({ open, onClose, onStarted }: { open: boolean; onClose: () => v
           void go();
         }}
       >
-        <p className="small muted">Enter their phone number (with country code) or @username. Only exact matches are found.</p>
+        <p className="small muted">Type a saved contact's name, or their phone number (with country code) or @username. Only exact matches are found.</p>
         <input
           data-testid="peer-id"
           aria-label="Phone number or username"
@@ -105,11 +133,40 @@ function NewChat({ open, onClose, onStarted }: { open: boolean; onClose: () => v
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
+        {matches.length > 0 && (
+          <ul className="new-chat-contacts" data-testid="new-chat-contacts" aria-label="Matching contacts">
+            {matches.map((c) => (
+              <li key={c.contact_id}>
+                <button type="button" className="list-item contact-open" data-testid="new-chat-contact" disabled={busy} onClick={() => void open1(c)}>
+                  <Avatar name={c.display_name} id={c.linked_user_id ?? c.contact_id} size={32} />
+                  <span className="conv-body">
+                    <span className="conv-name">{c.display_name}</span>
+                    <span className="xs muted contact-sub">{c.phone_e164 ?? "@" + c.username}</span>
+                  </span>
+                  {c.on_pulse && <span className="badge brand">On Pulse</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {err && <p role="alert" className="notice error" data-testid="new-chat-error">{err}</p>}
         <Button block data-testid="start-chat" disabled={busy || !q.trim()}>
           <Icon name="chat" /> Start chat
         </Button>
+        {q.trim() && matches.length === 0 && (
+          <Button type="button" block variant="ghost" data-testid="new-chat-save-contact" onClick={() => setSaving(true)}>
+            <Icon name="user-plus" /> Save as contact
+          </Button>
+        )}
       </form>
+      <ContactEditor
+        open={saving}
+        initial={handleInit()}
+        onClose={(c) => {
+          setSaving(false);
+          if (c) void listContacts().then(setContacts, () => undefined);
+        }}
+      />
     </Sheet>
   );
 }
@@ -158,7 +215,7 @@ export function Chat({ sel, onSelect }: { sel?: string; onSelect: (id: string) =
       )}
       {!sel && convs && convs.length === 0 && (
         <EmptyState icon="chat" title="No chats yet">
-          Tap <strong>New chat</strong> and enter a friend's phone number or @username.
+          Tap <strong>New chat</strong> and pick someone from your contacts or enter their phone number or @username.
         </EmptyState>
       )}
       <ul className="conv-list" data-testid="conversations" hidden={!!sel}>

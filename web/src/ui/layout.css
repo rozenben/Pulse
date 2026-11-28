@@ -129,3 +129,19 @@ section > ul > li, section > ol > li { overflow-wrap: anywhere; }
 .settings section > label { display: block; }
 
 .otp-code { font-size: 1.15em; font-weight: 700; letter-spacing: 0.12em; }
+
+/* Contacts (Revision 3) */
+.contact-search { width: 100%; margin: var(--s-2) 0 var(--s-3); }
+.contact-group + .contact-group { margin-top: var(--s-3); }
+.contact-letter { font-size: var(--t-xs); color: var(--text-2); margin: 0 0 var(--s-1); padding: 0 var(--s-2); position: sticky; top: 0; background: var(--bg, inherit); }
+.contact-row { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.contact-row + .contact-row { border-top: 1px solid var(--border); }
+.contact-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-3); text-align: left; }
+.contact-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.field { display: flex; flex-direction: column; gap: var(--s-1); }
+.field input, .field select { width: 100%; }
+.file-btn { position: relative; }
+.import-list { max-height: 40vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md, 8px); padding: var(--s-2); }
+.import-list li { display: flex; justify-content: space-between; gap: var(--s-2); padding: 2px 0; }
+.chat-head .save-contact { flex: none; }
+.new-chat-contacts li + li { border-top: 1px solid var(--border); }
