@@ -476,6 +476,17 @@ export async function graceInfo(conversationId: string): Promise<any> {
  * (0, 0); Default is 60 s / 5; Custom is (x, y). Tightening ends the
  * sender's live chain server-side (INV-26).
  */
+/** The quick-send setting this browser signed for a scope ("default" = all chats, or one chat), for the settings page. */
+export async function getQuickSend(scope: string): Promise<{ mode: QuickMode; x: number; y: number }> {
+  const p =
+    scope === "default"
+      ? ((await db.get<pol.LocalPolicy>(pol.SIGNED + "default")) ?? pol.BUILTIN_POLICY)
+      : await pol.signedPolicy(db, scope);
+  if (p.x === 0 || p.y === 0) return { mode: "off", x: 60, y: 5 };
+  if (p.x === 60 && p.y === 5) return { mode: "default", x: 60, y: 5 };
+  return { mode: "custom", x: p.x, y: p.y };
+}
+
 export async function setQuickSend(scope: string, headConversation: string, mode: QuickMode, x = 60, y = 5) {
   const [px, py] = mode === "off" ? [0, 0] : mode === "default" ? [60, 5] : [x, y];
   if (!pol.validPolicy(px, py)) throw new Error("Quick send must be 15–120 s and 1–10 messages, or Off");

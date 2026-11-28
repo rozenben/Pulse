@@ -100,6 +100,22 @@ function QuickSend() {
   const [y, setY] = useState(5);
   const [msg, setMsg] = useState<string>();
   useEffect(() => void m.conversations().then((c) => setConvs(c.filter((v) => v.kind === "DIRECT")), () => undefined), []);
+  // Show what is actually signed for the selected scope (it used to reset to Default on every visit).
+  useEffect(() => {
+    let live = true;
+    void m.getQuickSend(scope).then(
+      (q) => {
+        if (!live) return;
+        setMode(q.mode);
+        setX(q.x);
+        setY(q.y);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [scope]);
   const save = async () => {
     setMsg(undefined);
     try {

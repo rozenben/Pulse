@@ -442,6 +442,27 @@ test("default scope: Off signed for all chats binds every chat locally, even one
   }
 });
 
+test("quick-send Custom stays selected after saving, leaving Settings and reloading", async () => {
+  const check = async () => {
+    await page.getByTestId("nav-settings").click();
+    await page.getByTestId("qs-scope").selectOption(conv);
+    await page.waitForFunction(() => document.querySelector('[data-testid="qs-custom"]')?.checked === true, null, { timeout: 10_000 });
+    assert.equal(await page.getByTestId("qs-x").inputValue(), "30");
+    assert.equal(await page.getByTestId("qs-y").inputValue(), "3");
+  };
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("qs-scope").selectOption(conv);
+  await page.getByTestId("qs-custom").check();
+  await page.getByTestId("qs-x").fill("30");
+  await page.getByTestId("qs-y").fill("3");
+  await page.getByTestId("qs-save").click();
+  await page.getByTestId("qs-msg").filter({ hasText: "Saved" }).waitFor({ timeout: 20_000 });
+  await page.getByTestId("nav-chat").click();
+  await check();
+  await page.reload();
+  await check();
+});
+
 test("make demo-peer: a web user exchanges verified messages with the demo peer", async () => {
   const state = join(mkdtempSync(join(tmpdir(), "pulse-demopeer-")), "peer.json");
   const dp = spawn("make", ["-s", "demo-peer", `DEMO_PEER_URL=${API}`, `DEMO_PEER_STATE=${state}`, `DEMO_PEER_FROM=${primary.user_id}`], {
