@@ -868,6 +868,7 @@
     "PUB1": {
       "attempts": 3,
       "base_commit": "90e59ee1e25c6e399eb622c479c07c0d72aeb849",
+      "commit": "9e3efcd561837a26dca158421dbb3fc1db7f687c",
       "feedback": null,
       "finished_at": "2026-11-28T10:48:33Z",
       "last_review": {
