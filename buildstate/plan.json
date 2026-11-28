@@ -734,7 +734,8 @@
         "Friends tab: list friends, incoming/outgoing requests with accept/decline, add a friend by phone number or username, follow/unfollow; the feed shows friends' and followed people's posts.",
         "Settings tab redesigned: profile (display name), devices list with status chips, quick-send settings, verified activity, sign out / forget this browser, theme toggle.",
         "Playwright tests at phone and desktop width: start a chat by phone number, exchange verified messages with a simulator peer, send and accept a friend request, see the friend's post in the feed; screenshots of each screen into web/e2e/screenshots/.",
-        "Keep every existing data-testid hook (the web/e2e suites drive them) or update those suites in the same change; `make test-web` and `make test-web-messaging` must stay green."
+        "Keep every existing data-testid hook (the web/e2e suites drive them) or update those suites in the same change; `make test-web` and `make test-web-messaging` must stay green.",
+        "Polish from the UI1 visual review: replace emoji icons (tab bar, sidebar, post actions, empty states) with one consistent inline SVG line-icon set; keep each post action (Like, Comment, Edit) on one line with its count at 390px width (Comment currently wraps under its icon); avatar initials come from the person's display name or username, never from the word 'You'."
       ],
       "acceptance_criteria": [
         "A user can start a chat and add a friend using only the other person's phone number or username",
