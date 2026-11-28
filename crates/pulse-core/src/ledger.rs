@@ -282,6 +282,7 @@ fn verify_mgmt(
     item: &LedgerItem,
     auth: &EntryAuth,
     creds: &[LedgerCredential],
+    used: &mut Vec<(String, bool)>,
 ) -> Result<String> {
     let signer = match &e.signer_credential_id {
         Some(s) => s,
@@ -315,7 +316,80 @@ fn verify_mgmt(
         None => return invalid(seq, "signer is not in this ledger"),
     };
     verify_with_key(seq, &sc.public_key, &digest, &decode_sig(seq, item)?)?;
+    bind_mgmt_to_entry(seq, e, doc, &mgmt, signer, creds)?;
+    // One approval authorizes one introduction and at most one ending.
+    let class = matches!(e.event, LedgerEvent::Add | LedgerEvent::Promote);
+    let key = (auth.digest.clone(), class);
+    if used.contains(&key) {
+        return invalid(seq, "management assertion reused for another entry");
+    }
+    used.push(key);
     Ok(mgmt)
+}
+
+/// Tie the signed management assertion to the exact entry it authorizes
+/// (INV-20): the approved key and role for ADD/PROMOTE, the device for a
+/// DEVICE_REVOKE and the signer itself for a PRIMARY_TRANSFER revoke.
+fn bind_mgmt_to_entry(
+    seq: u64,
+    e: &LedgerEntry,
+    doc: &Value,
+    mgmt: &str,
+    signer: &str,
+    creds: &[LedgerCredential],
+) -> Result<()> {
+    let target_id = doc
+        .get("target")
+        .and_then(|t| t.get("id"))
+        .and_then(Value::as_str);
+    let content_hash = doc.get("content_hash").and_then(Value::as_str);
+    let hash_of = |v: Value| -> Result<String> { Ok(Sha256Hash::of(&jcs::canonicalize(&v)?).to_wire()) };
+    match (e.event, mgmt) {
+        (LedgerEvent::Add, "DEVICE_LINK") | (LedgerEvent::Promote, "PRIMARY_TRANSFER") => {
+            let pk = match &e.public_key {
+                Some(pk) => pk.clone(),
+                None => match creds.iter().find(|c| c.credential_id == e.credential_id) {
+                    Some(c) => c.public_key.clone(),
+                    None => return invalid(seq, "entry key unknown"),
+                },
+            };
+            let spki = match b64url_decode(&pk) {
+                Ok(b) => b,
+                Err(_) => return invalid(seq, "public_key encoding"),
+            };
+            let (Some(link), Some(role)) = (target_id, e.role) else {
+                return invalid(seq, "approval has no link-session target");
+            };
+            let expected = hash_of(serde_json::json!({
+                "link_session_id": link,
+                "kind": "SIGNING",
+                "role": serde_json::to_value(role).unwrap(),
+                "key_hash": Sha256Hash::of(&spki).to_wire(),
+            }))?;
+            if content_hash != Some(expected.as_str()) {
+                return invalid(seq, "approval does not cover this key and role");
+            }
+        }
+        (LedgerEvent::Revoke | LedgerEvent::Invalidate, "DEVICE_REVOKE") => {
+            let Some(dev) = &e.device_id else {
+                return invalid(seq, "revoke entry has no device_id");
+            };
+            if target_id != Some(dev.as_str()) {
+                return invalid(seq, "revocation targets another device");
+            }
+            let expected = hash_of(serde_json::json!({ "device_id": dev }))?;
+            if content_hash != Some(expected.as_str()) {
+                return invalid(seq, "revocation content_hash mismatch");
+            }
+        }
+        (LedgerEvent::Revoke, "PRIMARY_TRANSFER") => {
+            if e.credential_id != signer {
+                return invalid(seq, "a transfer may only revoke the outgoing primary");
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn require_unsigned(seq: u64, e: &LedgerEntry, item: &LedgerItem) -> Result<()> {
@@ -370,6 +444,7 @@ pub fn verify_ledger(user_id: &str, items: &[LedgerItem]) -> Result<LedgerView> 
     let mut prev = GENESIS_PREV_HASH;
     let mut last_ts = i64::MIN;
     let mut creds: Vec<LedgerCredential> = Vec::new();
+    let mut used: Vec<(String, bool)> = Vec::new();
     let mut segments = vec![Segment {
         index: 0,
         start_seq: 1,
@@ -428,7 +503,7 @@ pub fn verify_ledger(user_id: &str, items: &[LedgerItem]) -> Result<LedgerView> 
                 let c = new_credential(seq, &e, seg, &creds)?;
                 match &e.auth {
                     Some(a) if a.kind == AuthKind::MgmtAssertion => {
-                        verify_mgmt(seq, &e, item, a, &creds)?;
+                        verify_mgmt(seq, &e, item, a, &creds, &mut used)?;
                     }
                     _ => return invalid(seq, "ADD must be signed by an existing credential"),
                 }
@@ -443,7 +518,7 @@ pub fn verify_ledger(user_id: &str, items: &[LedgerItem]) -> Result<LedgerView> 
                 }
                 let mgmt = match &e.auth {
                     Some(a) if a.kind == AuthKind::MgmtAssertion => {
-                        verify_mgmt(seq, &e, item, a, &creds)?
+                        verify_mgmt(seq, &e, item, a, &creds, &mut used)?
                     }
                     _ => return invalid(seq, "PROMOTE must be signed by an existing credential"),
                 };
@@ -495,7 +570,7 @@ pub fn verify_ledger(user_id: &str, items: &[LedgerItem]) -> Result<LedgerView> 
                 }
                 match &e.auth {
                     Some(a) if a.kind == AuthKind::MgmtAssertion => {
-                        verify_mgmt(seq, &e, item, a, &creds)?;
+                        verify_mgmt(seq, &e, item, a, &creds, &mut used)?;
                     }
                     Some(_) => return invalid(seq, "terminal entry has the wrong auth kind"),
                     None if e.event == LedgerEvent::Revoke => require_unsigned(seq, &e, item)?,
@@ -584,8 +659,10 @@ pub fn verify_credentials_response(resp: &Value) -> Result<LedgerView> {
         if f("public_key") != Some(lc.public_key.as_str()) {
             return bad(&format!("{id} key differs from the ledger"));
         }
+        // Roles are compared for live credentials only: an ended credential
+        // keeps the role it had in the database (e.g. a revoked old primary).
         let role = serde_json::to_value(lc.role).unwrap();
-        if c.get("role") != Some(&role) {
+        if lc.is_live() && c.get("role") != Some(&role) {
             return bad(&format!("{id} role differs from the ledger"));
         }
         let live_status = matches!(f("status"), Some("PROBATION" | "ACTIVE" | "FROZEN"));

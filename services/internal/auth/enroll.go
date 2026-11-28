@@ -186,6 +186,9 @@ func (s *Service) enrollmentVerify(w http.ResponseWriter, r *http.Request) {
 		s.completeFirst(w, r, p, o, m, username, display)
 		return
 	}
+	if done := s.relogin(w, r, p, o, m); done {
+		return
+	}
 	s.pendingExisting(w, r, o, m, role)
 }
 

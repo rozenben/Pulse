@@ -271,6 +271,30 @@
     {
       "e": "M17: done (spend so far $135.28)",
       "t": "2026-11-27T22:59:32Z"
+    },
+    {
+      "e": "M18: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-27T22:59:50Z"
+    },
+    {
+      "e": "M18: reviewer requested 4 change(s)",
+      "t": "2026-11-27T23:33:11Z"
+    },
+    {
+      "e": "M18: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-27T23:33:11Z"
+    },
+    {
+      "e": "M18: reviewer requested 3 change(s)",
+      "t": "2026-11-27T23:43:04Z"
+    },
+    {
+      "e": "M18: implement, attempt 3/4 with claude-fable-5.2",
+      "t": "2026-11-27T23:43:04Z"
+    },
+    {
+      "e": "M18: done (spend so far $152.75)",
+      "t": "2026-11-28T00:07:17Z"
     }
   ],
   "fixups": 0,
@@ -606,6 +630,7 @@
     "M17": {
       "attempts": 1,
       "base_commit": "a2867666923e5e284953cf9877f9175eb2d5859b",
+      "commit": "2a2fce9b3e8925d9cdc8e37f65721260f1e8545f",
       "feedback": null,
       "finished_at": "2026-11-27T22:59:32Z",
       "last_review": {
@@ -621,16 +646,37 @@
       "spend_usd": 9.259163,
       "stage": null,
       "status": "done"
+    },
+    "M18": {
+      "attempts": 3,
+      "base_commit": "2a2fce9b3e8925d9cdc8e37f65721260f1e8545f",
+      "feedback": null,
+      "finished_at": "2026-11-28T00:07:17Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "All six acceptance criteria are met in code and covered by `TestDevicesA*`, which run against the real BAV process, Postgres and Redis (no mocks; skips are turned into failures by `PULSE_REQUIRE_INFRA/BAV=1`). I read the code and tests but could not run anything myself; the verify result is the one supplied.\n\n**Checked and found sound**\n- **BAV policy:** `check_credential`, `is_granting` and `role_allows` in `crates/pulse-bav/src/verify.rs` already enforce PROBATION_RESTRICTED and ROLE_NOT_PERMITTED. `lockAccountAndSigner` re-checks status, role, device and freeze under `users \u2026 FOR UPDATE` before any row is written, and the race tests cover it.\n- **Type and content binding:** the management type is derived from the link session, not the client. The content hash binds link session, kind, role and key hash, and `verify_ledger` now checks that binding and single use, with Rust negative tests.\n- **Edge gating:** both new routes are in `gateway.GatedRoutes`; the existing `TestGatedRoutesWithoutAssertionAre428BeforeHandler` iterates that list.\n- **Caps and expiry:** caps and link-session state are checked before the BAV and again under the account lock. The companion cap and the companion insert trigger have negative tests.\n- **Transfer:** old-primary revoke, new-credential activation, ledger PROMOTE + REVOKE, session-family revoke and queue cleanup are one transaction. The post-transfer BAV call returns CREDENTIAL_REVOKED and depends on the invalidation push.\n- **No approval, no access:** before approval `/complete` returns 403, reads return ONBOARDING_SCOPE, and the deferred trigger refuses PENDING/HOLD \u2192 PROBATION without a `device_approvals` row.\n- **Sessions:** `Authenticate` and `Refresh` fail closed on a revoked device or credential (tested). `GET/DELETE /v1/sessions` already existed in `session/http.go`.\n- **Re-login:** requires the BAV-verified enrollment binding signed by the same stored key, and refuses any credential that is not PROBATION or ACTIVE.\n- No secrets in the diff.\n\n**Non-blocking**\n- **Harness changes in the diff:** `builder/` gains a review-checkpoint exit code, `pb continue`, and a plan reload between milestones. Nothing weakens verification or review, but the plan reload means edits to the plan file now take effect mid-run. Please confirm the operator authored these and keep harness changes out of milestone commits.\n- **Possible deadlock:** the comment in `doApprove` says approval cannot deadlock with link creation. `createLinkSession` holds the onboarding row lock and then inserts into `link_sessions`, whose FK takes KEY SHARE on `users`; `doApprove` holds `users FOR UPDATE` and then waits on the onboarding row. Postgres would abort one side with a 500 and state stays consistent. Taking the `users` lock first in `createLinkSession` would remove it.\n- **Self-revoke:** `doRevoke` rejects it only in Persist, after the challenge is consumed. \u00a76.11 says \"log out\" on a signing device is a revoke; either support it or reject it in Authorize.\n- **Onboarding state not re-checked in `doApprove`:** a companion link session whose onboarding was cancelled can still be approved within its 5 minutes, leaving a companion device with no usable session. A signing link can be approved up to about 5 minutes past the 24-hour PENDING limit if the scheduler has not run.\n- **INVALIDATED credential:** revoking its device writes no ledger REVOKE. `lookupDev` also assumes at most one non-REVOKED credential per device.\n- **Signing cap untested on its own:** the 4-signing cap cannot be reached independently of the 3-linked cap until HOLD flows exist. Cover it in M19.\n- **Missing HTTP-level test:** nothing tests a LINKED credential signing PRIMARY_TRANSFER; the BAV role rule covers it.\n- **Loose assertion:** the mismatched-type check in `TestDevicesAFlowALink` accepts any status \u2265 400; assert the specific code.\n- **Misleading comment:** the expired-QR test says \"signed in time\" but signs after the clock advance.\n- **Unbound ledger combinations:** `bind_mgmt_to_entry` leaves PRIMARY_SPONSOR and REENROLL_GRANT unbound (`_ => {}`); this must land with M19/M20.\n- **Role check relaxed:** `verify_credentials_response` now compares roles only for live credentials. Acceptable, though demoting the old primary's DB role at transfer would allow the strict check to stay.\n- **Notifications:** `createLinkSession` sends SMS, email and push to the whole account on every call with no per-onboarding limit. Ledger-change notices are best-effort after commit (documented).\n- **WebAuthn refused:** link, transfer and revoke reject WebAuthn envelopes (documented deviation). Revisit when the web signing credential needs DEVICE_REVOKE.\n- **Dead code:** `_ = expires` in `completeOnboarding`.",
+        "verdict": "approve"
+      },
+      "last_summary": "All three review items are fixed and `make test-devices-a` exits 0 (auth, keydir and migrations packages pass); `make lint-go` is clean. I did not run the full `make test`; beyond the verify target I ran the whole auth, session and gated packages.\n\n**1. Signer re-checked under the account lock**\n- New `services/internal/auth/signer.go` (`lockAccountAndSigner`) takes `users \u2026 FOR UPDATE`, then locks the signer's credential and device rows. It requires ACTIVE status and an unrevoked device; for `DEVICE_LINK` / `PRIMARY_TRANSFER` it also requires role PRIMARY and an unfrozen account.\n- It runs first in the Persist step of both `doApprove` and `doRevoke`, so a refused request writes nothing. Failures are `CREDENTIAL_REVOKED`, `ROLE_NOT_PERMITTED`, `PROBATION_RESTRICTED`, `CREDENTIAL_ON_HOLD` or `ACCOUNT_FROZEN`.\n- Approval now also locks the onboarding session before the link session, matching the order used by link creation and the expiry job, so they cannot deadlock.\n- `TestDevicesASignerEndedBeforeLock` stalls the request at the account lock from a second connection, flips the signer (revoked, frozen, demoted, device revoked, account frozen), releases, and asserts the 403/423. It then asserts no ledger, approval or revocation rows were written, `ledger-verify` passes, and the same link session is still approvable.\n- `TestDevicesAMutualRevokeRace` has two ACTIVE devices revoke each other at once: exactly one succeeds, the other gets `CREDENTIAL_REVOKED`, and the ledger verifies.\n\n**2. Companion cap**\n- `TestDevicesACompanionCap` links 4 companions and asserts the 5th approval returns 409 `DEVICE_LIMIT` with no new `devices` row and the link session left open. It also checks that companions don't count against signing caps and that unlinking one frees a slot.\n- The same test does a direct `INSERT` of a companion row and asserts `companion_insert_guard` refuses it.\n\n**3. Event-specific notifications**\n- `wantLedgerNotice` asserts exactly one `ledger.change` SMS to the verified handle with the matching `body.event`, and exactly one push per expected device and no others. It is used for `DEVICE_LINK`, `PRIMARY_TRANSFER` and `DEVICE_REVOKE`.\n- `notifyAccount` now also pushes to the device a change just revoked (the old primary on transfer, the revoked device on revoke).\n\nI temporarily disabled each of the three behaviours (signer re-check, companion cap branch, approval notification) and the new tests failed in each case. With the signer re-check off, both mutual revokes returned 200, which reproduces the reported bug. The race tests passed 6 consecutive runs.\n\nTwo things you might not expect:\n- Notifications are still sent after commit and are best-effort; a crash between commit and send loses the notice. This is recorded in `docs/DEVIATIONS.md`.\n- I ran `gofmt` on `services/cmd/pulsed/main.go` and `services/internal/keydir/directory_test.go`, which `make lint-go` was flagging.\n\nREADME and `docs/DEVIATIONS.md` are updated with the re-check, lock order and notification behaviour.",
+      "last_verify": "$ make test-devices-a\nexit 0 (26s)\nscripts/dev-up.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\nscripts/gen-dev-keys.sh\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet\ncd services && go vet ./internal/auth/... ./internal/stacktest/ ./cmd/... && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 -run 'DevicesA' ./internal/auth/... && \\\n\tPULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 ./internal/keydir/ ./migrations/\nok  \tpulse/services/internal/auth\t15.973s\nok  \tpulse/services/internal/keydir\t7.840s\nok  \tpulse/services/migrations\t4.212s\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5",
+        "3": "claude-fable-5.2"
+      },
+      "spend_usd": 17.478832,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 97.737861,
+    "implementer": 108.286069,
     "planner": 5.460783,
-    "reviewer": 32.077468
+    "reviewer": 39.008093
   },
-  "spend_usd": 135.276113,
+  "spend_usd": 152.754947,
   "version": 1
 }

@@ -160,6 +160,7 @@ func New(t testing.TB, o Options) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
+	authSvc.SetWritePath(s.Exec, bav.Client)
 	msgSvc, err := messaging.New(messaging.Deps{Pool: pool, Clock: clk, Exec: s.Exec, Gateway: gw, Push: ob})
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +207,7 @@ func New(t testing.TB, o Options) *Stack {
 		t.Fatal(err)
 	}
 	mounts := []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount, graphSvc.Mount, socialSvc.Mount,
-		s.Feed.Mount, s.Media.Mount}
+		s.Feed.Mount, s.Media.Mount, authSvc.MountGated}
 	for _, m := range o.Mounts {
 		m := m
 		mounts = append(mounts, func(mux *http.ServeMux, g *gateway.Gateway) { m(s, mux, g) })

@@ -507,3 +507,38 @@ These fill gaps the design leaves open; each picks the stricter option.
   `outbox-flush`; at most 10 frozen items, one prompt, no grace). The server has no
   messaging batch endpoint yet, so these batches are verified only at the device and core
   level for now.
+
+## Device model I (M18)
+
+- **Ledger-writing approvals are native-only.** `DEVICE_LINK`, `PRIMARY_TRANSFER` and
+  `DEVICE_REVOKE` are recorded in the device ledger with the signer's assertion as the entry
+  authorization; the ledger verifier checks a plain ECDSA signature over the `PULSE-AA-v1`
+  digest, which a WebAuthn assertion does not produce. These routes therefore refuse a
+  `webauthn`-format envelope (`ROLE_NOT_PERMITTED`). Stricter than the design.
+- **Approval content hash.** Not specified by the design. `content_hash = SHA-256(JCS({link_session_id,
+  kind, role, key_hash}))`, target `{type:"link_session"}`; the management type is derived by the
+  server from the link session (PRIMARY request ⇒ `PRIMARY_TRANSFER`, else `DEVICE_LINK`).
+  `DEVICE_REVOKE` hashes `JCS({device_id})` with target `{type:"device"}`.
+- **Companions are not in the device ledger.** They hold no ASK (§6.5); they are added by a
+  primary-signed `DEVICE_LINK` recorded in `device_approvals` (a deferred trigger refuses any
+  companion row without one), and their E2EE identity key signs a `PULSE-COMPANION-v1` statement.
+- **Primary transfer is one step.** The old primary is revoked in the same transaction as the
+  `PROMOTE` (ledger `PROMOTE` then `REVOKE`, both authorized by the transfer assertion); there is no
+  wait for history transfer (M20). Demotion to LINKED is not offered.
+- **Session hand-off endpoint.** `POST /v1/onboarding/{id}/complete` (onboarding token, single use)
+  exchanges the onboarding token for a device session after approval; the design does not name it.
+- **Schema guard.** A deferred constraint trigger refuses any `PENDING/HOLD → PROBATION/ACTIVE`
+  transition that is neither the sole FIRST-flow credential nor backed by a `device_approvals` row
+  referencing a stored management assertion (INV-15 in the schema).
+- **QR expiry error.** An expired or already-used link session returns `410 LINK_SESSION_EXPIRED`
+  (a code the design does not list).
+
+### M18 follow-up: ledger approval binding and session fail-closed
+- Ledger verifiers (pulse-core `verify_ledger`) now bind each management assertion to the entry it authorizes: `DEVICE_LINK` ADD / `PRIMARY_TRANSFER` PROMOTE must carry `content_hash = SHA-256(JCS({link_session_id, kind:"SIGNING", role, key_hash}))` over the entry's key and role; `DEVICE_REVOKE` must target the entry's `device_id`; a `PRIMARY_TRANSFER` REVOKE may only end the signer. One approval digest authorizes at most one introduction and one ending. `PRIMARY_SPONSOR` / `REENROLL_GRANT` bindings are added with flows B/REENROLL (M19/M20).
+- Role equality in `verify_credentials_response` is checked for live credentials only; a revoked old primary keeps `role = PRIMARY` in the database while the ledger view records the demotion.
+- Session families of a revoked device are ended inside the revoke/transfer transaction, and `Authenticate`/`Refresh` additionally refuse any session whose device is revoked or whose credential is REVOKED/INVALIDATED (stricter than relying on the post-commit kill).
+
+### M18 follow-up: signer re-check under the account lock, notifications
+- **Signer re-validated in the device-set transaction.** `DEVICE_LINK` / `PRIMARY_TRANSFER` approval and `DEVICE_REVOKE` take `users … FOR UPDATE`, then `SELECT … FOR UPDATE` the signer's credential and device rows and require `ACTIVE`, an unrevoked device and (for linking and transfer) role `PRIMARY` and an unfrozen account before any row is written (`auth.lockAccountAndSigner`). The BAV's verdict comes from a status cache of up to 5 s and precedes the lock, so without this a signer ended by a concurrent revoke or transfer could still append a ledger entry that every verifier rejects. Such a request now fails with `CREDENTIAL_REVOKED` / `ROLE_NOT_PERMITTED` / `ACCOUNT_FROZEN`; its challenge stays consumed (§8.4). Stricter than the design, which only names the BAV check.
+- **Lock order** for device-set changes: `users`, signer credential and device, onboarding session, link session, pending credential.
+- **Ledger-change notifications** (`ledger.change` in the dev outbox, `body.event` = `DEVICE_LINK` / `PRIMARY_TRANSFER` / `DEVICE_REVOKE`) go to every verified handle and as a push to every live device plus the device the change revoked. They are sent after commit and are best-effort: a crash between commit and send loses the notice (production would use the transactional outbox).

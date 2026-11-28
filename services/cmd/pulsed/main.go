@@ -24,17 +24,17 @@ import (
 	"pulse/services/internal/config"
 	"pulse/services/internal/db"
 	"pulse/services/internal/events"
+	"pulse/services/internal/feed"
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/grace"
-	"pulse/services/internal/feed"
 	"pulse/services/internal/graph"
-	"pulse/services/internal/media"
-	"pulse/services/internal/notify"
 	"pulse/services/internal/keydir"
 	"pulse/services/internal/keystore"
+	"pulse/services/internal/media"
 	"pulse/services/internal/messaging"
 	"pulse/services/internal/messaging/reaper"
+	"pulse/services/internal/notify"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/ratelimit"
 	"pulse/services/internal/redisx"
@@ -115,6 +115,7 @@ func run(args []string) error {
 	var issuer gateway.ChallengeIssuer
 	var verifier gated.Verifier
 	var vtokenKey *ecdsa.PublicKey
+	var invalidator auth.CredentialInvalidator
 	if cfg.BAVURL != "" {
 		callerKey, err := ks.Secret("bav-caller-" + cfg.BAVCaller)
 		if err != nil {
@@ -129,7 +130,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		enroller, issuer, verifier, vtokenKey = bc, bc, bc, vt
+		enroller, issuer, verifier, vtokenKey, invalidator = bc, bc, bc, vt, bc
 	} else {
 		log.Printf("pulsed: PULSE_BAV_URL unset; all enrollments and gated writes fail closed")
 	}
@@ -153,6 +154,7 @@ func run(args []string) error {
 	exec := &gated.Executor{Pool: pool, BAV: verifier, VToken: vtokenKey, Caller: cfg.BAVCaller,
 		Clock: clk, Limiter: limiter, Bus: bus}
 	go exec.RunRelay(ctx, 5*time.Second)
+	authSvc.SetWritePath(exec, invalidator)
 	msgSvc, err := messaging.New(messaging.Deps{Pool: pool, Clock: clk, Exec: exec, Gateway: gw, Push: ob})
 	if err != nil {
 		return err
@@ -215,7 +217,7 @@ func run(args []string) error {
 		Reaper: jobs,
 		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc, Gateway: gw, Keys: keySvc,
 		Mounts: []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount,
-			graphSvc.Mount, socialSvc.Mount, feedSvc.Mount, mediaSvc.Mount},
+			graphSvc.Mount, socialSvc.Mount, feedSvc.Mount, mediaSvc.Mount, authSvc.MountGated},
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err

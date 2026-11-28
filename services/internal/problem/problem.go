@@ -77,6 +77,9 @@ const (
 	ReplyDepthExceeded Code = "REPLY_DEPTH_EXCEEDED"
 	// RestoreExpired: the 30-day soft-delete restore window has passed.
 	RestoreExpired Code = "RESTORE_EXPIRED"
+	// LinkSessionExpired: the 5-minute QR link session has lapsed or was
+	// already used (§6.9 flow A).
+	LinkSessionExpired Code = "LINK_SESSION_EXPIRED"
 )
 
 var statusOf = map[Code]int{
@@ -96,7 +99,7 @@ var statusOf = map[Code]int{
 	CallNotRinging: 410, CallPlaceHashMismatch: 422, CallNotPermitted: 403,
 	BadRequest: 400, NotFound: 404, MethodNotAllowed: 405,
 	PayloadTooLarge: 413, Internal: 500, Conflict: 409, HandleTaken: 409,
-	OTPInvalid: 400, ReplyDepthExceeded: 422, RestoreExpired: 410,
+	OTPInvalid: 400, ReplyDepthExceeded: 422, RestoreExpired: 410, LinkSessionExpired: 410,
 }
 
 // Status returns the fixed HTTP status for a code (500 for unknown codes).

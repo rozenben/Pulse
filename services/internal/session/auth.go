@@ -94,6 +94,12 @@ func (m *Manager) Authenticate(ctx context.Context, accessToken, proof, method, 
 		_ = m.revoke(ctx, f.ID, ReasonIdleExpired)
 		return Principal{}, invalid("session expired")
 	}
+	if dead, err := deviceDead(ctx, m.pool, f); err != nil {
+		return Principal{}, err
+	} else if dead {
+		_ = m.revoke(ctx, f.ID, "DEVICE_REVOKED")
+		return Principal{}, invalid("device revoked")
+	}
 	if t.Sub(f.LastUsedAt) >= touchInterval {
 		_, _ = m.pool.Exec(ctx, `UPDATE session_families SET last_used_at = $2
 			WHERE id = $1 AND revoked_at IS NULL AND last_used_at < $2`, f.ID, t)
@@ -137,6 +143,11 @@ func (m *Manager) Refresh(ctx context.Context, refreshToken, proof, htu string) 
 	}
 	if f.RevokedAt != nil {
 		return Tokens{}, invalid("session revoked")
+	}
+	if dead, err := deviceDead(ctx, tx, f); err != nil {
+		return Tokens{}, err
+	} else if dead {
+		return Tokens{}, invalid("device revoked")
 	}
 	// A proof from another key does not consume or burn the token: the
 	// presenter has not shown possession of the bound key.
@@ -195,4 +206,26 @@ func (m *Manager) securityEvent(ctx context.Context, typ string, f family) {
 	// Best effort: the revocation already committed; alert delivery is
 	// retried by the notification pipeline from the stream.
 	_, _ = m.pub.Publish(ctx, events.StreamSecurity, e)
+}
+
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// deviceDead reports whether the family's device is revoked or its
+// credential is revoked or invalidated. This makes session termination on
+// device revocation fail closed even if the explicit family revoke was lost.
+func deviceDead(ctx context.Context, q rowQuerier, f family) (bool, error) {
+	if !f.DeviceID.Valid && !f.CredentialID.Valid {
+		return false, nil
+	}
+	var dead bool
+	err := q.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM devices WHERE id = $1 AND revoked_at IS NOT NULL) OR
+		EXISTS (SELECT 1 FROM credentials WHERE id = $2 AND status IN ('REVOKED','INVALIDATED'))`,
+		f.DeviceID, f.CredentialID).Scan(&dead)
+	if err != nil {
+		return false, fmt.Errorf("session: device state: %w", err)
+	}
+	return dead, nil
 }

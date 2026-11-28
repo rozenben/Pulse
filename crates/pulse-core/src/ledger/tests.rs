@@ -125,9 +125,34 @@ impl Builder {
         let s = sig::sign_prehash(&k.sk, d.as_bytes());
         self.push(e, Some(s), Some(serde_json::to_value(&b).unwrap()));
     }
-    fn mgmt_signed(&mut self, mut e: LedgerEntry, signer: &Key, mgmt: &str) {
-        let doc = json!({"v":1,"mgmt_type":mgmt,"actor_id":USER.deref(),"credential_id":signer.id,
-                         "target":{"type":"device","id":e.credential_id}});
+    fn mgmt_signed(&mut self, e: LedgerEntry, signer: &Key, mgmt: &str) {
+        let doc = self.approval_doc(&e, signer, mgmt, "lnk_test");
+        self.mgmt_signed_doc(e, signer, doc);
+    }
+    fn approval_doc(&self, e: &LedgerEntry, signer: &Key, mgmt: &str, link: &str) -> Value {
+        let h = |v: Value| Sha256Hash::of(&jcs::canonicalize(&v).unwrap()).to_wire();
+        let (target, ch) = match e.event {
+            LedgerEvent::Add | LedgerEvent::Promote => {
+                let pk = e.public_key.clone().unwrap_or_else(|| {
+                    let it = self.items.iter().find(|i| {
+                        i.entry["credential_id"] == json!(e.credential_id) && i.entry.get("public_key").is_some()
+                    });
+                    it.unwrap().entry["public_key"].as_str().unwrap().to_string()
+                });
+                let spki = b64url_decode(&pk).unwrap();
+                (json!({"type":"link_session","id":link}),
+                 h(json!({"link_session_id":link,"kind":"SIGNING","role":serde_json::to_value(e.role.unwrap()).unwrap(),
+                          "key_hash":Sha256Hash::of(&spki).to_wire()})))
+            }
+            _ => {
+                let d = e.device_id.clone().unwrap_or_default();
+                (json!({"type":"device","id":d}), h(json!({"device_id":d})))
+            }
+        };
+        json!({"v":1,"mgmt_type":mgmt,"actor_id":USER.deref(),"credential_id":signer.id,
+               "target":target,"content_hash":ch})
+    }
+    fn mgmt_signed_doc(&mut self, mut e: LedgerEntry, signer: &Key, doc: Value) {
         let d = domain_digest(DOMAIN_ACTION_ASSERTION, &jcs::canonicalize(&doc).unwrap());
         e.signer_credential_id = Some(signer.id.clone());
         e.auth = Some(EntryAuth {
@@ -312,4 +337,51 @@ fn credentials_response_cross_check() {
     let unknown = json!({"user_id": USER.deref(), "ledger": b.items,
         "credentials": [{"credential_id": other.id, "public_key": other.spki, "role": "LINKED", "status": "ACTIVE"}]});
     assert!(verify_credentials_response(&unknown).is_err());
+}
+
+#[test]
+fn approval_bound_to_key_and_single_use() {
+    let (b0, p) = genesis();
+    let l = key(2);
+    let m = key(3);
+    // Swap the public key: the approval covered l's key, entry carries m's.
+    let mut b = Builder { items: b0.items.clone(), prev: b0.prev };
+    let good = b.introduce(LedgerEvent::Add, &l, 2, Role::Linked);
+    let doc = b.approval_doc(&good, &p, "DEVICE_LINK", "lnk_a");
+    let mut swapped = good.clone();
+    swapped.public_key = Some(m.spki.clone());
+    b.mgmt_signed_doc(swapped, &p, doc.clone());
+    assert!(verify_ledger(&USER, &b.items).is_err());
+    // Role tampering is caught the same way.
+    let mut b = Builder { items: b0.items.clone(), prev: b0.prev };
+    let mut prim = good.clone();
+    prim.role = Some(Role::Primary);
+    b.mgmt_signed_doc(prim, &p, doc.clone());
+    assert!(verify_ledger(&USER, &b.items).is_err());
+    // Reusing one link approval for a second ADD fails.
+    let mut b = Builder { items: b0.items.clone(), prev: b0.prev };
+    b.mgmt_signed_doc(good.clone(), &p, doc.clone());
+    assert!(verify_ledger(&USER, &b.items).is_ok());
+    let mut again = b.introduce(LedgerEvent::Add, &l, 4, Role::Linked);
+    again.credential_id = id(IdKind::Credential, 44);
+    b.mgmt_signed_doc(again, &p, doc);
+    assert!(verify_ledger(&USER, &b.items).is_err());
+}
+
+#[test]
+fn revoke_bound_to_device() {
+    let (mut b, p) = genesis();
+    let l = key(2);
+    let e = b.introduce(LedgerEvent::Add, &l, 2, Role::Linked);
+    b.mgmt_signed(e, &p, "DEVICE_LINK");
+    let mut r = b.base(LedgerEvent::Revoke, &l.id);
+    r.device_id = Some(dev_id(2));
+    let mut wrong = r.clone();
+    wrong.device_id = Some(dev_id(7));
+    let doc = b.approval_doc(&wrong, &p, "DEVICE_REVOKE", "");
+    let mut bad = Builder { items: b.items.clone(), prev: b.prev };
+    bad.mgmt_signed_doc(r.clone(), &p, doc);
+    assert!(verify_ledger(&USER, &bad.items).is_err());
+    b.mgmt_signed(r, &p, "DEVICE_REVOKE");
+    assert!(verify_ledger(&USER, &b.items).is_ok());
 }

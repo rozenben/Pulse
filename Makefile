@@ -14,7 +14,7 @@ export PULSE_REQUIRE_INFRA := 1
 
 GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
 
-.PHONY: help setup dev-up dev-down keys build test acceptance lint secret-scan \
+.PHONY: help setup dev-up dev-down keys build test acceptance lint secret-scan test-devices-a \
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web \
@@ -90,6 +90,14 @@ test-auth: dev-up ## Auth/Device service: OTP onboarding, FIRST enrollment, devi
 	cd services && go vet ./internal/auth/... ./internal/bavtest/ ./internal/server/ ./cmd/... && \
 		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
 		go test -count=1 ./internal/auth/... ./internal/server/ ./migrations/
+test-devices-a: dev-up ## Device model I: flow A link/transfer, caps, revoke, sessions, re-login
+	scripts/gen-dev-keys.sh
+	cargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet
+	cd services && go vet ./internal/auth/... ./internal/stacktest/ ./cmd/... && \
+		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
+		go test -count=1 -run 'DevicesA' ./internal/auth/... && \
+		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
+		go test -count=1 ./internal/keydir/ ./migrations/
 test-gateway: dev-up ## API/WS gateway, challenge endpoint, gated write path, rate limits, fail-closed chaos tests
 	scripts/gen-dev-keys.sh
 	cargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet

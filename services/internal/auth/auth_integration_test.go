@@ -13,7 +13,7 @@ import (
 	"pulse/simdriver"
 )
 
-func cliBinary(t *testing.T) string {
+func cliBinary(t testing.TB) string {
 	if b := os.Getenv("PULSE_CLI_BIN"); b != "" {
 		return b
 	}
@@ -25,7 +25,7 @@ func cliBinary(t *testing.T) string {
 }
 
 // ledgerVerify runs `pulse-cli ledger-verify` on a credentials response.
-func ledgerVerify(t *testing.T, doc []byte) (bool, string) {
+func ledgerVerify(t testing.TB, doc []byte) (bool, string) {
 	t.Helper()
 	f := filepath.Join(t.TempDir(), "creds.json")
 	if err := os.WriteFile(f, doc, 0o600); err != nil {

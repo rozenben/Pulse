@@ -28,6 +28,8 @@ import (
 
 	"pulse/services/internal/bavclient"
 	"pulse/services/internal/clock"
+	"pulse/services/internal/gated"
+	"pulse/services/internal/gateway"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/problem"
 	"pulse/services/internal/session"
@@ -60,6 +62,17 @@ type Deps struct {
 	BAV Enroller
 	// PublicURL overrides the request-derived DPoP htu origin.
 	PublicURL string
+	// Exec runs the §8.4 write path for management assertions (link
+	// approval, device revoke). Without it those routes fail closed.
+	Exec *gated.Executor
+	// Invalidator pushes credential status changes to the BAV cache
+	// (INV-19); optional, the cache TTL (≤ 5 s) is the backstop.
+	Invalidator CredentialInvalidator
+}
+
+// CredentialInvalidator is bavclient.Client.InvalidateCredential.
+type CredentialInvalidator interface {
+	InvalidateCredential(ctx context.Context, credentialID string) error
 }
 
 // Service implements the Auth/Device HTTP API.
@@ -90,6 +103,17 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /v1/devices/enrollment/options", onb(s.enrollmentOptions))
 	mux.Handle("POST /v1/devices/enrollment/verify", onb(s.enrollmentVerify))
 	mux.Handle("GET /v1/users/{id}/credentials", sess(s.userCredentials))
+	mux.Handle("POST /v1/devices/link-sessions", onb(s.createLinkSession))
+	mux.Handle("POST /v1/onboarding/{id}/complete", onb(s.completeOnboarding))
+	mux.Handle("GET /v1/devices", sess(s.listDevices))
+}
+
+// MountGated registers the management-assertion routes on the gateway
+// (DESIGN §6.14). They are listed in gateway.GatedRoutes, so the edge
+// answers 428 ASSERTION_REQUIRED before any handler runs.
+func (s *Service) MountGated(mux *http.ServeMux, gw *gateway.Gateway) {
+	gw.HandleGated(mux, "POST /v1/devices/link-sessions/{id}/approve", s.approveLink)
+	gw.HandleGated(mux, "DELETE /v1/devices/{id}", s.revokeDevice)
 }
 
 // onboardingRoutes are the only routes an onboarding-scope token may call.
@@ -102,6 +126,9 @@ func onboardingRoute(method, path string) bool {
 		parts := strings.Split(rest, "/")
 		if len(parts) == 1 {
 			return method == http.MethodGet || method == http.MethodDelete
+		}
+		if len(parts) == 2 && parts[1] == "complete" {
+			return method == http.MethodPost // session hand-off after approval
 		}
 		return len(parts) == 3 && parts[1] == "otp" && parts[2] == "verify" && method == http.MethodPost
 	case path == "/v1/devices/enrollment/options" || path == "/v1/devices/enrollment/verify":
@@ -205,4 +232,10 @@ func maskHandle(h, channel string) string {
 	}
 	local, domain, _ := strings.Cut(h, "@")
 	return local[:1] + "•••@" + domain
+}
+
+// SetWritePath wires the management-assertion write path after the
+// executor has been built (it depends on services built after auth).
+func (s *Service) SetWritePath(exec *gated.Executor, inv CredentialInvalidator) {
+	s.d.Exec, s.d.Invalidator = exec, inv
 }

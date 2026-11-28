@@ -3,6 +3,7 @@ package keydir_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -95,7 +96,10 @@ func TestIneligibleCredentialKeysNotServed(t *testing.T) {
 		if bs := e.bundles(alice, bob); len(bs) != 0 {
 			t.Fatalf("%s credential served: %s", st.name, bs)
 		}
-		exec(`UPDATE credentials SET status = 'PROBATION', hold_until = NULL WHERE id = $1`, cred)
+		// Fixture restore: bypass the activation guard (0012), which only
+		// lets an approval move a credential out of PENDING/HOLD.
+		exec(fmt.Sprintf(`BEGIN; SET LOCAL session_replication_role = replica;
+			UPDATE credentials SET status = 'PROBATION', hold_until = NULL WHERE id = '%s'; COMMIT`, cred))
 		if bs := e.bundles(alice, bob); len(bs) != 1 {
 			t.Fatalf("restored credential not served after %s", st.name)
 		}

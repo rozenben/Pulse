@@ -42,7 +42,7 @@ make help         # all targets
 ```
 
 Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
-`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-platform`, `test-bav`, `test-bav-attest`, `test-auth`, `test-gateway`, `test-e2ee`, `test-go`, `test-web`, `test-scripts`.
+`test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-platform`, `test-bav`, `test-bav-attest`, `test-auth`, `test-devices-a`, `test-gateway`, `test-e2ee`, `test-go`, `test-web`, `test-scripts`.
 
 ### Go platform and `pulsed`
 
@@ -122,6 +122,7 @@ chain segments, head). `pulsed` needs `PULSE_BAV_URL` for enrollment
 
 ```sh
 make test-auth     # real BAV + simulator + pulse-cli ledger-verify; OTP limits, scope, attestation rejection, scheduler
+make test-devices-a # flow A link and primary transfer, caps (DEVICE_LIMIT), PROBATION_RESTRICTED/ROLE_NOT_PERMITTED, revoke, re-login
 ```
 
 ### E2EE Key Directory and 1:1 session layer (`services/internal/keydir`, `pulse-core::ratchet`)
@@ -352,3 +353,21 @@ device attestations chain to this root. It is trusted only when
 `PULSE_ENV=dev` or `test`; an unset `PULSE_ENV` means `production`, which never
 trusts it. `scripts/secret-scan.sh` (part of `make lint` and `make test`)
 fails if any key material is tracked in git.
+
+### Device model I (M18): flow A, primary transfer, revoke
+
+- New device: OTP on an existing handle → `POST /v1/devices/enrollment/verify` (credential `PENDING`,
+  optional `"role":"PRIMARY"|"LINKED"`) → `POST /v1/devices/link-sessions` (QR payload, 5-minute TTL;
+  `{"kind":"COMPANION",…}` for a web/desktop companion) → the ACTIVE primary signs `DEVICE_LINK`
+  (or `PRIMARY_TRANSFER` when the requested role is PRIMARY) over
+  `JCS({link_session_id, kind, role, key_hash})` and calls `POST /v1/devices/link-sessions/{id}/approve`
+  → the new device calls `POST /v1/onboarding/{id}/complete` once to get its session.
+- `DELETE /v1/devices/{id}` with a `DEVICE_REVOKE` over `JCS({device_id})` revokes a device, kills its
+  sessions, clears its inbox/pending rows and appends a signed ledger `REVOKE`. `GET /v1/devices` lists devices.
+- Approval and revoke re-check the signer (ACTIVE, role, unrevoked device) inside the transaction that
+  holds the account lock, so a signer ended by a concurrent revoke or transfer is refused with
+  `CREDENTIAL_REVOKED`. Every ledger change sends a `ledger.change` notice (`body.event` names the
+  management type) to the verified handles and a push to each device, visible in `GET /v1/dev/outbox`.
+- Caps: 1 primary, 3 linked, 4 signing credentials, 4 companions (`409 DEVICE_LIMIT`).
+- Re-login on a device whose credential is still PROBATION/ACTIVE: OTP plus the enrollment binding
+  signature (one ASK signature) with the same key; it returns a session with no hold.
