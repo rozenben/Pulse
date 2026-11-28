@@ -157,7 +157,10 @@ func (c *Client) VerifyWebAuthnEnrollment(ctx context.Context, r WebAuthnEnrollm
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, Unavailable("decode enrollment verdict: " + err.Error())
 	}
-	if !out.AttestationVerified || out.BackupEligible || out.Kind != "WEBAUTHN" || out.WebAuthnCredID == nil {
+	// A synced (backup-eligible) passkey is accepted only when the BAV labelled
+	// it DEV_TEST_ATTESTED (dev/test reviewers' laptops); never in production.
+	devSynced := out.BackupEligible && out.AttestationStrength == "DEV_TEST_ATTESTED"
+	if !out.AttestationVerified || (out.BackupEligible && !devSynced) || out.Kind != "WEBAUTHN" || out.WebAuthnCredID == nil {
 		return nil, &Error{Status: 403, Code: "ATTESTATION_REJECTED", Detail: "unattested, backup-eligible or non-WebAuthn key"}
 	}
 	return &out, nil

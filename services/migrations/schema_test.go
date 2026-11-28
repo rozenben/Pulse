@@ -75,6 +75,30 @@ func TestCredentialAttestationCheck(t *testing.T) {
 	}
 }
 
+// A synced (backup-eligible) key is allowed only for a dev-attested WebAuthn
+// credential (reviewers' laptops, PULSE_WEBAUTHN_DEV_ALLOW_SYNCED); a synced
+// WebAuthn key with production-grade attestation is still refused.
+func TestCredentialSyncedOnlyForDevWebAuthn(t *testing.T) {
+	f := newFixture(t)
+	u := f.user()
+	ins := func(strength string) error {
+		_, err := f.pool.Exec(f.ctx, `INSERT INTO credentials
+			(id, user_id, device_id, kind, public_key_cose, key_security_level, biometric_bound,
+			 attestation_format, attestation_verified, backup_eligible, status, role, attestation_strength,
+			 webauthn_cred_id)
+			VALUES ($1, $2, $3, 'WEBAUTHN', '\x04', 'PLATFORM_AUTHENTICATOR', false, 'webauthn-none', true, true,
+			        'PENDING', 'LINKED', $4, decode(md5(random()::text), 'hex'))`,
+			ids.NewV7(time.Now()), u, f.device(u), strength)
+		return err
+	}
+	if err := ins("DEV_TEST_ATTESTED"); err != nil {
+		t.Fatalf("dev-attested synced WebAuthn credential refused: %v", err)
+	}
+	if err := ins("WEBAUTHN_ATTESTED"); !db.IsCheckViolation(err) || db.ConstraintName(err) != "credentials_attested_not_synced" {
+		t.Fatalf("production-attested synced credential: expected CHECK violation, got %v", err)
+	}
+}
+
 func TestCredentialStatusDefaultsAndDomain(t *testing.T) {
 	f := newFixture(t)
 	u := f.user()

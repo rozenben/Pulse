@@ -96,6 +96,14 @@ pub struct WebAuthnPolicy {
     /// production profile loader.
     #[serde(default)]
     pub dev_platform_authenticators: bool,
+    /// Dev only: also accept backup-eligible (synced) passkeys, which many
+    /// consumer platforms now create by default (Windows Hello, iCloud
+    /// Keychain, Google Password Manager). Production refuses synced keys
+    /// (the key must stay on one device); this exists so a reviewer can
+    /// enroll a laptop on localhost. The credential is recorded with
+    /// `backup_eligible = true`. Refused by the production profile loader.
+    #[serde(default)]
+    pub dev_allow_synced: bool,
 }
 
 impl WebAuthnPolicy {
@@ -180,6 +188,9 @@ impl TrustProfile {
             }
             if spec.webauthn.dev_platform_authenticators {
                 return Err("production profile may not accept dev platform authenticators".into());
+            }
+            if spec.webauthn.dev_allow_synced {
+                return Err("production profile may not accept synced passkeys".into());
             }
             if spec
                 .webauthn
@@ -271,6 +282,9 @@ impl TrustProfile {
             }
             if lookup("PULSE_WEBAUTHN_DEV_PLATFORM").as_deref() == Some("1") {
                 p.webauthn.dev_platform_authenticators = true;
+            }
+            if lookup("PULSE_WEBAUTHN_DEV_ALLOW_SYNCED").as_deref() == Some("1") {
+                p.webauthn.dev_allow_synced = true;
             }
             if let Some(o) = lookup("PULSE_WEBAUTHN_ORIGINS").filter(|v| !v.is_empty()) {
                 p.webauthn.origins = o.split(',').map(|s| s.trim().to_string()).collect();

@@ -59,6 +59,7 @@ wait_http() { # url pid name
 }
 
 PULSE_ENV=dev PULSE_BAV_ADDR="127.0.0.1:$BAV_PORT" PULSE_WEBAUTHN_DEV_PLATFORM=1 \
+  PULSE_WEBAUTHN_DEV_ALLOW_SYNCED="${PULSE_WEBAUTHN_DEV_ALLOW_SYNCED:-1}" \
   PULSE_WEBAUTHN_ORIGINS="$origins" PULSE_WEBAUTHN_RP_ID=localhost \
   setsid "$PULSE_ROOT/target/debug/pulse-bav" >"$RUN_DIR/bav.log" 2>&1 &
 echo $! >"$RUN_DIR/bav.pid"

@@ -232,7 +232,7 @@ pub fn check_assertion(
             "user verification flag not set",
         ));
     }
-    if ad.flags & (FLAG_BE | FLAG_BS) != 0 {
+    if ad.flags & (FLAG_BE | FLAG_BS) != 0 && !policy.dev_allow_synced {
         // BE is fixed at creation; a credential registered BE=0 never reports it.
         return Err(reject(
             "credential reports backup eligibility (synced keys are refused)",
@@ -383,7 +383,8 @@ impl App {
         if ad.flags & FLAG_UP == 0 || ad.flags & FLAG_UV == 0 {
             return Err(reject("registration without user verification"));
         }
-        if ad.flags & (FLAG_BE | FLAG_BS) != 0 {
+        let synced = ad.flags & (FLAG_BE | FLAG_BS) != 0;
+        if synced && !(policy.dev_allow_synced && self.config.env.is_dev_or_test()) {
             return Err(reject("backup-eligible (synced) credential refused"));
         }
         let (Some(aaguid), Some(cred_id), Some(key)) =
@@ -426,7 +427,7 @@ impl App {
             attestation_format: format!("webauthn-{fmt}"),
             attestation_strength: strength,
             attestation_verified: true,
-            backup_eligible: false,
+            backup_eligible: synced,
             biometric_bound: false,
             // UV on a platform authenticator may be a device PIN (D-15).
             uv_biometric_assured: false,
