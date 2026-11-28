@@ -1,4 +1,4 @@
-# Pulse review guide (checkpoint after M24)
+# Pulse review guide (checkpoint after UI2)
 
 This build has the full backend for 1:1 messaging and the social feed, plus a **web app** you can use in your browser. Every post, comment, like, edit and message needs a fresh biometric check: the browser asks for your fingerprint or face before it signs the action, and the server refuses anything that isn't signed.
 
@@ -19,13 +19,20 @@ The build is paused here so you can try it. Send your feedback in the chat, then
 | Group chats (M25) and audio/video calls (M26, M27) | Not yet |
 | Key-transparency log, audit pipeline (M28, M29), final end-to-end suite | Not yet |
 
+**What changed since the first review (UI1, UI2):** a new mobile-first design with light and dark themes; Chats, Feed, Friends and Settings tabs that work from every screen (bottom bar on a phone, sidebar on a desktop); the app opens on Chats; start a chat or add a friend by **phone number or @username**; plain-language error messages.
+
+| Chats | Conversation | Feed | Friends | Settings |
+|---|---|---|---|---|
+| ![Chats](review/ui2-phone-chats.png) | ![Conversation](review/ui2-phone-conversation.png) | ![Feed](review/ui2-phone-feed.png) | ![Friends](review/ui2-phone-friends.png) | ![Settings](review/ui2-phone-settings.png) |
+
+![Desktop conversation](review/ui2-desktop-conversation.png)
+
 **Things to know before you start:**
 
-- **The look is plain on purpose.** The web milestones were scoped as a working, secure client, not a designed product. Styling (a WhatsApp/Facebook-like layout) is a good candidate for a milestone after this review.
-- **A simulated phone plays your main device.** The design makes your phone the main ("primary") device and a browser a linked one. There are no phone apps yet, so a command-line phone simulator approves your browser.
-- **You start a chat by pasting a user id** (`usr_…`). There's no contact search yet.
-- **A freshly linked browser shows `PROBATION`** on the Security page. This is the design's safety period for new devices.
-- **Dev-only pieces are visible:** the "Dev outbox" page shows the one-time codes that a real app would send by SMS or email.
+- **A simulated phone plays your main device.** The design makes your phone the main ("primary") device and a browser a linked one. There are no phone apps yet, so a simulated phone approves your browser automatically.
+- **Using it from real phones** (yours and a friend's, over the internet) is the next milestone, PUB1. In this review everything runs on your computer at http://localhost:5173.
+- **Simulated users have generated names** like `devprimary58955c38`.
+- **Dev-only pieces are visible:** the "Dev outbox" page shows the one-time codes that a real app would send by SMS.
 
 ## Start it
 
@@ -92,7 +99,7 @@ make review
 
    ![Blocked post](review/06-biometric-failed-post-blocked.png)
 
-7. **Chat.** The terminal prints a demo partner's `usr_…` id. In Messages, paste it and press Start chat. Every message, yours and its replies, shows "🛡 Biometrically verified".
+7. **Chat.** The terminal prints a demo partner's phone number. In Chats press **New chat**, type it and press Start chat. Every message, yours and its replies, shows "Biometrically verified"; tap the shield to see what it means.
 
    ![Chat](review/07-chat-verified-badges.png)
 

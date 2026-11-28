@@ -100,18 +100,23 @@ for _ in $(seq 1 120); do
   sleep 1
 done
 if [[ -n "$PEER_ID" ]]; then
-  echo "  Demo partner's user id:   $PEER_ID"
-  echo "  In Messages, paste it and press Start chat. It replies 'echo: ...' to every verified message."
+  PEER_PHONE=$(sed -n 's/.*"phone": *"\([^"]*\)".*/\1/p' .dev/demopeer/peer.json 2>/dev/null | head -1)
+  echo "  Demo partner's phone number:   ${PEER_PHONE:-unknown}   (user id $PEER_ID)"
+  echo "  In Chats, press New chat, type that number and press Start chat."
+  echo "  It replies 'echo: ...' to every verified message."
 else
   echo "  The demo partner did not start (see $PEER_LOG). Everything else still works."
 fi
 
 bold "4. Things to try (see docs/REVIEW.md for the full checklist)"
 cat <<'EOF'
-  - Post, comment, like and edit. Each one asks for your fingerprint or face first.
+  - Chats: start a chat with the demo partner by phone number; tap the shield on a
+    message to see what "Biometrically verified" means.
+  - Feed: post, comment, like and edit. Each one asks for your fingerprint or face first.
   - Cancel the biometric prompt: nothing is sent and your draft is kept.
-  - Chat with the demo partner: every message shows "Biometrically verified".
-  - Security page: your devices, quick-send (grace) settings, verified activity.
+  - Friends: add the demo partner as a friend by phone number.
+  - Settings: devices, quick-send (grace) settings, verified activity, light/dark theme.
+  - Try it at phone size too (browser dev tools, or narrow the window).
 EOF
 bold "Press Enter here when you are done to stop Pulse."
 read -r _ || true
