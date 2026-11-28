@@ -14,6 +14,7 @@ export interface WebState {
   accessToken?: string;
   refreshToken?: string;
   qr?: string;
+  displayName?: string; // the 'Your name' step; saved to the profile after approval
   e2eeSecrets?: Record<string, string>;
 }
 

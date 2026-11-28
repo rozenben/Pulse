@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"pulse/services/internal/profile"
 	"strings"
 	"time"
 
@@ -136,20 +137,37 @@ func (s *Service) enrollmentVerify(w http.ResponseWriter, r *http.Request) {
 			problem.Write(w, r, problem.New(problem.BadRequest, "account {handle, display_name} is required for a new account"))
 			return
 		}
-		username = strings.ToLower(strings.TrimSpace(req.Account.Handle))
-		display = strings.TrimSpace(req.Account.DisplayName)
-		if !usernameRe.MatchString(username) || display == "" || len(display) > 80 {
-			problem.Write(w, r, problem.New(problem.BadRequest, "invalid username or display name"))
+		var derr error
+		display, derr = profile.DisplayName(req.Account.DisplayName)
+		if derr != nil {
+			problem.Write(w, r, problem.New(problem.BadRequest, "invalid display name: %v", derr))
 			return
 		}
-		var taken bool
-		if err := s.d.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE handle = $1)`, username).Scan(&taken); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if taken {
-			problem.Write(w, r, problem.New(problem.HandleTaken, "username is taken"))
-			return
+		if h := strings.TrimSpace(req.Account.Handle); h != "" {
+			// An explicit (ASCII) username, e.g. from dev tooling and tests.
+			username = strings.ToLower(h)
+			if !usernameRe.MatchString(username) {
+				problem.Write(w, r, problem.New(problem.BadRequest, "invalid username"))
+				return
+			}
+			var taken bool
+			if err := s.d.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE handle = $1)`, username).Scan(&taken); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if taken {
+				problem.Write(w, r, problem.New(problem.HandleTaken, "username is taken"))
+				return
+			}
+		} else {
+			// The normal path: the @username is generated from the display
+			// name plus a random suffix (any script).
+			u, err := profile.Generate(ctx, display, s.usernameTaken)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			username = u
 		}
 	}
 	role := "LINKED"
@@ -275,4 +293,11 @@ func nullStr(s string) any {
 func isUnique(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23505"
+}
+
+// usernameTaken reports whether a normalised username is in use.
+func (s *Service) usernameTaken(ctx context.Context, u string) (bool, error) {
+	var t bool
+	err := s.d.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE handle = $1)`, u).Scan(&t)
+	return t, err
 }

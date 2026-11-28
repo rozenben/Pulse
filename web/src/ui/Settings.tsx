@@ -3,6 +3,7 @@
 // Verified activity list built from local evidence tuples.
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../core/api.js";
+import { displayNameError } from "../core/enroll.js";
 import { PromptCancelled, signAssertion } from "../core/gated.js";
 import * as m from "../core/messaging.js";
 import { loadState } from "../core/state.js";
@@ -216,7 +217,7 @@ function Profile() {
           try {
             const r = await api("PATCH", "/v1/me", { display_name: name });
             forgetProfile(loadState().userId!);
-            setMe((x) => x && { ...x, display_name: r.display_name });
+            setMe((x) => x && { ...x, display_name: r.display_name, username: r.username ?? x.username });
             setMsg("Saved");
           } catch (err) {
             setMsg(errText(err));
@@ -224,15 +225,22 @@ function Profile() {
         }}
       >
         {me && (
-          <p className="small muted" data-testid="profile-handle">
-            @{me.username}
-            {me.phone ? ` · ${me.phone}` : ""}
-          </p>
+          <div className="row" style={{ alignItems: "center", gap: "var(--s-2)" }}>
+            <p className="small muted" data-testid="profile-handle" style={{ margin: 0 }}>
+              <bdi data-testid="profile-username">@{me.username}</bdi>
+              {me.phone ? ` · ${me.phone}` : ""}
+            </p>
+            <Button type="button" size="sm" variant="ghost" data-testid="copy-username" aria-label="Copy username"
+              onClick={() => {
+                const t = "@" + me.username;
+                (navigator.clipboard?.writeText(t) ?? Promise.reject()).then(() => setMsg("Username copied"), () => setMsg(t));
+              }}>Copy</Button>
+          </div>
         )}
         <label className="field" htmlFor="display-name">Display name</label>
         <div className="row">
-          <input id="display-name" className="grow" data-testid="profile-name" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
-          <Button size="sm" data-testid="profile-save" disabled={!name.trim() || name === me?.display_name}>Save</Button>
+          <input id="display-name" className="grow" data-testid="profile-name" dir="auto" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+          <Button size="sm" data-testid="profile-save" disabled={!!displayNameError(name) || name === me?.display_name}>Save</Button>
         </div>
         {msg && <p className="xs muted" data-testid="profile-msg">{msg}</p>}
       </form>

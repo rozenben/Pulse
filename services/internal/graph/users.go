@@ -1,18 +1,19 @@
 package graph
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/ids"
 	"pulse/services/internal/problem"
+	"pulse/services/internal/profile"
 	"pulse/services/internal/ratelimit"
 )
 
@@ -25,8 +26,7 @@ var UserLookup = ratelimit.Limit{Name: "USER_LOOKUP", Capacity: 30, Window: time
 const lookupFloor = 60 * time.Millisecond
 
 var (
-	e164RE     = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
-	usernameRE = regexp.MustCompile(`^[A-Za-z0-9_.]{3,32}$`)
+	e164RE = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
 )
 
 // MountUsers registers the people-finding and profile routes (session-only).
@@ -48,8 +48,8 @@ func normalizeHandle(raw string) (col, val string, ok bool) {
 		}
 		return "", "", false
 	}
-	h = strings.TrimPrefix(h, "@")
-	if usernameRE.MatchString(h) {
+	h = profile.Normalize(h)
+	if profile.ValidLookup(h) {
 		return "handle", h, true
 	}
 	return "", "", false
@@ -166,18 +166,47 @@ func (s *Service) httpUpdateMe(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	name := strings.TrimSpace(b.DisplayName)
-	if name == "" || utf8.RuneCountInString(name) > 64 || strings.ContainsAny(name, "\x00\n\r") {
-		fail(w, r, problem.New(problem.BadRequest, "display_name must be 1-64 characters"))
+	name, err := profile.DisplayName(b.DisplayName)
+	if err != nil {
+		fail(w, r, problem.New(problem.BadRequest, "display_name must be 1-40 characters with no control or invisible characters"))
 		return
 	}
 	if err := s.limit(r.Context(), p); err != nil {
 		fail(w, r, err)
 		return
 	}
-	if _, err := s.d.Pool.Exec(r.Context(), `UPDATE users SET display_name = $2 WHERE id = $1`, p.UserID, name); err != nil {
+	ctx := r.Context()
+	tx, err := s.d.Pool.Begin(ctx)
+	if err != nil {
 		fail(w, r, err)
 		return
 	}
-	gateway.WriteJSON(w, http.StatusOK, map[string]any{"display_name": name})
+	defer tx.Rollback(ctx)
+	var handle string
+	if err := tx.QueryRow(ctx, `SELECT handle FROM users WHERE id = $1 FOR UPDATE`, p.UserID).Scan(&handle); err != nil {
+		fail(w, r, err)
+		return
+	}
+	// Explicit usernames never change; only a dev/review placeholder is
+	// replaced by a name-based one on the first display-name save.
+	if profile.IsPlaceholder(handle) {
+		handle, err = profile.Generate(ctx, name, func(ctx context.Context, u string) (bool, error) {
+			var t bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE handle = $1)`, u).Scan(&t)
+			return t, err
+		})
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE users SET display_name = $2, handle = $3 WHERE id = $1`, p.UserID, name, handle); err != nil {
+		fail(w, r, err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		fail(w, r, err)
+		return
+	}
+	gateway.WriteJSON(w, http.StatusOK, map[string]any{"display_name": name, "username": handle})
 }

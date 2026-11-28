@@ -78,7 +78,7 @@ export async function stopStack() {
 }
 
 /** A fresh simulated phone primary; returns its identity and CLI wrapper. */
-export async function newPrimary() {
+export async function newPrimary(...createArgs) {
   const dir = mkdtempSync(join(tmpdir(), "pulse-dp-"));
   const state = join(dir, "primary.json");
   const bin = join(ROOT, ".dev", "bin", "pulse-devprimary");
@@ -89,7 +89,7 @@ export async function newPrimary() {
     });
     return JSON.parse(stdout.trim().split("\n").pop());
   };
-  const info = await cli("create");
+  const info = await cli("create", ...createArgs);
   return { ...info, cli, state, bin };
 }
 
@@ -122,14 +122,28 @@ export async function newBrowser({ isUserVerified = true } = {}) {
   return { browser, context, page, cdp, authenticatorId, setUV };
 }
 
+/** The mandatory 'Your name' step: keeps a prefilled name (existing account)
+ *  unless `name` is given; otherwise types a default. */
+export async function fillName(page, name) {
+  const input = page.getByTestId("display-name");
+  await input.waitFor({ timeout: 30_000 });
+  if (!name) {
+    await page.waitForFunction(() => document.querySelector('[data-testid="display-name"]')?.value, null, { timeout: 2500 }).catch(() => undefined);
+    if (!(await input.inputValue())) name = "Pulse Web User";
+  }
+  if (name) await input.fill(name);
+  await page.getByTestId("save-name").click();
+}
+
 /** Full web onboarding: OTP, WebAuthn create (UV), primary DEVICE_LINK approval. */
-export async function enroll(page, primary) {
+export async function enroll(page, primary, name) {
   await page.goto(WEB + "/");
   await page.getByTestId("handle").fill(primary.phone);
   await page.getByTestId("start").click();
   await page.getByTestId("otp").waitFor();
   await page.getByTestId("otp").fill(await latestOtp(primary.phone));
   await page.getByTestId("verify-otp").click();
+  await fillName(page, name);
   await page.getByTestId("enroll").click();
   await page.locator('[data-testid="qr"], [data-testid="error"]').first().waitFor({ timeout: 30_000 });
   if (await page.getByTestId("error").count()) {

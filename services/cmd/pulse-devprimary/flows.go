@@ -30,7 +30,7 @@ func tokens(m map[string]any) (string, string) {
 
 // create runs the FIRST flow on a fresh simulated Android device and makes
 // the credential ACTIVE (dev shortcut, see package doc).
-func (c *client) create(name, phone string) error {
+func (c *client) create(name, display, phone string) error {
 	if _, err := c.dev.Init("android", "Dev primary (pulse-sim)"); err != nil {
 		return err
 	}
@@ -38,10 +38,25 @@ func (c *client) create(name, phone string) error {
 	if c.st.Phone == "" {
 		c.st.Phone = fmt.Sprintf("+1555%07d", 1_000_000+rand.IntN(8_999_999))
 	}
-	if name == "" {
-		name = fmt.Sprintf("devprimary%x", rand.Uint32())
+	account := map[string]any{}
+	switch {
+	case name != "":
+		// An explicit username (tests, scripted demos).
+		c.st.Username = strings.ToLower(name)
+		account["handle"] = c.st.Username
+		if display == "" {
+			display = name
+		}
+	case display != "":
+		// The server generates the @username from the display name.
+	default:
+		// A placeholder, replaced by a name-based username on the account's
+		// first display-name save (e.g. by the web sign-up).
+		c.st.Username = fmt.Sprintf("devprimary%x", rand.Uint32())
+		account["handle"] = c.st.Username
+		display = c.st.Username
 	}
-	c.st.Username = strings.ToLower(name)
+	account["display_name"] = display
 	st, err := c.do("POST", "/v1/onboarding/sessions", map[string]any{"handle": c.st.Phone}, "", 201)
 	if err != nil {
 		return err
@@ -68,7 +83,7 @@ func (c *client) create(name, phone string) error {
 	r, err := c.do("POST", "/v1/devices/enrollment/verify", map[string]any{
 		"challenge_id": o["challenge_id"], "binding": m.Binding, "binding_signature": m.BindingSignature,
 		"identity_xsig": m.IdentityXsig, "attestation": m.Attestation,
-		"account": map[string]any{"handle": c.st.Username, "display_name": name},
+		"account": account,
 	}, at, 201)
 	if err != nil {
 		return err
@@ -77,6 +92,11 @@ func (c *client) create(name, phone string) error {
 	c.st.DeviceID, _ = r["device_id"].(string)
 	c.st.CredentialID, _ = r["credential_id"].(string)
 	c.st.AT, c.st.RT = tokens(r)
+	if c.st.Username == "" && c.st.AT != "" {
+		if me, err := c.do("GET", "/v1/me", nil, c.st.AT, 200); err == nil {
+			c.st.Username, _ = me["username"].(string)
+		}
+	}
 	if c.st.AT == "" {
 		// The first-device enrollment hands off to a session via /complete.
 		done, err := c.do("POST", "/v1/onboarding/"+oid+"/complete", map[string]any{}, at, 200)

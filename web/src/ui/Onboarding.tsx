@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
-import { enrollWebAuthn, startOnboarding, tryComplete, verifyOtp } from "../core/enroll.js";
+import { displayNameError, enrollWebAuthn, existingDisplayName, setDisplayName, startOnboarding, tryComplete, verifyOtp } from "../core/enroll.js";
 import { loadState } from "../core/state.js";
 import { Button, Card, Input, Spinner, friendlyError } from "./components.js";
 import { PhoneInput } from "./PhoneInput.js";
 
-type Step = "handle" | "otp" | "enroll" | "approve";
-const STEPS: Step[] = ["handle", "otp", "enroll", "approve"];
+type Step = "handle" | "otp" | "name" | "enroll" | "approve";
+const STEPS: Step[] = ["handle", "otp", "name", "enroll", "approve"];
 const TITLES: Record<Step, [string, string]> = {
   handle: ["Welcome to Pulse", "Enter the phone number of your Pulse account. We'll send you a one-time code."],
   otp: ["Enter your code", "We sent a 6-digit code. It expires in 5 minutes."],
+  name: ["Your name", "This is how you appear in chats and in other people's contacts. Any language works. Your @username is made from it."],
   enroll: ["Create a passkey", "Your browser will ask for your fingerprint, face or screen lock. Every message you send and call you place is confirmed this way."],
   approve: ["Approve on your phone", "For your safety, a new browser must be approved from your phone (your primary device)."],
 };
@@ -16,7 +17,7 @@ const TITLES: Record<Step, [string, string]> = {
 function initialStep(): Step {
   const s = loadState();
   if (s.qr && s.onboardingToken) return "approve";
-  if (s.onboardingToken) return "enroll";
+  if (s.onboardingToken) return s.displayName ? "enroll" : "name";
   if (s.onboardingId) return "otp";
   return "handle";
 }
@@ -27,6 +28,8 @@ export function Onboarding({ onDone, onStartOver }: { onDone: () => void; onStar
   const [useEmail, setUseEmail] = useState(false);
   const [code, setCode] = useState("");
   const [name, setName] = useState("My browser");
+  const [fullName, setFullName] = useState(() => loadState().displayName ?? "");
+  const [prefilled, setPrefilled] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -51,6 +54,16 @@ export function Onboarding({ onDone, onStartOver }: { onDone: () => void; onStar
     }, 1000);
     return () => clearInterval(t);
   }, [step, onDone]);
+
+  // Existing account: prefill its current display name (changeable).
+  useEffect(() => {
+    if (step !== "name" || prefilled) return;
+    setPrefilled(true);
+    existingDisplayName()
+      .then((n) => n && !loadState().displayName && setFullName((cur) => cur || n))
+      .catch(() => undefined);
+  }, [step, prefilled]);
+  const nameErr = displayNameError(fullName);
 
   const idx = STEPS.indexOf(step);
   const [title, sub] = TITLES[step];
@@ -83,10 +96,23 @@ export function Onboarding({ onDone, onStartOver }: { onDone: () => void; onStar
             </form>
           )}
           {step === "otp" && (
-            <form className="stack" onSubmit={(e) => (e.preventDefault(), run(async () => (await verifyOtp(code), setStep("enroll"))))}>
+            <form className="stack" onSubmit={(e) => (e.preventDefault(), run(async () => (await verifyOtp(code), setStep("name"))))}>
               <Input id="ob-otp" label="6-digit code" data-testid="otp" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} />
               <Button block data-testid="verify-otp" disabled={busy}>{busy ? <Spinner /> : "Verify"}</Button>
               <DevCode handle={handle || loadState().handle || ""} onUse={setCode} />
+            </form>
+          )}
+          {step === "name" && (
+            <form className="stack" onSubmit={(e) => {
+              e.preventDefault();
+              if (nameErr) return setErr(nameErr);
+              setErr("");
+              setDisplayName(fullName);
+              setStep("enroll");
+            }}>
+              <Input id="ob-fullname" label="Your name" data-testid="display-name" dir="auto" autoComplete="name" maxLength={80}
+                placeholder="e.g. Dana Cohen" required value={fullName} onChange={(e) => setFullName(e.target.value)} />
+              <Button block data-testid="save-name" disabled={!!nameErr}>Continue</Button>
             </form>
           )}
           {step === "enroll" && (

@@ -8,7 +8,7 @@ package graph
 import (
 	"context"
 	"errors"
-	"regexp"
+	"pulse/services/internal/profile"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,8 +43,6 @@ var (
 	// has to be retained to count distinct values (stricter reading).
 	DiscoverDay = ratelimit.Limit{Name: "disc:day", Capacity: 1000, Window: 24 * time.Hour}
 )
-
-var contactUsernameRE = regexp.MustCompile(`^[a-z0-9_.]{3,32}$`)
 
 // Contact is one address-book row as returned to its owner.
 type Contact struct {
@@ -95,8 +93,8 @@ func validateContact(rc rawContact) (contactInput, string) {
 		in.Phone = strp(p)
 	}
 	if rc.Username != nil && strings.TrimSpace(*rc.Username) != "" {
-		u := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(*rc.Username), "@"))
-		if !contactUsernameRE.MatchString(u) {
+		u := profile.Normalize(*rc.Username)
+		if !profile.ValidLookup(u) {
 			return in, "invalid_username"
 		}
 		in.Username = strp(u)

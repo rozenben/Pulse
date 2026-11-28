@@ -23,7 +23,15 @@ type fakeProv struct {
 	phones   []string
 	owner    map[string]string
 	approved []string
+	names    []string
 	err      error
+}
+
+func (f *fakeProv) EnsureNamed(sid, p, name string) error {
+	f.mu.Lock()
+	f.names = append(f.names, name)
+	f.mu.Unlock()
+	return f.Ensure(sid, p)
 }
 
 func (f *fakeProv) Ensure(sid, p string) error {
@@ -503,5 +511,20 @@ func TestCookieKeyPersistsAcrossRestartAndPasswordChange(t *testing.T) {
 	s4 := newGate(t, pw2, filepath.Join(t.TempDir(), "gate.key"))
 	if r := get(t, s4, ck3, ""); r.StatusCode != 401 {
 		t.Fatalf("cookie from another installation accepted: %d", r.StatusCode)
+	}
+}
+
+func TestOnboardingDisplayNamePassedToProvisioner(t *testing.T) {
+	s, fp, _ := setup(t)
+	resp, _ := authed(t, s, "GET", "/", "", nil)
+	ck := resp.Cookies()[0]
+	authed(t, s, "POST", "/v1/onboarding/sessions", `{"handle":"+447700900555","display_name":"דני כהן"}`, ck)
+	if len(fp.names) != 1 || fp.names[0] != "דני כהן" || len(fp.phones) != 1 {
+		t.Fatalf("display name not passed: %v %v", fp.names, fp.phones)
+	}
+	// Without a name the plain Ensure path is used.
+	authed(t, s, "POST", "/v1/onboarding/sessions", `{"handle":"+447700900556"}`, ck)
+	if len(fp.names) != 1 || len(fp.phones) != 2 {
+		t.Fatalf("unnamed: %v %v", fp.names, fp.phones)
 	}
 }

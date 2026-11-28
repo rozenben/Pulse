@@ -312,6 +312,40 @@ var simPlatform = map[string]string{"android": "android_keystore", "ios": "ios_s
 // PROBATION, PRIMARY) and binds the simulator to the server ids.
 func (s *Stack) FirstDevice(platform string) *Account {
 	s.T.Helper()
+	return s.FirstDeviceWith(platform, map[string]any{"handle": randomUsername(), "display_name": "Ada"})
+}
+
+// FirstDeviceNamed creates an account with only a display name: the server
+// generates the @username from it.
+func (s *Stack) FirstDeviceNamed(platform, displayName string) *Account {
+	s.T.Helper()
+	return s.FirstDeviceWith(platform, map[string]any{"display_name": displayName})
+}
+
+// FirstDeviceWith runs the FIRST flow with the given enrollment account body.
+func (s *Stack) FirstDeviceWith(platform string, account map[string]any) *Account {
+	s.T.Helper()
+	r, d, phone := s.firstDevice(platform, account)
+	s.Want(r, 201, "")
+	tok := r.Body["tokens"].(map[string]any)
+	a := &Account{Dev: d, Phone: phone, UserID: r.Body["user_id"].(string),
+		DeviceID: r.Body["device_id"].(string), CredentialID: r.Body["credential_id"].(string),
+		AT: tok["access_token"].(string), RT: tok["refresh_token"].(string)}
+	if _, err := d.Bind(a.UserID, a.CredentialID, a.DeviceID); err != nil {
+		s.T.Fatal(err)
+	}
+	return a
+}
+
+// TryFirstDevice runs the FIRST flow and returns the enrollment response
+// without asserting success (for negative tests).
+func (s *Stack) TryFirstDevice(platform string, account map[string]any) Resp {
+	s.T.Helper()
+	r, _, _ := s.firstDevice(platform, account)
+	return r
+}
+
+func (s *Stack) firstDevice(platform string, account map[string]any) (Resp, *simdriver.Device, string) {
 	d := s.Device(platform)
 	phone := randomPhone()
 	st := s.Do(d, "POST", "/v1/onboarding/sessions", map[string]any{"handle": phone}, "")
@@ -330,17 +364,9 @@ func (s *Stack) FirstDevice(platform string) *Account {
 	r := s.Do(d, "POST", "/v1/devices/enrollment/verify", map[string]any{
 		"challenge_id": o.Body["challenge_id"], "binding": m.Binding,
 		"binding_signature": m.BindingSignature, "identity_xsig": m.IdentityXsig, "attestation": m.Attestation,
-		"account": map[string]any{"handle": randomUsername(), "display_name": "Ada"},
+		"account": account,
 	}, at)
-	s.Want(r, 201, "")
-	tok := r.Body["tokens"].(map[string]any)
-	a := &Account{Dev: d, Phone: phone, UserID: r.Body["user_id"].(string),
-		DeviceID: r.Body["device_id"].(string), CredentialID: r.Body["credential_id"].(string),
-		AT: tok["access_token"].(string), RT: tok["refresh_token"].(string)}
-	if _, err := d.Bind(a.UserID, a.CredentialID, a.DeviceID); err != nil {
-		s.T.Fatal(err)
-	}
-	return a
+	return r, d, phone
 }
 
 // Challenge requests count challenges of actionType for a's credential.

@@ -31,14 +31,27 @@ function hashOf(s: string): number {
   for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return h;
 }
+/** First grapheme (emoji- and combining-mark-safe) of s. */
+function firstGrapheme(s: string): string {
+  const Seg = (Intl as any).Segmenter;
+  if (Seg) for (const g of new Seg(undefined, { granularity: "grapheme" }).segment(s)) return g.segment;
+  return [...s][0] ?? "";
+}
+/** Initials from a display name in any script: the first grapheme of the
+ *  first two words (one for a single word), in logical order so RTL names
+ *  render correctly with dir="auto". */
+export function initialsOf(name: string): string {
+  const parts = name.trim().split(/[\s._-]+/u).filter(Boolean);
+  const out = parts.slice(0, 2).map(firstGrapheme).join("");
+  return out ? out.toLocaleUpperCase() : "?";
+}
 /** Initials avatar with a stable token colour derived from the id. */
 export function Avatar({ name, id, size = 40 }: { name: string; id?: string; size?: number }) {
   const clean = name.replace(/^@/, "").replace(/^(usr|cred|dev)_/, "");
-  const parts = clean.split(/[\s._-]+/).filter(Boolean);
-  const initials = (parts.length > 1 ? parts[0][0] + parts[1][0] : clean.slice(0, 2)) || "?";
+  const initials = initialsOf(clean);
   const n = (hashOf(id ?? name) % 6) + 1;
   return (
-    <span className="avatar" aria-hidden="true" style={{ width: size, height: size, fontSize: size * 0.38, background: `var(--av-${n})` }}>
+    <span className="avatar" aria-hidden="true" dir="auto" data-initials={initials} style={{ width: size, height: size, fontSize: size * 0.38, background: `var(--av-${n})` }}>
       {initials}
     </span>
   );

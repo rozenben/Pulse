@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"pulse/services/internal/profile"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -308,6 +309,17 @@ func (s *Service) getOnboarding(w http.ResponseWriter, r *http.Request) {
 	}
 	if o.HoldUntil != nil {
 		out["hold_until"] = o.HoldUntil.UTC().Format(time.RFC3339)
+	}
+	// The holder of an onboarding token has proved control of the handle by
+	// OTP; the account's current display name is returned so sign-up can
+	// prefill it (placeholder dev/review names are not).
+	out["display_name"] = nil
+	if o.UserID.Valid {
+		var handle, display string
+		if err := s.d.Pool.QueryRow(ctx, `SELECT handle, display_name FROM users WHERE id = $1`, o.UserID).
+			Scan(&handle, &display); err == nil && !profile.IsPlaceholder(handle) && !profile.IsPlaceholder(display) {
+			out["display_name"] = display
+		}
 	}
 	if o.Credential.Valid {
 		var st string

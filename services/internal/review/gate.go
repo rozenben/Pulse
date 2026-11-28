@@ -51,6 +51,12 @@ import (
 // CookieName is the review-session cookie.
 const CookieName = "pulse_review"
 
+// NamedProvisioner optionally creates the primary with the display name
+// the browser signs up with, so the account's @username is name-based.
+type NamedProvisioner interface {
+	EnsureNamed(sid, phone, displayName string) error
+}
+
 // Provisioner creates simulated primaries for new phone numbers.
 type Provisioner interface {
 	// Ensure is called before an onboarding session for phone is forwarded
@@ -362,9 +368,19 @@ func (g *Gate) onboarding(w http.ResponseWriter, r *http.Request, sid string) {
 		return
 	}
 	var req struct {
-		Handle string `json:"handle"`
+		Handle      string `json:"handle"`
+		DisplayName string `json:"display_name"`
 	}
-	if json.Unmarshal(body, &req) == nil && req.Handle != "" {
+	if json.Unmarshal(body, &req) == nil && req.DisplayName != "" {
+		// display_name is for the simulated primary only; pulsed's
+		// onboarding body is strict, so it is not forwarded.
+		var m map[string]json.RawMessage
+		if json.Unmarshal(body, &m) == nil {
+			delete(m, "display_name")
+			body, _ = json.Marshal(m)
+		}
+	}
+	if req.Handle != "" {
 		h, phone := NormalizeHandle(req.Handle)
 		g.mu.Lock()
 		if len(g.handle) > 100_000 {
@@ -374,7 +390,11 @@ func (g *Gate) onboarding(w http.ResponseWriter, r *http.Request, sid string) {
 		delete(g.failed, sid)
 		g.mu.Unlock()
 		if phone && g.cfg.Provision != nil {
-			if err := g.cfg.Provision.Ensure(sid, h); err != nil {
+			ensure := g.cfg.Provision.Ensure
+			if np, ok := g.cfg.Provision.(NamedProvisioner); ok && req.DisplayName != "" {
+				ensure = func(sid, h string) error { return np.EnsureNamed(sid, h, req.DisplayName) }
+			}
+			if err := ensure(sid, h); err != nil {
 				g.cfg.Logf("review: provisioning a simulated primary failed: %v", err)
 				g.mu.Lock()
 				g.failed[sid] = true

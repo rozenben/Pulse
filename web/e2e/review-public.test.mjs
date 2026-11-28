@@ -137,6 +137,8 @@ async function signUp(u, origin = ORIGIN) {
   // The code is shown to this browser only (outbox scoped to its sign-up number).
   await page.getByTestId("dev-code-use").click({ timeout: 30_000 });
   await page.getByTestId("verify-otp").click();
+  await page.getByTestId("display-name").fill(u.name ?? "Review Tester");
+  await page.getByTestId("save-name").click();
   await page.getByTestId("enroll").click();
   // The auto-provisioned simulated primary approves this browser's link session.
   await page.locator('[data-testid="app-shell"][data-route="chats"]').waitFor({ timeout: 90_000 });
@@ -226,9 +228,19 @@ test("the gate and auto-primaries refuse to start unless PULSE_ENV=dev", async (
 
 test("two people sign up on phones, find each other by number, exchange verified messages and save each other as contacts", async () => {
   const [a, b] = users;
+  a.name = "דני כהן";
   await signUp(a);
   await signUp(b);
   a.signedUp = true;
+
+  // The auto-provisioned primary's placeholder @username was replaced by one
+  // generated from the Hebrew name typed at sign-up.
+  await a.page.getByTestId("nav-settings").click();
+  await a.page.getByTestId("profile-username").waitFor({ timeout: 15_000 });
+  await a.page.waitForFunction(() => /^@דני_כהן_[a-z2-9]{4}$/.test(document.querySelector('[data-testid="profile-username"]')?.textContent ?? ""), null, { timeout: 15_000 });
+  assert.equal(await a.page.getByTestId("profile-name").inputValue(), "דני כהן");
+  await a.page.getByTestId("nav-chat").click();
+  await a.page.locator('[data-testid="app-shell"][data-route="chats"]').waitFor();
 
   // The outbox page shows only this browser's own number.
   await b.page.goto(ORIGIN + "/#/outbox");
@@ -300,6 +312,8 @@ async function assertNotLinked(u, ph) {
   // Even with the code (obtained out of band), no auto-approval happens.
   await page.getByTestId("otp").fill(await directOtp(ph));
   await page.getByTestId("verify-otp").click();
+  await page.getByTestId("display-name").fill("Not Me");
+  await page.getByTestId("save-name").click();
   await page.getByTestId("enroll").click();
   await page.getByTestId("qr").waitFor({ timeout: 60_000 });
   await page.waitForTimeout(15_000);

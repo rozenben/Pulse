@@ -1,7 +1,7 @@
 // Web onboarding (D-15): OTP → WebAuthn registration bound to the E2EE keys
 // and the DPoP key → PENDING LINKED credential → QR → primary DEVICE_LINK
 // approval → session.
-import { call } from "./api.js";
+import { api, call } from "./api.js";
 import { b64url, unb64url } from "./b64.js";
 import { dpopKey } from "./dpop.js";
 import { loadState, patchState } from "./state.js";
@@ -21,6 +21,37 @@ export async function verifyOtp(code: string): Promise<void> {
     { code },
   );
   patchState({ onboardingToken: r.tokens.access_token });
+}
+
+/** Validates a display name like the server: 1–40 characters after trimming,
+ *  no control, invisible or bidi-override characters. Returns "" if valid. */
+export function displayNameError(raw: string): string {
+  const s = raw.trim().replace(/[ \t\u00a0\u3000]+/g, " ");
+  if (!s) return "Enter your name.";
+  if ([...s].length > 40) return "Use at most 40 characters.";
+  if (/[\p{Cc}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0\u2800\u180e\u034f]/u.test(s) || /[\p{Cf}]/u.test(s.replace(/[\u200c\u200d]/g, "")))
+    return "Your name contains invisible or control characters.";
+  return "";
+}
+
+/** The account's current display name, if this number already has an account (prefill). */
+export async function existingDisplayName(): Promise<string | null> {
+  const st = loadState();
+  if (!st.onboardingId || !st.onboardingToken) return null;
+  const r = await call<{ display_name?: string | null }>("GET", `/v1/onboarding/${st.onboardingId}`, undefined, st.onboardingToken);
+  return r.display_name ?? null;
+}
+
+export function setDisplayName(name: string): void {
+  patchState({ displayName: name.trim().replace(/[ \t\u00a0\u3000]+/g, " ") });
+}
+
+/** After approval: save the sign-up name to the profile (session-authenticated). */
+export async function saveSignupName(): Promise<void> {
+  const name = loadState().displayName;
+  if (!name) return;
+  await api("PATCH", "/v1/me", { display_name: name });
+  patchState({ displayName: undefined });
 }
 
 /** Register the WebAuthn credential (UV required) and enroll it PENDING. */
@@ -49,7 +80,7 @@ export async function enrollWebAuthn(name: string): Promise<{ credential_id: str
   const cred = (await navigator.credentials.create({
     publicKey: {
       rp: { id: location.hostname, name: "Pulse" },
-      user: { id: userId, name: st.handle ?? "pulse", displayName: name },
+      user: { id: userId, name: st.handle ?? "pulse", displayName: st.displayName ?? name },
       challenge: challenge as BufferSource,
       pubKeyCredParams: [{ type: "public-key", alg: -7 }],
       authenticatorSelection: { userVerification: "required", residentKey: "discouraged" },
@@ -97,6 +128,8 @@ export async function tryComplete(): Promise<boolean> {
       refreshToken: r.tokens.refresh_token,
       onboardingToken: undefined,
     });
+    // Kept in state on failure; the app shell retries (saveSignupName).
+    await saveSignupName().catch(() => undefined);
     return true;
   } catch (e: any) {
     if (e?.code === "CREDENTIAL_ON_HOLD") return false;

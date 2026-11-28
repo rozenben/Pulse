@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { clearKeys } from "../core/dpop.js";
+import { saveSignupName } from "../core/enroll.js";
 import { loadState } from "../core/state.js";
 import { Chat } from "./Chat.js";
 import { Settings } from "./Settings.js";
@@ -43,6 +44,8 @@ export function App() {
       inbox = new Inbox();
       void inbox.start().catch((e) => console.error("inbox", e));
     }
+    // A sign-up name that could not be saved at approval time is retried.
+    if (signedIn && loadState().displayName) void saveSignupName().catch(() => undefined);
   }, [signedIn]);
   // Default route after sign-in is Chats (replace, so Back doesn't bounce).
   useEffect(() => {

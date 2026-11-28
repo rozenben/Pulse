@@ -132,7 +132,12 @@ func (d *DevPrimaries) Provisioned(phone string) bool {
 
 // Ensure creates the simulated primary for phone if the number has no
 // account, binding it to sid. It never approves anything by itself.
-func (d *DevPrimaries) Ensure(sid, phone string) error {
+func (d *DevPrimaries) Ensure(sid, phone string) error { return d.EnsureNamed(sid, phone, "") }
+
+// EnsureNamed is Ensure with the account's display name (validated by
+// pulsed); without one the primary gets a placeholder username that the
+// first display-name save replaces.
+func (d *DevPrimaries) EnsureNamed(sid, phone, displayName string) error {
 	if sid == "" {
 		return errors.New("review session required")
 	}
@@ -157,7 +162,11 @@ func (d *DevPrimaries) Ensure(sid, phone string) error {
 	if err := os.MkdirAll(d.StateDir, 0o700); err != nil {
 		return err
 	}
-	if out, err := d.run(ctx, "create", "--url", d.API, "--state", st, "--phone", phone); err != nil {
+	args := []string{"create", "--url", d.API, "--state", st, "--phone", phone}
+	if displayName != "" {
+		args = append(args, "--display", displayName)
+	}
+	if out, err := d.run(ctx, args...); err != nil {
 		removeState(st)
 		return fmt.Errorf("pulse-devprimary create: %v: %s", err, out)
 	}

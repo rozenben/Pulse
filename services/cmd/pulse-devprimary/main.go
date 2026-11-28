@@ -67,6 +67,7 @@ func main() {
 	qr := fs.String("qr", "", "link-session QR payload (pulse-link:v1:<id>:<key_hash>)")
 	conv := fs.String("conversation", "", "conversation id")
 	name := fs.String("name", "", "username for create (default random)")
+	display := fs.String("display", "", "create: display name; without --name the server generates the @username from it")
 	phone := fs.String("phone", "", "create: phone number (E.164) for the new account (default random +1555…)")
 	from := fs.String("from", "", "serve: only accept conversations from this user id")
 	quick := fs.Bool("quick", false, "serve: reply with quick-send (anchor + grace)")
@@ -96,7 +97,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "create":
-		err = c.create(*name, *phone)
+		err = c.create(*name, *display, *phone)
 	case "approve":
 		err = c.load()
 		if err == nil {
@@ -122,7 +123,7 @@ func main() {
 		}
 	case "serve":
 		if _, serr := os.Stat(c.path); serr != nil {
-			err = c.create(*name, *phone)
+			err = c.create(*name, *display, *phone)
 		} else {
 			err = c.load()
 		}

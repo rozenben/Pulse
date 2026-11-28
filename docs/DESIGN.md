@@ -113,6 +113,12 @@ Removed in Revision 3 (social feed dropped). It is replaced by Contacts (§2.2a)
 - Contacts are not a social graph. Adding someone never notifies them and grants them nothing.
 - Minimal profiles (display name, @username) exist only so chats can be addressed.
 
+#### 2.2b Display names and usernames
+
+- **Display name (mandatory at sign-up).** 1–40 characters after trimming (internal whitespace collapsed), any script, emoji allowed. Control, format (bidi overrides, zero-width space, BOM; ZWJ/ZWNJ allowed inside a name) and invisible filler characters are rejected. For a number that already has an account, sign-up prefills the current name and allows changing it. Editing it later is session-only (no biometric). Shown in chats, contacts, settings and avatars (initials are the first grapheme of the first two words, rendered with `dir="auto"`).
+- **Username generation (server-side)** when an account is created without an explicit username, and when a dev/review placeholder (`devprimary…`) is replaced on the first display-name save: NFKC-normalise and lowercase the display name; keep Unicode letters (with their combining marks) of the first letter's script plus digits of that script or Common; Han, Hiragana, Katakana, Hangul and Bopomofo count as one script; replace every run of other characters with `_`; trim `_`; cut to 20 characters; append `_` and 4 random characters from `[a-z2-9]`; retry on collision; use `user` when nothing usable remains. Letters of a second script are dropped (anti-impersonation: `pаypal` with a Cyrillic `а` becomes `p_ypal_…`).
+- **Uniqueness and lookup.** Usernames are stored and compared NFKC + lowercase (case-insensitive unique). `GET /v1/users/lookup?handle=@…` accepts the Unicode form (URL-encoded), applies the same normalisation and matches exactly. Existing explicit usernames are never changed.
+
 ### 2.3 Which actions are biometric-gated
 
 | Action | Action type | Gated? |

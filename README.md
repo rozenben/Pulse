@@ -391,3 +391,8 @@ fails if any key material is tracked in git.
 
 ### Public review mode
 `make review-public` publishes the app over a public HTTPS tunnel behind a password-only login page (basic auth still works for scripts; wrong passwords are rate-limited per IP) and prints the URL, the password and a QR code (see docs/REVIEW.md). On a later run with a new tunnel URL the review accounts of the old URL are retired and their numbers can sign up again; on a stable URL (ngrok static domain) they are kept; `PULSE_REVIEW_RESET=1` releases them all. `make test-review-public` tests it, including a stop/restart with a previously used number.
+
+### Display names and @usernames (UX3)
+
+Sign-up requires a display name (any language). New accounts get an @username generated from it plus a 4-character suffix (e.g. `@דני_כהן_k3p9`); see DESIGN §2.2b. `pulse-devprimary create --display "Name"` does the same for simulated primaries. Tests: `go test ./services/internal/graph/ -run 'Username|DisplayName'`, `make test-web-ui` (e2e/ux3.test.mjs).
+

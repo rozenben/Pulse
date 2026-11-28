@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { WEB, startStack, stopStack, newPrimary, newBrowser, latestOtp, startChat } from "./harness.mjs";
+import { WEB, startStack, stopStack, newPrimary, newBrowser, latestOtp, startChat, fillName } from "./harness.mjs";
 
 const SHOTS = join(dirname(fileURLToPath(import.meta.url)), "screenshots");
 mkdirSync(SHOTS, { recursive: true });
@@ -79,13 +79,16 @@ test("onboarding: guided flow to sign-in, with screenshots of every step", async
   await page.getByTestId("otp").waitFor();
   await page.getByTestId("otp").fill(await latestOtp(primary.phone));
   await page.getByTestId("verify-otp").click();
+  await page.getByTestId("display-name").waitFor();
+  await shot("phone-onboarding-3-name");
+  await fillName(page);
   await page.getByTestId("enroll").waitFor();
   assert.ok(await page.getByTestId("start-over").isVisible(), "start over on the passkey step");
-  await shot("phone-onboarding-3-passkey");
+  await shot("phone-onboarding-4-passkey");
   await page.getByTestId("enroll").click();
   const qr = (await page.getByTestId("qr").textContent({ timeout: 30_000 })).trim();
   assert.ok(await page.getByTestId("start-over").isVisible(), "start over on the approval step");
-  await shot("phone-onboarding-4-approve");
+  await shot("phone-onboarding-5-approve");
   await primary.cli("approve", "--qr", qr);
   await page.locator('[data-testid="app-shell"][data-route="chats"]').waitFor({ timeout: 30_000 });
 });
