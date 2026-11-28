@@ -508,6 +508,7 @@
     "CT1": {
       "attempts": 1,
       "base_commit": "2bba2b65d5731d5fceb9c752bc99db14d37b1282",
+      "commit": "efb64f4560844a4c44445bfd3f3763d4ba14d6df",
       "feedback": null,
       "finished_at": "2026-11-28T13:40:05Z",
       "last_review": {

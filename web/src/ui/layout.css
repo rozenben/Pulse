@@ -136,7 +136,11 @@ section > ul > li, section > ol > li { overflow-wrap: anywhere; }
 .contact-letter { font-size: var(--t-xs); color: var(--text-2); margin: 0 0 var(--s-1); padding: 0 var(--s-2); position: sticky; top: 0; background: var(--bg, inherit); }
 .contact-row { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .contact-row + .contact-row { border-top: 1px solid var(--border); }
-.contact-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-3); text-align: left; }
+.contact-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-3); text-align: left;
+  /* reset native <button> chrome so the row matches the chat list */
+  background: none; border: 0; box-shadow: none; font: inherit; color: inherit; cursor: pointer; appearance: none; }
+.contact-open:hover { background: var(--surface-2); }
+.contact-open:focus-visible { outline: 2px solid var(--brand, currentColor); outline-offset: 2px; }
 .contact-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .field { display: flex; flex-direction: column; gap: var(--s-1); }
 .field input, .field select { width: 100%; }
