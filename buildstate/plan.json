@@ -772,14 +772,16 @@
         "Auto-provisioned primaries (dev/review only, off by default): when someone signs up in the browser with a phone number that has no account, the review helper creates a simulated primary (pulse-devprimary) for that number and auto-approves that browser's link session, so a phone browser can join without a native app. Each account still signs every action with the browser's own passkey.",
         "OTP codes in public mode: shown on the Dev outbox page only for the number the visitor is signing up with in that browser session (not a global list).",
         "scripts/review-public.sh, make review-public and `bash scripts/docker-review.sh public` (Windows Git Bash friendly): start everything, print the public URL, the password and a QR code of the URL in the terminal (for scanning with a phone), keep running until Enter, then shut down. docs/REVIEW.md section 'Use it from your phone and a friend's phone'.",
-        "Tests: run the stack with a simulated public origin (for example Chromium with --host-resolver-rules and --unsafely-treat-insecure-origin-as-secure, or a local TLS proxy) and prove: two different users sign up at a phone viewport, find each other by phone number, exchange verified messages and see each other's posts; requests without the password get 401; production config is unchanged (the auto-primary helper and password gate refuse to start unless PULSE_ENV is dev)."
+        "Tests: run the stack with a simulated public origin (for example Chromium with --host-resolver-rules and --unsafely-treat-insecure-origin-as-secure, or a local TLS proxy) and prove: two different users sign up at a phone viewport, find each other by phone number, exchange verified messages and see each other's posts; requests without the password get 401; production config is unchanged (the auto-primary helper and password gate refuse to start unless PULSE_ENV is dev).",
+        "Installable home-screen web app (PWA): web app manifest (name 'Pulse', short_name, theme and background colours from the design tokens, display 'standalone', start_url '/#/chats'), a full icon set (192/512 PNG, maskable icon, apple-touch-icon) generated from one SVG logo, iOS meta tags (apple-mobile-web-app-capable, status-bar style), and a minimal service worker that caches only the app shell (never API responses, keys or messages) so the installed app opens full-screen with its own icon on Android and iPhone. An 'Install Pulse' hint in Settings with per-platform instructions (Android: browser menu > Install app; iPhone Safari: Share > Add to Home Screen). docs/REVIEW.md explains it."
       ],
       "acceptance_criteria": [
         "One command prints a public HTTPS URL, a password and a QR code; a phone browser can sign up with its own biometric passkey and use chats and feed",
         "Two accounts created from two browsers can find each other by phone number and exchange biometrically verified messages",
         "Without the review password every route returns 401",
         "Auto-provisioning and the password gate only run with PULSE_ENV=dev; production behaviour is unchanged",
-        "make test-review-public passes; existing web and messaging suites stay green"
+        "make test-review-public passes; existing web and messaging suites stay green",
+        "The app passes Chromium's installability check (manifest + service worker + icons) over the public HTTPS URL, opens in standalone mode at #/chats, and the service worker never caches /v1/ API responses"
       ],
       "verify_commands": [
         "make test-review-public",
