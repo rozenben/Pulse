@@ -1,8 +1,5 @@
 {
-  "checkpoint": {
-    "at": "2026-11-28T13:40:05Z",
-    "milestone": "CT1"
-  },
+  "checkpoint": null,
   "checkpoints_passed": [
     {
       "at": "2026-11-28T01:51:12Z",
@@ -15,6 +12,10 @@
     {
       "at": "2026-11-28T10:48:33Z",
       "milestone": "PUB1"
+    },
+    {
+      "at": "2026-11-28T13:40:05Z",
+      "milestone": "CT1"
     }
   ],
   "events": [
@@ -501,6 +502,10 @@
     {
       "e": "CT1: review checkpoint reached; the build waits for `pb continue`",
       "t": "2026-11-28T13:40:05Z"
+    },
+    {
+      "e": "review checkpoint after CT1 released; building the rest",
+      "t": "2026-11-28T15:05:25Z"
     }
   ],
   "fixups": 0,

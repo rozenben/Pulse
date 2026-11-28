@@ -894,6 +894,73 @@
       ],
       "depends_on": [
         "RM1"
+      ]
+    },
+    {
+      "id": "UX2",
+      "title": "Phone number input with country picker, smarter contact import, password-only review login",
+      "phase": "review",
+      "goal": "Owner feedback after CT1: (1) the public-review login asks for a user name nobody uses, (2) imported phone contacts are often saved without +country code, (3) phone fields should be a country dropdown plus the national digits.",
+      "design_sections": [
+        "Revision 3",
+        "Contacts",
+        "6.9"
+      ],
+      "deliverables": [
+        "Add libphonenumber-js (pinned exact version) to web/ and build one PhoneInput component: a searchable country dropdown (flag, country name, +dial code) and a digits field for the national number; it outputs E.164, validates as you type (shows 'Not a valid number for <country>'), accepts pasted numbers with +country code (switching the dropdown) and strips spaces, dashes, dots, brackets and a leading trunk 0. Default country: from the user's own phone number when known, else the browser locale, else US.",
+        "Use PhoneInput in the sign-in/sign-up handle step, Add/Edit contact, and the New chat sheet (which keeps a toggle for @username). Email sign-in stays available behind a small 'Use email instead' link.",
+        "Contact import (Contact Picker, .vcf, .csv): parse every number with libphonenumber-js using the country chosen in the import dialog (default from the user's own number): handle the national trunk prefix (e.g. IL 054-1234567 -> +972541234567, UK 07700 900123 -> +447700900123), the 00/011 international prefixes, '+' numbers from other countries, and formatting characters. Preview shows each contact's normalised number, flags invalid ones (excluded unless fixed inline) and merges duplicates by E.164.",
+        "Public review gate: replace the browser's HTTP basic-auth dialog with a password-only page served by the gate (pulse-branded, mobile-friendly, one password field, 'Remember this device'). A correct password sets an HttpOnly, Secure, SameSite=Lax cookie signed with the existing gate key; pages, API and WebSocket accept the cookie; no WWW-Authenticate header is sent to browsers (so no username prompt). Keep accepting basic auth for non-browser clients (scripts/tests). Brute-force protection: per-IP rate limit and constant-time comparison. Update the terminal banner and docs/REVIEW.md ('Password: \u2026' only).",
+        "Tests: unit tests for number normalisation (IL, UK, US, DE, FR, IN; trunk 0; 00 prefix; foreign + numbers; invalid), Playwright at phone width for PhoneInput in sign-up/add contact/new chat, import of a .vcf with national-format numbers, and the gate login page (wrong password, right password, cookie works for API and WebSocket, no basic-auth dialog)."
+      ],
+      "acceptance_criteria": [
+        "Sign-up, Add contact and New chat use a country dropdown plus national digits and produce valid E.164 numbers",
+        "Imported numbers saved without a country code are normalised with the chosen country, including trunk-0 and 00-prefixed numbers; invalid numbers are shown and excluded",
+        "Public review shows a password-only page (no browser username/password dialog); the cookie unlocks pages, API and WebSocket; wrong passwords are rate-limited",
+        "make test passes"
+      ],
+      "verify_commands": [
+        "make test-web-ui",
+        "make test-contacts",
+        "make test-review-public"
+      ],
+      "depends_on": [
+        "CT1"
+      ]
+    },
+    {
+      "id": "UX3",
+      "title": "Mandatory display name and @usernames generated from it (any language)",
+      "phase": "review",
+      "goal": "Owner feedback: sign-up must ask for a display name (mandatory), and the account's @username should be generated from that name plus a short unique string, also for names that are not in English.",
+      "design_sections": [
+        "Revision 3",
+        "Contacts",
+        "6.9",
+        "10.1"
+      ],
+      "deliverables": [
+        "You MAY edit docs/DESIGN.md in this milestone to add a short 'Display names and usernames' subsection (rules below).",
+        "Onboarding: a required 'Your name' step (1\u201340 characters after trimming, any script, emoji allowed, control/invisible/bidi-override characters rejected). For a number that already has an account, prefill the current display name and allow changing it. Saved to the profile; shown in chats, contacts, settings and avatars (initials from the name, correct for RTL scripts).",
+        "Username generation (server-side, when the account is created and when an auto-generated placeholder like devprimary\u2026 is replaced on first display-name save): NFKC-normalise and lowercase the display name, keep Unicode letters and digits of a single script (plus Common digits), replace runs of other characters with '_', trim to 20 characters, append '_' and 4 random characters from [a-z2-9]; retry on collision; if no usable characters remain use 'user'. Mixed-script names keep only the first script's letters (anti-impersonation). Usernames are unique case-insensitively (NFKC + lower). Existing explicit usernames are never changed.",
+        "Lookup by @username accepts the Unicode form (URL-encoded) with the same normalisation; exact match only, as before.",
+        "Settings: edit display name (biometric not required, session-authenticated) and show the @username with a copy button.",
+        "Auto-provisioned review primaries and pulse-devprimary create accept a display name (the web sign-up passes it through) so new accounts get a name-based username from the start.",
+        "Tests: Go unit tests for username generation (English, Hebrew '\u05d3\u05e0\u05d9 \u05db\u05d4\u05df', Arabic, Cyrillic, CJK, emoji-only -> 'user_xxxx', mixed scripts, collisions, length), API tests for display-name validation, lookup by Unicode username, Playwright sign-up with a Hebrew name showing the generated @username."
+      ],
+      "acceptance_criteria": [
+        "Sign-up cannot finish without a display name; the name appears across the app",
+        "A new account's @username is derived from the display name plus a 4-character unique suffix, works for non-English names, and is unique",
+        "Lookup by the generated @username (including non-ASCII) finds the account; mixed-script spoof attempts are normalised to one script",
+        "make test passes"
+      ],
+      "verify_commands": [
+        "make test-web-ui",
+        "make test-review-public",
+        "cd services && go test ./internal/graph/ ./internal/auth/"
+      ],
+      "depends_on": [
+        "UX2"
       ],
       "checkpoint": true
     },
