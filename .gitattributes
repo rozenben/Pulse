@@ -1,0 +1,5 @@
+# Keep Linux line endings everywhere: the scripts run inside Linux containers and
+# toolchains even when the repository is checked out on Windows.
+* text=auto eol=lf
+*.png binary
+*.wasm binary

@@ -33,19 +33,25 @@ You need a computer with a fingerprint reader or face unlock (Touch ID, Windows 
 
 ### Option A: with Docker (nothing else to install)
 
-Needs Docker Desktop (Mac/Windows) or Docker Engine (Linux), and `make`. On Windows, run these in WSL2.
+Needs Docker Desktop (Windows/Mac) or Docker Engine (Linux), running. `make` is **not** needed.
 
+**Windows (Git Bash):**
+
+1. Get the latest code. If you cloned before this guide existed, also switch the checkout to Linux line endings once. That step discards uncommitted changes in the folder.
 ```bash
-git clone https://github.com/rozenben/Pulse.git
+git pull origin claude/dazzling-bohr-3qvdot
 ```
 ```bash
-cd Pulse && git checkout claude/dazzling-bohr-3qvdot
+git config core.autocrlf false && git rm -rq --cached . && git reset -q --hard
 ```
+2. Start the review:
 ```bash
-make docker-review
+bash scripts/docker-review.sh
 ```
 
-The first run builds the toolbox image and compiles everything, which takes about 10–20 minutes. Later runs start in about a minute. This option was written without a Docker daemon available, so it hasn't been run end to end yet. If it fails, send the output.
+**Mac / Linux:** the same `bash scripts/docker-review.sh`, or `make docker-review`.
+
+The first run builds the toolbox image and compiles everything, which takes about 10–20 minutes. Later runs start in about a minute. Then open http://localhost:5173. `bash scripts/docker-review.sh shell` opens a shell inside the toolbox, and `bash scripts/docker-review.sh test` runs all the tests. This option was written without a Docker daemon available, so it hasn't been run end to end yet. If it fails, send the output.
 
 ### Option B: native (Linux or WSL2)
 
