@@ -118,7 +118,7 @@ export function Conversation({ sel, conv, me, msgs, reload }: { sel: string; con
         <Avatar name={person ? person.display_name || person.username : "?"} id={peerId} size={36} />
         <div className="grow">
           <div className="conv-name" data-testid="chat-peer-name">{name}</div>
-          {person && <div className="xs muted">@{person.username}</div>}
+          {person && <div className="xs muted"><bdi dir="ltr">@{person.username}</bdi></div>}
         </div>
         {conv && peerId && <SaveContactButton conversationId={sel} peerId={peerId} />}
       </div>

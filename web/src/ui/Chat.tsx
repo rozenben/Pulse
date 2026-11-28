@@ -8,7 +8,7 @@ import * as m from "../core/messaging.js";
 import { loadState } from "../core/state.js";
 import { Avatar, Button, EmptyState, Sheet, friendlyError } from "./components.js";
 import { Icon } from "./icons.js";
-import { lookup, nameOf, usePerson } from "./people.js";
+import { lookup, nameOf, usePerson, atHandle } from "./people.js";
 import { Conversation } from "./Conversation.js";
 import { Contact, cachedContacts, listContacts, matchContacts } from "../core/contacts.js";
 import { chatWith } from "./Contacts.js";
@@ -161,7 +161,7 @@ function NewChat({ open, onClose, onStarted }: { open: boolean; onClose: () => v
                   <Avatar name={c.display_name} id={c.linked_user_id ?? c.contact_id} size={32} />
                   <span className="conv-body">
                     <span className="conv-name">{c.display_name}</span>
-                    <span className="xs muted contact-sub">{c.phone_e164 ?? "@" + c.username}</span>
+                    <span className="xs muted contact-sub">{c.phone_e164 ?? atHandle(c.username ?? "")}</span>
                   </span>
                   {c.on_pulse && <span className="badge brand">On Pulse</span>}
                 </button>

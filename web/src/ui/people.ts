@@ -62,3 +62,8 @@ export function usePerson(userId: string | undefined): Person | null {
 }
 
 export const nameOf = (p: Person | null, fallback = "Someone"): string => p?.display_name || (p?.username ? "@" + p.username : fallback);
+
+/** "@username" wrapped in a left-to-right isolate (LRI…PDI) so RTL usernames keep the @ in front. */
+export function atHandle(username: string): string {
+  return "\u2066@" + username + "\u2069";
+}

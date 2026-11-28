@@ -1,6 +1,7 @@
 // Import contacts from the phone (Contact Picker API, Android Chrome) or a
 // .vcf / .csv file. Files are parsed here; only the previewed, normalised
 // entries are sent to the server (§11.6a).
+import { atHandle } from "./people.js";
 import { useState } from "react";
 import { ImportResult, importContacts } from "../core/contacts.js";
 import { COUNTRIES, Preview, RawEntry, buildPreview, fromPicker, parseCsv, parseVcf, toE164 } from "../core/contactsParse.js";
@@ -128,7 +129,7 @@ export function ImportContacts({ open, onClose }: { open: boolean; onClose: () =
             <ul className="import-list">
               {preview.contacts.slice(0, 200).map((c) => (
                 <li key={(c.phone_e164 ?? "") + (c.username ?? "")} data-testid="import-row" className="small">
-                  <span>{c.display_name}</span> <span className="muted" data-testid="import-row-phone">{c.phone_e164 ?? "@" + c.username}</span>
+                  <span>{c.display_name}</span> <span className="muted" data-testid="import-row-phone">{c.phone_e164 ?? atHandle(c.username ?? "")}</span>
                 </li>
               ))}
             </ul>

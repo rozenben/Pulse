@@ -154,9 +154,9 @@ function QuickSend() {
           </>
         )}
       </fieldset>
-      <button data-testid="qs-save" onClick={save}>
+      <Button size="sm" data-testid="qs-save" onClick={save}>
         Save (biometric)
-      </button>
+      </Button>
       {msg && <p data-testid="qs-msg">{msg}</p>}
     </section>
   );
@@ -227,7 +227,7 @@ function Profile() {
         {me && (
           <div className="row" style={{ alignItems: "center", gap: "var(--s-2)" }}>
             <p className="small muted" data-testid="profile-handle" style={{ margin: 0 }}>
-              <bdi data-testid="profile-username">@{me.username}</bdi>
+              <bdi dir="ltr" data-testid="profile-username">@{me.username}</bdi>
               {me.phone ? ` · ${me.phone}` : ""}
             </p>
             <Button type="button" size="sm" variant="ghost" data-testid="copy-username" aria-label="Copy username"

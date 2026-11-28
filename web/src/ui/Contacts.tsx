@@ -10,13 +10,13 @@ import { Avatar, Button, EmptyState, Spinner, friendlyError } from "./components
 import { ContactEditor } from "./ContactEditor.js";
 import { Icon } from "./icons.js";
 import { ImportContacts } from "./ImportContacts.js";
-import { lookup } from "./people.js";
+import { lookup, atHandle } from "./people.js";
 
 /** Opens a chat with a contact: linked user, else an exact lookup. */
 export async function chatWith(c: Contact): Promise<string> {
   let uid = c.linked_user_id ?? undefined;
   if (!uid) {
-    const handle = c.username ? "@" + c.username : c.phone_e164 ?? "";
+    const handle = c.username ? "@" + c.username : c.phone_e164 ?? ""; // sent to the server: no display isolates
     try {
       uid = (await lookup(handle)).user_id;
     } catch (e) {
@@ -28,7 +28,7 @@ export async function chatWith(c: Contact): Promise<string> {
 }
 
 function ContactRow({ c, onEdit, onMsg }: { c: Contact; onEdit: () => void; onMsg: (s: string) => void }) {
-  const sub = [c.phone_e164, c.username ? "@" + c.username : null].filter(Boolean).join(" · ");
+  const sub = [c.phone_e164, c.username ? atHandle(c.username) : null].filter(Boolean).join(" · ");
   return (
     <li className="contact-row" data-testid="contact-row" data-contact-id={c.contact_id} data-on-pulse={c.on_pulse ? "1" : "0"}>
       <button
