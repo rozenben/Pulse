@@ -153,13 +153,18 @@ function Activity() {
   );
 }
 
-export function Settings() {
+export function Settings({ onForget }: { onForget?: () => void }) {
   return (
-    <section data-testid="settings">
+    <section data-testid="settings" className="card">
       <h2>Security</h2>
       <Devices />
       <QuickSend />
       <Activity />
+      {onForget && (
+        <p style={{ marginTop: "var(--s-5)" }}>
+          <button className="btn danger" data-testid="reset" onClick={onForget}>Forget this browser</button>
+        </p>
+      )}
     </section>
   );
 }

@@ -18,7 +18,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web run stop \
-        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-grace test-queue-lifecycle test-client-messaging test-grace-client test-social test-reactions-feed test-web-messaging demo-peer build-client build-bav clean
+        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-grace test-queue-lifecycle test-client-messaging test-grace-client test-social test-reactions-feed test-web-messaging test-web-ui demo-peer build-client build-bav clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -213,6 +213,11 @@ test-web: web/node_modules build-wasm ## Web client unit tests + Playwright e2e 
 	cd services && PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
 		go test -count=1 -run 'WebEnroll' ./internal/auth/
 	cd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/*.test.mjs
+test-web-ui: web/node_modules build-wasm ## UI1: shell navigation, Back, default route, screenshots (Playwright)
+	cd web && npx tsc -p tsconfig.app.json
+	PULSE_RUN_BUILD_ONLY=1 scripts/run.sh
+	cd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/ui.test.mjs
+
 test-web-messaging: web/node_modules build-wasm ## M24: web chat, badges, settings vs simulator peers (Playwright)
 	cd web && npm test --silent
 	cd web && npx tsc -p tsconfig.app.json

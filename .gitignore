@@ -26,3 +26,4 @@ playwright-report/
 crates/pulse-wasm/pkg-node/
 buildstate/export/
 web/build/
+web/e2e/screenshots/

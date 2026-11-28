@@ -6,6 +6,7 @@ import { PromptCancelled } from "../core/gated.js";
 import * as m from "../core/messaging.js";
 import { loadState } from "../core/state.js";
 import { Badge, ariaSuffix } from "./Badge.js";
+import { Avatar, EmptyState } from "./components.js";
 
 function errText(e: unknown): string {
   if (e instanceof ApiError) return e.code;
@@ -13,10 +14,9 @@ function errText(e: unknown): string {
   return String((e as Error)?.message ?? e);
 }
 
-export function Chat() {
+export function Chat({ sel, onSelect }: { sel?: string; onSelect: (id: string) => void }) {
   const me = loadState().userId;
   const [convs, setConvs] = useState<m.Conversation[]>([]);
-  const [sel, setSel] = useState<string | undefined>();
   const [msgs, setMsgs] = useState<m.ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<string | undefined>();
@@ -71,14 +71,15 @@ export function Chat() {
 
   return (
     <section className="chat">
-      <h2>Messages</h2>
-      <div>
+      {!sel && (
+      <div className="row" style={{ marginBottom: "var(--s-3)" }}>
         <input data-testid="peer-id" placeholder="usr_… to message" value={peer} onChange={(e) => setPeer(e.target.value)} />
         <button
+          className="btn"
           data-testid="start-chat"
           onClick={async () => {
             try {
-              setSel(await m.startDirect(peer.trim()));
+              await m.startDirect(peer.trim());
               setPeer("");
               await reload();
             } catch (e) {
@@ -89,15 +90,17 @@ export function Chat() {
           Start chat
         </button>
       </div>
-      <ul data-testid="conversations">
+      )}
+      {!sel && convs.length === 0 && <EmptyState icon="💬" title="No chats yet">Paste a friend's user id above to start a conversation.</EmptyState>}
+      <ul data-testid="conversations" hidden={!!sel}>
         {convs.map((c) => (
-          <li key={c.conversation_id} data-testid="conv" data-conversation-id={c.conversation_id} data-peer={peerOf(c)}>
-            <button data-testid="open-conv" onClick={() => setSel(c.conversation_id)}>
-              {c.conversation_id === sel ? "▶ " : ""}
+          <li className="row" key={c.conversation_id} data-testid="conv" data-conversation-id={c.conversation_id} data-peer={peerOf(c)}>
+            <button className="list-item btn ghost grow" data-testid="open-conv" onClick={() => onSelect(c.conversation_id)}>
+              <Avatar name={peerOf(c)} id={peerOf(c)} />
               {peerOf(c)}
             </button>
             {!c.accepted && c.created_by !== me && (
-              <button data-testid="accept-conv" onClick={() => m.acceptConversation(c.conversation_id).then(reload)}>
+              <button className="btn sm" data-testid="accept-conv" onClick={() => m.acceptConversation(c.conversation_id).then(reload)}>
                 Accept
               </button>
             )}
@@ -107,7 +110,7 @@ export function Chat() {
       </ul>
       {sel && (
         <div data-testid="chat" data-conversation-id={sel}>
-          <ol data-testid="messages">
+          <ol className="messages" data-testid="messages">
             {msgs.map((x) => (
               <li
                 key={x.message_id}
@@ -128,13 +131,13 @@ export function Chat() {
             </div>
           )}
           <textarea data-testid="msg-draft" value={draft} onChange={(e) => setDraft(e.target.value)} />
-          <button data-testid="msg-send" disabled={busy} onClick={send}>
+          <button className="btn" data-testid="msg-send" disabled={busy} onClick={send}>
             Send (biometric)
           </button>
         </div>
       )}
       {err && (
-        <p role="alert" data-testid="msg-error">
+        <p role="alert" className="notice error" data-testid="msg-error">
           {err}
         </p>
       )}

@@ -4,7 +4,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ROOT, WEB, startStack, stopStack, newPrimary, newBrowser, enroll, pageApi, myPosts } from "./harness.mjs";
+import { ROOT, WEB, startStack, stopStack, newPrimary, newBrowser, enroll, gotoFeed, pageApi, myPosts } from "./harness.mjs";
 
 let primary, b, page;
 
@@ -14,6 +14,7 @@ before(async () => {
   b = await newBrowser({ isUserVerified: true });
   page = b.page;
   await enroll(page, primary);
+  await gotoFeed(page);
 });
 
 after(async () => {

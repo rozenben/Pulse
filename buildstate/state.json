@@ -374,6 +374,22 @@
     {
       "e": "review checkpoint after M24 released; building the rest",
       "t": "2026-11-28T06:24:35Z"
+    },
+    {
+      "e": "UI1: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-28T06:24:48Z"
+    },
+    {
+      "e": "UI1: reviewer requested 3 change(s)",
+      "t": "2026-11-28T06:42:15Z"
+    },
+    {
+      "e": "UI1: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-28T06:42:15Z"
+    },
+    {
+      "e": "UI1: done (spend so far $196.51)",
+      "t": "2026-11-28T06:49:55Z"
     }
   ],
   "fixups": 0,
@@ -797,16 +813,36 @@
       "spend_usd": 12.529563,
       "stage": null,
       "status": "done"
+    },
+    "UI1": {
+      "attempts": 2,
+      "base_commit": "49103073655a55a3e7f5e8d6dac5f195b20e20d8",
+      "feedback": null,
+      "finished_at": "2026-11-28T06:49:55Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "Accepted. I read the diff plus Chat.tsx, Settings.tsx, Badge.tsx and messaging.test.mjs; I did not run anything myself.\n\nWhat I checked against the acceptance criteria:\n- Navigation and Back: ui.test.mjs walks every ordered pair of tabs at 390x844 and 1280x800, asserting data-route, aria-current and goBack. Conversation deep link, the legacy #/chat link and \"#/\" -> #/chats are covered.\n- Default route: enroll() in the harness and a dedicated test both assert #/chats after sign-in; the redirect uses replaceState, so Back does not bounce.\n- Colours: a search of web/src for hex/rgb/named colours finds them only in the token blocks of styles.css. Dark theme is exercised via emulateMedia. Contrast itself is only checked by eye from the screenshots, not by a test.\n- No horizontal scroll: scrollWidth <= clientWidth is asserted on every screenshotted screen in both themes.\n- Gated writes: Feed still routes every write through gatedWrite, and no server, BAV or schema code changed. The existing negative tests in web.test.mjs (UV=false, replay, tampered body, cancelled prompt) still run and pass.\n- Existing suites: the messaging selectors (nav-chat, open-conv, conv, chat, nav-settings, qs-*) are preserved and the flow of nav-chat then open-conv still works with route-driven selection. `make test-web-messaging` was not in the verify output, and tests 1\u201314 of the test-web run are cut off, so I could not confirm from the log that messaging.test.mjs ran \u2014 worth running that target once.\n- No skipped or stubbed tests, no secrets, screenshots directory is gitignored.\n\nNon-blocking, for UI2:\n- The Friends tab is an EmptyState placeholder (recorded in DEVIATIONS.md).\n- Sheet and Toast are defined but not used anywhere yet.\n- Settings internals (veto button, qs-save, fieldset, device list) and the chat composer are still mostly unstyled raw elements.\n- The Feed still loads only the user's own posts, and names are raw usr_ ids.\n- `body { overflow-x: hidden }` would visually clip any overflow rather than fix it. The scrollWidth assertion should still catch it, but prefer removing the rule and fixing causes.\n- The ui.test \"cancelled prompt keeps draft\" test uses setUV(false) and only waits for post-error; it does not distinguish a client-side cancel from a server ASSERTION_UV_MISSING. web.test.mjs covers the stricter case.\n- Chat error text still shows raw codes (errText) rather than friendlyError.\n- \"Start chat\" no longer opens the new conversation; consider navigating to it for better UX and updating the suites.",
+        "verdict": "approve"
+      },
+      "last_summary": "Fixed all three review findings. `make test-web-ui` passes (12/12); `make test-web` and `make test-web-messaging` stay green.\n\n- **Onboarding dead end:** steps 2\u20134 now show a \"Start over / use a different number\" button (`data-testid=\"start-over\"`). It reuses the existing `forgetBrowser` routine, so it clears the stored onboarding progress and returns to the phone-number step. A new Playwright test gets to the code step, starts over, lands on the phone-number step, and reloads to confirm it doesn't resume the old step.\n- **Hard-coded colour:** added an `--on-avatar` token in `:root`; `.avatar` now uses `var(--on-avatar)`.\n- **Phone-width and dark-theme coverage:** a new helper in `web/e2e/ui.test.mjs` checks for horizontal scroll and takes full-page screenshots in light and dark themes (`emulateMedia`), and checks that the page background changes in dark mode. At 390\u00d7844 it runs on all four onboarding steps, `#/outbox`, the feed with a post and a comment and with the edit form open, and an opened conversation. The tab screenshots at phone and desktop widths now also use it.\n- **Conversation deep link:** a new test checks that `#/chats/<id>` opens the conversation and that Back returns to the previous screen. Opening a chat from the list and pressing Back returns to the list.\n- Long link codes and the dev-panel command line now wrap, so they don't cause horizontal scroll on a phone.\n\nNo test measures text contrast. The dark-theme evidence is the screenshots in `web/e2e/screenshots/` plus the background check.",
+      "last_verify": "hone: every tab reaches every other tab, and Back works\nok 15 - phone: every tab reaches every other tab, and Back works\n  ---\n  duration_ms: 1229.740766\n  type: 'test'\n  ...\n# Subtest: phone: nav is visible and screenshots of each screen\nok 16 - phone: nav is visible and screenshots of each screen\n  ---\n  duration_ms: 2367.104398\n  type: 'test'\n  ...\n# Subtest: desktop: every tab reaches every other tab, and Back works\nok 17 - desktop: every tab reaches every other tab, and Back works\n  ---\n  duration_ms: 1188.110373\n  type: 'test'\n  ...\n# Subtest: desktop: nav is visible and screenshots of each screen\nok 18 - desktop: nav is visible and screenshots of each screen\n  ---\n  duration_ms: 2387.720734\n  type: 'test'\n  ...\n# Subtest: phone: feed with a post, a comment and the edit form\nok 19 - phone: feed with a post, a comment and the edit form\n  ---\n  duration_ms: 1670.042215\n  type: 'test'\n  ...\n# Subtest: phone: conversation deep link opens the chat and Back returns to the list\nok 20 - phone: conversation deep link opens the chat and Back returns to the list\n  ---\n  duration_ms: 971.99584\n  type: 'test'\n  ...\n# Subtest: deep links and the legacy route resolve\nok 21 - deep links and the legacy route resolve\n  ---\n  duration_ms: 13.800733\n  type: 'test'\n  ...\n# Subtest: a cancelled biometric prompt keeps the feed draft\nok 22 - a cancelled biometric prompt keeps the feed draft\n  ---\n  duration_ms: 245.919136\n  type: 'test'\n  ...\n# Subtest: the digest computed in the browser equals the Rust test vectors\nok 23 - the digest computed in the browser equals the Rust test vectors\n  ---\n  duration_ms: 8371.513877\n  type: 'test'\n  ...\n# Subtest: UV=true: enrolled browser posts, comments, reacts and edits after server acceptance\nok 24 - UV=true: enrolled browser posts, comments, reacts and edits after server acceptance\n  ---\n  duration_ms: 902.224911\n  type: 'test'\n  ...\n# Subtest: UV=false: the write is rejected and nothing is persisted\nok 25 - UV=false: the write is rejected and nothing is persisted\n  ---\n  duration_ms: 109.928876\n  type: 'test'\n  ...\n# Subtest: a replayed captured request is rejected and creates nothing\nok 26 - a replayed captured request is rejected and creates nothing\n  ---\n  duration_ms: 325.66728\n  type: 'test'\n  ...\n# Subtest: a body tampered via route interception is rejected with ASSERTION_PAYLOAD_MISMATCH\nok 27 - a body tampered via route interception is rejected with ASSERTION_PAYLOAD_MISMATCH\n  ---\n  duration_ms: 106.240464\n  type: 'test'\n  ...\n# Subtest: a cancelled prompt keeps the draft and sends nothing\nok 28 - a cancelled prompt keeps the draft and sends nothing\n  ---\n  duration_ms: 212.246189\n  type: 'test'\n  ...\n# Subtest: a WebAuthn credential cannot anchor grace (ack grace:null)\nok 29 - a WebAuthn credential cannot anchor grace (ack grace:null)\n  ---\n  duration_ms: 5557.35833\n  type: 'test'\n  ...\n# Subtest: make stop stops the web server, pulsed and the BAV\nok 30 - make stop stops the web server, pulsed and the BAV\n  ---\n  duration_ms: 103.677456\n  type: 'test'\n  ...\n1..30\n# tests 30\n# suites 0\n# pass 30\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 95060.625941\n\n\n$ make test-web-ui\nexit 0 (31s)\nscripts/build-wasm.sh\nwasm: built crates/pulse-wasm/pkg-node and web/pkg\ncd web && npx tsc -p tsconfig.app.json\nPULSE_RUN_BUILD_ONLY=1 scripts/run.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\n[pulse] building BAV, simulator, pulsed, pulse-devprimary, WASM and web deps\ncd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/ui.test.mjs\nTAP version 13\n# Subtest: onboarding: start over from the code step returns to the phone-number step\nok 1 - onboarding: start over from the code step returns to the phone-number step\n  ---\n  duration_ms: 13270.376095\n  type: 'test'\n  ...\n# Subtest: onboarding: guided flow to sign-in, with screenshots of every step\nok 2 - onboarding: guided flow to sign-in, with screenshots of every step\n  ---\n  duration_ms: 1962.487354\n  type: 'test'\n  ...\n# Subtest: dev outbox renders at phone width\nok 3 - dev outbox renders at phone width\n  ---\n  duration_ms: 1001.298304\n  type: 'test'\n  ...\n# Subtest: after sign-in the app lands on Chats\nok 4 - after sign-in the app lands on Chats\n  ---\n  duration_ms: 3.214424\n  type: 'test'\n  ...\n# Subtest: phone: every tab reaches every other tab, and Back works\nok 5 - phone: every tab reaches every other tab, and Back works\n  ---\n  duration_ms: 1195.997724\n  type: 'test'\n  ...\n# Subtest: phone: nav is visible and screenshots of each screen\nok 6 - phone: nav is visible and screenshots of each screen\n  ---\n  duration_ms: 2402.520381\n  type: 'test'\n  ...\n# Subtest: desktop: every tab reaches every other tab, and Back works\nok 7 - desktop: every tab reaches every other tab, and Back works\n  ---\n  duration_ms: 1287.407099\n  type: 'test'\n  ...\n# Subtest: desktop: nav is visible and screenshots of each screen\nok 8 - desktop: nav is visible and screenshots of each screen\n  ---\n  duration_ms: 2449.558456\n  type: 'test'\n  ...\n# Subtest: phone: feed with a post, a comment and the edit form\nok 9 - phone: feed with a post, a comment and the edit form\n  ---\n  duration_ms: 1748.402817\n  type: 'test'\n  ...\n# Subtest: phone: conversation deep link opens the chat and Back returns to the list\nok 10 - phone: conversation deep link opens the chat and Back returns to the list\n  ---\n  duration_ms: 1003.038919\n  type: 'test'\n  ...\n# Subtest: deep links and the legacy route resolve\nok 11 - deep links and the legacy route resolve\n  ---\n  duration_ms: 24.397207\n  type: 'test'\n  ...\n# Subtest: a cancelled biometric prompt keeps the feed draft\nok 12 - a cancelled biometric prompt keeps the feed draft\n  ---\n  duration_ms: 268.999676\n  type: 'test'\n  ...\n1..12\n# tests 12\n# suites 0\n# pass 12\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 26990.775669\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5"
+      },
+      "spend_usd": 4.12396,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 131.840437,
+    "implementer": 133.3989,
     "planner": 5.460783,
-    "reviewer": 55.082728
+    "reviewer": 57.648225
   },
-  "spend_usd": 192.383951,
+  "spend_usd": 196.507911,
   "version": 1
 }

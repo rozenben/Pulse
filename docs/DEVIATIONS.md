@@ -578,3 +578,7 @@ These fill gaps the design leaves open; each picks the stricter option.
 The design refuses backup-eligible (synced) WebAuthn credentials: a signing key must stay on one device. Windows Hello, iCloud Keychain and Google Password Manager now often create synced passkeys by default, which blocked reviewers from enrolling a laptop. In dev/test only, `PULSE_WEBAUTHN_DEV_ALLOW_SYNCED=1` (set by `make run`) lets the BAV accept them. The credential is stored with `backup_eligible = true` and `DEV_TEST_ATTESTED`. The production trust profile refuses the flag, the BAV refuses `DEV_TEST_ATTESTED` credentials outside dev/test, and migration 0013 allows a synced key only on a dev-attested WebAuthn credential.
 
 **Open product question:** since most consumer browsers now create synced passkeys, a production web client could sign only with a hardware security key, or by approving each action on the phone (the companion model, §6.5).
+
+## Web UI shell (UI1)
+
+The web client opens on Chats after sign-in. "Start chat" creates the conversation and leaves it in the list rather than opening it, so the list stays the single entry point (the e2e suites rely on it); opening a chat is a deep link `#/chats/<conversation_id>`. The Friends tab is a placeholder until UI2. Error messages show a plain-language sentence plus the stable server `code`.

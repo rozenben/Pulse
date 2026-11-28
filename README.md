@@ -77,6 +77,8 @@ Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
   - the device list, with a "This wasn't me — veto" button for PENDING/HOLD devices (signs `ONBOARDING_VETO`; the server handler arrives in M19);
   - quick-send (incoming grace) Off / Default / Custom, per chat or as the default, signed as `GRACE_POLICY_SET`. The browser checks incoming grace against the policy it signed (`web/src/core/policy.ts`); a per-chat signature overrides the default, and what the server reports can only tighten it, never loosen it;
   - the Verified activity list built from local evidence, plus the list of dropped (unverifiable) messages.
+- `make test-web-ui` (UI1) runs `web/e2e/ui.test.mjs`: at phone (390x844) and desktop (1280x800) widths it navigates between every pair of tabs (Chats, Feed, Friends, Settings) and back with the browser Back button, checks the post-sign-in default route (`#/chats`), deep links, no horizontal scroll, draft kept on a cancelled biometric prompt, and saves full-page screenshots to `web/e2e/screenshots/` (gitignored).
+- Web UI: design tokens in `web/src/ui/styles.css` (light/dark via `prefers-color-scheme`), shell layout in `web/src/ui/layout.css`, components in `web/src/ui/components.tsx`, hash routes in `web/src/ui/route.ts` (`#/chats`, `#/chats/<id>`, `#/feed`, `#/friends`, `#/settings`, dev `#/outbox`).
 - `make test-web-messaging` runs `web/e2e/messaging.test.mjs` against `pulse-sim` peers driven by the real `pulse-client` engine. It covers:
   - a two-way exchange in which each side verifies locally;
   - grace badge and aria-label, linked to the anchor;

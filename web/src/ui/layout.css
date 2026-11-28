@@ -1,0 +1,64 @@
+/* App shell: phone = app bar + bottom tab bar; desktop (>= 900px) = left sidebar. */
+.shell { min-height: 100vh; }
+.appbar { position: sticky; top: 0; z-index: 20; height: var(--appbar-h); display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4); background: var(--surface); border-bottom: 1px solid var(--border); }
+.appbar h1 { font-size: var(--t-lg); margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brandmark { display: inline-flex; align-items: center; gap: var(--s-2); font-weight: 800; font-size: var(--t-lg); color: var(--brand); text-decoration: none; }
+.brandmark .dot { width: 28px; height: 28px; border-radius: 9px; background: var(--brand); color: var(--on-brand); display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+.content { padding: var(--s-4); padding-bottom: calc(var(--tabbar-h) + var(--s-5)); max-width: 680px; margin: 0 auto; }
+
+.nav { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; height: var(--tabbar-h); display: flex; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+.nav .brandmark { display: none; }
+.nav a.tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--text-3); font-size: var(--t-xs); font-weight: 600; }
+.nav a.tab .ic { font-size: 22px; line-height: 1; }
+.nav a.tab[aria-current="page"] { color: var(--brand); }
+
+@media (min-width: 900px) {
+  .nav { top: 0; bottom: 0; right: auto; width: var(--sidebar-w); height: auto; flex-direction: column; border-top: 0; border-right: 1px solid var(--border); padding: var(--s-4) var(--s-3); gap: var(--s-1); }
+  .nav .brandmark { display: inline-flex; padding: var(--s-2) var(--s-3) var(--s-5); }
+  .nav a.tab { flex: none; flex-direction: row; justify-content: flex-start; gap: var(--s-3); padding: var(--s-3); border-radius: var(--r-md); font-size: var(--t-md); }
+  .nav a.tab:hover { background: var(--surface-2); }
+  .nav a.tab[aria-current="page"] { background: var(--brand-soft); }
+  .main { margin-left: var(--sidebar-w); }
+  .appbar .brandmark { display: none; }
+  .content { padding: var(--s-5); padding-bottom: var(--s-6); }
+}
+
+/* Onboarding */
+.onboard { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: var(--s-5) var(--s-4); }
+.onboard .panel { width: 100%; max-width: 440px; }
+.onboard .hero { text-align: center; margin: var(--s-5) 0; }
+.onboard .hero .brandmark { font-size: var(--t-2xl); }
+.onboard .hero .brandmark .dot { width: 44px; height: 44px; font-size: 24px; border-radius: 14px; }
+.steps { display: flex; gap: var(--s-2); margin-bottom: var(--s-4); }
+.steps .st { flex: 1; height: 4px; border-radius: var(--r-full); background: var(--border); }
+.steps .st.done { background: var(--brand); }
+.steplabel { font-size: var(--t-xs); color: var(--text-3); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-bottom: var(--s-2); }
+.devpanel { border: 1px dashed var(--warn); background: var(--warn-soft); color: var(--text); border-radius: var(--r-md); padding: var(--s-3); font-size: var(--t-sm); margin-top: var(--s-4); }
+.devpanel strong { color: var(--warn); }
+.qr { display: block; background: var(--surface-2); padding: var(--s-3); border-radius: var(--r-md); max-height: 120px; overflow: auto; }
+
+/* Feed */
+.composer .row { margin-top: var(--s-3); justify-content: space-between; }
+.post-head { display: flex; gap: var(--s-3); align-items: center; margin-bottom: var(--s-3); }
+.post-head .name { font-weight: 700; }
+.post-text { margin: 0 0 var(--s-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.post-actions { display: flex; gap: var(--s-1); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: var(--s-1) 0; margin-bottom: var(--s-3); flex-wrap: wrap; }
+.post-actions .btn { flex: 1; }
+.btn.liked { color: var(--brand); }
+.comment { display: flex; gap: var(--s-2); margin-bottom: var(--s-2); }
+.comment .bubble { background: var(--surface-2); border-radius: var(--r-md); padding: var(--s-2) var(--s-3); min-width: 0; overflow-wrap: anywhere; }
+.comment-form { display: flex; gap: var(--s-2); }
+.biometric { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); border-radius: var(--r-md); background: var(--brand-soft); color: var(--brand); font-size: var(--t-sm); font-weight: 600; margin-top: var(--s-2); }
+.biometric .fp { font-size: 22px; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .4; } }
+
+/* Lists (chats, settings, outbox) */
+.list-item { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); border-radius: var(--r-md); min-width: 0; }
+.list-item:hover { background: var(--surface-2); }
+.chat .messages li { max-width: 85%; padding: var(--s-2) var(--s-3); border-radius: var(--r-lg); background: var(--surface-2); margin-bottom: var(--s-2); overflow-wrap: anywhere; }
+.chat .messages li[data-dir="out"] { margin-left: auto; background: var(--brand-soft); }
+.outbox-table { width: 100%; border-collapse: collapse; font-size: var(--t-sm); table-layout: fixed; }
+.outbox-table td { border-bottom: 1px solid var(--border); padding: var(--s-2); overflow-wrap: anywhere; vertical-align: top; }
+section > ul > li, section > ol > li { overflow-wrap: anywhere; }
+.qr, .devpanel code { overflow-wrap: anywhere; word-break: break-all; white-space: pre-wrap; }
+.startover { margin-top: var(--s-3); text-align: center; }

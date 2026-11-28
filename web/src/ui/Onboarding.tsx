@@ -1,8 +1,16 @@
 import { useEffect, useState } from "react";
 import { enrollWebAuthn, startOnboarding, tryComplete, verifyOtp } from "../core/enroll.js";
 import { loadState } from "../core/state.js";
+import { Button, Card, Input, Spinner, friendlyError } from "./components.js";
 
 type Step = "handle" | "otp" | "enroll" | "approve";
+const STEPS: Step[] = ["handle", "otp", "enroll", "approve"];
+const TITLES: Record<Step, [string, string]> = {
+  handle: ["Welcome to Pulse", "Enter the phone number (or email) of your Pulse account. We'll send you a one-time code."],
+  otp: ["Enter your code", "We sent a 6-digit code. It expires in 5 minutes."],
+  enroll: ["Create a passkey", "Your browser will ask for your fingerprint, face or screen lock. Every post and message you send is confirmed this way."],
+  approve: ["Approve on your phone", "For your safety, a new browser must be approved from your phone (your primary device)."],
+};
 
 function initialStep(): Step {
   const s = loadState();
@@ -12,7 +20,7 @@ function initialStep(): Step {
   return "handle";
 }
 
-export function Onboarding({ onDone }: { onDone: () => void }) {
+export function Onboarding({ onDone, onStartOver }: { onDone: () => void; onStartOver: () => Promise<void> }) {
   const [step, setStep] = useState<Step>(initialStep);
   const [handle, setHandle] = useState("");
   const [code, setCode] = useState("");
@@ -20,20 +28,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // Show the server's explanation next to the code (RFC 9457 `detail`).
-  const describe = (e: any): string => {
-    const detail = e?.body?.detail;
-    const code = e?.code ?? e?.message ?? String(e);
-    return detail ? `${code}: ${detail}` : code;
-  };
-
   const run = async (f: () => Promise<void>) => {
     setErr("");
     setBusy(true);
     try {
       await f();
     } catch (e: any) {
-      setErr(describe(e));
+      setErr(friendlyError(e));
     } finally {
       setBusy(false);
     }
@@ -44,45 +45,75 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     const t = setInterval(() => {
       tryComplete()
         .then((ok) => ok && onDone())
-        .catch((e) => setErr(describe(e)));
+        .catch((e) => setErr(friendlyError(e)));
     }, 1000);
     return () => clearInterval(t);
   }, [step, onDone]);
 
+  const idx = STEPS.indexOf(step);
+  const [title, sub] = TITLES[step];
+  const qr = loadState().qr;
   return (
-    <section>
-      <h2>Link this browser</h2>
-      <p className="hint">
-        A browser is a LINKED signing device: its WebAuthn credential needs approval from your phone (primary).
-        One-time codes appear on the <a href="#/outbox">dev outbox</a> page.
-      </p>
-      {step === "handle" && (
-        <form onSubmit={(e) => (e.preventDefault(), run(async () => (await startOnboarding(handle), setStep("otp"))))}>
-          <input data-testid="handle" placeholder="phone (+1555…) or email" value={handle} onChange={(e) => setHandle(e.target.value)} />
-          <button data-testid="start" disabled={busy}>Send code</button>
-        </form>
-      )}
-      {step === "otp" && (
-        <form onSubmit={(e) => (e.preventDefault(), run(async () => (await verifyOtp(code), setStep("enroll"))))}>
-          <input data-testid="otp" placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value)} />
-          <button data-testid="verify-otp" disabled={busy}>Verify</button>
-        </form>
-      )}
-      {step === "enroll" && (
-        <form onSubmit={(e) => (e.preventDefault(), run(async () => (await enrollWebAuthn(name), setStep("approve"))))}>
-          <input data-testid="device-name" value={name} onChange={(e) => setName(e.target.value)} />
-          <button data-testid="enroll" disabled={busy}>Create passkey (user verification required)</button>
-        </form>
-      )}
-      {step === "approve" && (
-        <div>
-          <p>Waiting for your primary device to approve this browser. QR payload:</p>
-          <code data-testid="qr">{loadState().qr}</code>
-          <p className="hint">Dev: <code>.dev/bin/pulse-devprimary approve --qr '{loadState().qr}'</code></p>
+    <div className="onboard" data-testid="screen-onboarding">
+      <div className="panel">
+        <div className="hero">
+          <span className="brandmark"><span className="dot">P</span>Pulse</span>
+          <p className="muted small">Every message and post, confirmed by you.</p>
         </div>
-      )}
-      {err && <p className="error" data-testid="error">{err}</p>}
-    </section>
+        <Card>
+          <div className="steps" aria-label={`Step ${idx + 1} of ${STEPS.length}`} data-testid="progress">
+            {STEPS.map((s, i) => <span key={s} className={`st ${i <= idx ? "done" : ""}`} />)}
+          </div>
+          <div className="steplabel">Step {idx + 1} of {STEPS.length}</div>
+          <h2>{title}</h2>
+          <p className="muted small">{sub}</p>
+          {step === "handle" && (
+            <form className="stack" onSubmit={(e) => (e.preventDefault(), run(async () => (await startOnboarding(handle), setStep("otp"))))}>
+              <Input id="ob-handle" label="Phone number or email" data-testid="handle" inputMode="tel" autoComplete="tel" placeholder="+1 555 0100" value={handle} onChange={(e) => setHandle(e.target.value)} />
+              <Button block data-testid="start" disabled={busy || !handle.trim()}>{busy ? <Spinner /> : "Send code"}</Button>
+            </form>
+          )}
+          {step === "otp" && (
+            <form className="stack" onSubmit={(e) => (e.preventDefault(), run(async () => (await verifyOtp(code), setStep("enroll"))))}>
+              <Input id="ob-otp" label="6-digit code" data-testid="otp" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} />
+              <Button block data-testid="verify-otp" disabled={busy}>{busy ? <Spinner /> : "Verify"}</Button>
+            </form>
+          )}
+          {step === "enroll" && (
+            <form className="stack" onSubmit={(e) => (e.preventDefault(), run(async () => (await enrollWebAuthn(name), setStep("approve"))))}>
+              <Input id="ob-name" label="Name this device" data-testid="device-name" value={name} onChange={(e) => setName(e.target.value)} />
+              <Button block data-testid="enroll" disabled={busy}>{busy ? <Spinner label="Waiting for your fingerprint or face" /> : "Create passkey"}</Button>
+              {busy && <p className="hint">Confirm with your fingerprint or face in the browser prompt…</p>}
+            </form>
+          )}
+          {step === "approve" && (
+            <div className="stack">
+              <div className="row"><Spinner /><span>Waiting for approval from your phone…</span></div>
+              <p className="hint">Open Pulse on your phone and scan or paste this link code:</p>
+              <code className="qr" data-testid="qr">{qr}</code>
+            </div>
+          )}
+          {err && <div className="notice error" role="alert" data-testid="error">{err}</div>}
+          {step !== "handle" && (
+            <div className="startover">
+              <Button type="button" variant="ghost" block data-testid="start-over" onClick={() => run(onStartOver)}>
+                Start over / use a different number
+              </Button>
+              <p className="xs muted">Code expired, wrong number, or link timed out? Start again from the beginning.</p>
+            </div>
+          )}
+        </Card>
+        <div className="devpanel" data-testid="dev-panel">
+          <strong>Developer mode</strong>
+          <p style={{ margin: "var(--s-1) 0" }}>
+            No real SMS is sent. One-time codes and notifications appear in the <a href="#/outbox">dev outbox</a>.
+          </p>
+          {step === "approve" && qr && (
+            <p style={{ margin: 0 }}>Approve with the simulated phone: <code>.dev/bin/pulse-devprimary approve --qr '{qr}'</code></p>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -98,20 +129,25 @@ export function Outbox() {
     return () => clearInterval(t);
   }, []);
   return (
-    <section>
-      <h2>Dev outbox (OTP codes and notifications)</h2>
-      <table>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} data-testid="outbox-row">
-              <td>{r.created_at}</td>
-              <td>{r.recipient}</td>
-              <td>{r.kind}</td>
-              <td><code>{r.kind === "otp" ? r.body?.code : JSON.stringify(r.body)}</code></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <div className="content" data-testid="screen-outbox">
+      <Card>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <h2 style={{ margin: 0 }}>Dev outbox</h2>
+          <a className="btn secondary sm" href="#/" onClick={(e) => (e.preventDefault(), history.length > 1 ? history.back() : (location.hash = "#/"))}>← Back</a>
+        </div>
+        <p className="hint">One-time codes and notifications (development only).</p>
+        <table className="outbox-table">
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} data-testid="outbox-row">
+                <td>{r.recipient}<div className="xs muted">{r.created_at}</div></td>
+                <td>{r.kind}</td>
+                <td><code>{r.kind === "otp" ? r.body?.code : JSON.stringify(r.body)}</code></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </div>
   );
 }

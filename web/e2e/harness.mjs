@@ -137,6 +137,13 @@ export async function enroll(page, primary) {
   }
   const qr = (await page.getByTestId("qr").textContent({ timeout: 30_000 })).trim();
   await primary.cli("approve", "--qr", qr);
+  // After sign-in the app lands on Chats.
+  await page.locator('[data-testid="app-shell"][data-route="chats"]').waitFor({ timeout: 30_000 });
+}
+
+/** Open the Feed tab through the navigation. */
+export async function gotoFeed(page) {
+  await page.getByTestId("nav-feed").click();
   await page.getByTestId("post-draft").waitFor({ timeout: 30_000 });
 }
 

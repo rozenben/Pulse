@@ -6,22 +6,41 @@ import { Chat } from "./Chat.js";
 import { Settings } from "./Settings.js";
 import { Inbox } from "../core/messaging.js";
 import { clearAll } from "../core/idb.js";
+import { Onboarding, Outbox } from "./Onboarding.js";
+import { Button, EmptyState } from "./components.js";
+import { Route, parseRoute, TABS } from "./route.js";
 
 let inbox: Inbox | undefined;
-import { Onboarding, Outbox } from "./Onboarding.js";
 
-function useHash(): string {
+function useRoute(): Route {
   const [h, setH] = useState(location.hash);
   useEffect(() => {
     const f = () => setH(location.hash);
     addEventListener("hashchange", f);
     return () => removeEventListener("hashchange", f);
   }, []);
-  return h;
+  return parseRoute(h);
+}
+
+export async function forgetBrowser(): Promise<void> {
+  localStorage.clear();
+  sessionStorage.clear();
+  await clearKeys();
+  await clearAll();
+  location.hash = "";
+  location.reload();
+}
+
+function Friends() {
+  return (
+    <div data-testid="screen-friends">
+      <EmptyState icon="👥" title="Friends">Find people and manage friend requests here. Coming soon.</EmptyState>
+    </div>
+  );
 }
 
 export function App() {
-  const hash = useHash();
+  const route = useRoute();
   const [signedIn, setSignedIn] = useState(() => !!loadState().accessToken);
   useEffect(() => {
     if (signedIn && !inbox) {
@@ -29,39 +48,52 @@ export function App() {
       void inbox.start().catch((e) => console.error("inbox", e));
     }
   }, [signedIn]);
+  // Default route after sign-in is Chats (replace, so Back doesn't bounce).
+  useEffect(() => {
+    if (signedIn && route.name === "default") history.replaceState(null, "", "#/chats"), dispatchEvent(new HashChangeEvent("hashchange"));
+  }, [signedIn, route.name]);
+
+  if (route.name === "outbox") return <Outbox />;
+  if (!signedIn) return <Onboarding onDone={() => setSignedIn(true)} onStartOver={forgetBrowser} />;
+
+  const active = route.name === "default" ? "chats" : route.name;
+  const title = active === "chats" && route.conversation ? "Chat" : TABS.find((t) => t.name === active)?.label ?? "Pulse";
   return (
-    <main>
-      <header>
-        <h1>Pulse</h1>
-        <nav>
-          <a href="#/">Home</a> · <a href="#/chat" data-testid="nav-chat">Messages</a> ·{" "}
-          <a href="#/settings" data-testid="nav-settings">Security</a> · <a href="#/outbox">Dev outbox</a>
-          {" · "}
-          <button
-            data-testid="reset"
-            onClick={async () => {
-              localStorage.clear();
-              sessionStorage.clear();
-              await clearKeys();
-              await clearAll();
-              location.reload();
-            }}
-          >
-            Forget this browser
-          </button>
-        </nav>
-      </header>
-      {hash === "#/outbox" ? (
-        <Outbox />
-      ) : !signedIn ? (
-        <Onboarding onDone={() => setSignedIn(true)} />
-      ) : hash === "#/chat" ? (
-        <Chat />
-      ) : hash === "#/settings" ? (
-        <Settings />
-      ) : signedIn ? (
-        <Feed />
-      ) : <Onboarding onDone={() => setSignedIn(true)} />}
-    </main>
+    <div className="shell" data-testid="app-shell" data-route={active}>
+      <nav className="nav" aria-label="Main">
+        <a className="brandmark" href="#/chats"><span className="dot">P</span>Pulse</a>
+        {TABS.map((t) => (
+          <a key={t.name} className="tab" href={`#/${t.name}`} data-testid={t.testid} aria-current={active === t.name ? "page" : undefined}>
+            <span className="ic" aria-hidden="true">{t.icon}</span>
+            <span>{t.label}</span>
+          </a>
+        ))}
+      </nav>
+      <div className="main">
+        <header className="appbar">
+          {active === "chats" && route.conversation ? (
+            <Button variant="ghost" size="sm" data-testid="back" aria-label="Back to chats" onClick={() => (location.hash = "#/chats")}>←</Button>
+          ) : (
+            <span className="brandmark"><span className="dot">P</span></span>
+          )}
+          <h1 data-testid="screen-title">{title}</h1>
+        </header>
+        <main className="content">
+          {active === "chats" ? (
+            <Chat sel={route.conversation} onSelect={(id) => (location.hash = `#/chats/${encodeURIComponent(id)}`)} />
+          ) : active === "feed" ? (
+            <Feed />
+          ) : active === "friends" ? (
+            <Friends />
+          ) : active === "settings" ? (
+            <Settings onForget={forgetBrowser} />
+          ) : (
+            <EmptyState icon="🧭" title="Page not found">
+              <a href="#/chats">Go to Chats</a>
+            </EmptyState>
+          )}
+        </main>
+      </div>
+    </div>
   );
 }

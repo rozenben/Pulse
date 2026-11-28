@@ -1,3 +1,5 @@
+import "./ui/styles.css";
+import "./ui/layout.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./ui/App.js";
 import { pulseCore } from "./core/wasm.js";
