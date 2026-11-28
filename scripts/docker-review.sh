@@ -3,6 +3,7 @@
 # macOS and Linux). Only Docker is needed.
 #
 #   bash scripts/docker-review.sh          # guided review, then open http://localhost:5173
+#   bash scripts/docker-review.sh fresh    # the same, with a new simulated phone (new number)
 #   bash scripts/docker-review.sh shell    # a shell inside the toolbox (all make targets work)
 #   bash scripts/docker-review.sh test     # run the whole test suite
 set -euo pipefail
@@ -47,7 +48,8 @@ WEB=(-p 127.0.0.1:5173:5173 -e PULSE_RUN_WEB_HOST=0.0.0.0)
 
 case "$mode" in
   review) ${PREFIX[@]+"${PREFIX[@]}"} "${RUN[@]}" "${WEB[@]}" pulse-toolbox bash -lc "make setup && scripts/review.sh" ;;
+  fresh)  ${PREFIX[@]+"${PREFIX[@]}"} "${RUN[@]}" "${WEB[@]}" -e PULSE_REVIEW_NEW_PHONE=1 pulse-toolbox bash -lc "make setup && scripts/review.sh" ;;
   shell)  ${PREFIX[@]+"${PREFIX[@]}"} "${RUN[@]}" "${WEB[@]}" pulse-toolbox bash ;;
   test)   ${PREFIX[@]+"${PREFIX[@]}"} "${RUN[@]}" pulse-toolbox bash -lc "make setup && make test" ;;
-  *) echo "usage: bash scripts/docker-review.sh [review|shell|test]" >&2; exit 2 ;;
+  *) echo "usage: bash scripts/docker-review.sh [review|fresh|shell|test]" >&2; exit 2 ;;
 esac

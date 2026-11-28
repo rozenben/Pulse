@@ -4,6 +4,7 @@
 # the steps in one terminal. Ctrl+C (or Enter at the end) stops everything.
 #
 #   make review                 # after `make setup`
+#   PULSE_REVIEW_NEW_PHONE=1     # start over with a new simulated phone (new number)
 #   PULSE_RUN_WEB_HOST=0.0.0.0  # set by `make docker-review` so the host can reach the web app
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -41,6 +42,10 @@ else
 fi
 set -a; . .dev/env; set +a
 
+if [[ "${PULSE_REVIEW_NEW_PHONE:-}" == 1 && -s "$PRIMARY_STATE" ]]; then
+  mv "$PRIMARY_STATE" "$PRIMARY_STATE.$(date +%s).old"
+  echo "Starting with a new simulated phone (new number). In the browser, click 'Forget this browser' first."
+fi
 if [[ ! -s "$PRIMARY_STATE" ]]; then
   .dev/bin/pulse-devprimary create --url "$API" --state "$PRIMARY_STATE" >/dev/null
 fi
