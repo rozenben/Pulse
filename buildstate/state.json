@@ -1,5 +1,8 @@
 {
-  "checkpoint": null,
+  "checkpoint": {
+    "at": "2026-11-28T07:09:12Z",
+    "milestone": "UI2"
+  },
   "checkpoints_passed": [
     {
       "at": "2026-11-28T01:51:12Z",
@@ -390,6 +393,18 @@
     {
       "e": "UI1: done (spend so far $196.51)",
       "t": "2026-11-28T06:49:55Z"
+    },
+    {
+      "e": "UI2: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-28T06:50:28Z"
+    },
+    {
+      "e": "UI2: done (spend so far $200.79)",
+      "t": "2026-11-28T07:09:12Z"
+    },
+    {
+      "e": "UI2: review checkpoint reached; the build waits for `pb continue`",
+      "t": "2026-11-28T07:09:12Z"
     }
   ],
   "fixups": 0,
@@ -817,6 +832,7 @@
     "UI1": {
       "attempts": 2,
       "base_commit": "49103073655a55a3e7f5e8d6dac5f195b20e20d8",
+      "commit": "3a872acd5d4d0225ad4d5cc94bb0ab3540cb48bb",
       "feedback": null,
       "finished_at": "2026-11-28T06:49:55Z",
       "last_review": {
@@ -833,16 +849,35 @@
       "spend_usd": 4.12396,
       "stage": null,
       "status": "done"
+    },
+    "UI2": {
+      "attempts": 1,
+      "base_commit": "8985ad9d0540474ec7ea32f3a3c7016db9c77b2f",
+      "feedback": null,
+      "finished_at": "2026-11-28T07:09:12Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "Approved from reading the diff plus spot checks of the gateway, rate limiter, migrations and web core; I did not run anything myself.\n\nWhat I checked:\n- **Lookup endpoint** (`services/internal/graph/users.go`): mounted through `HandleRead`, which requires `session.ScopeSession`, so onboarding tokens are refused. Handles are regex-validated and compared with `=` on a column chosen from a fixed pair, so there are no partial or wildcard matches. One SQL statement decides hit, miss and block in either direction, all returning the same 404, behind a 60 ms floor. The limit is 30 per hour per user, checked before the query, and the limiter is wired in `pulsed` as well as in the test stack. The response carries no phone or email.\n- **Lookup tests** (`lookup_integration_test.go`): cover no session (401), partial phone and username, unknown handles, wildcards, blocks in both directions, the 429, and that another user is unaffected. Each would fail if its check were removed.\n- **Message rendering**: the conversation view still reads only from the locally verified `msg:` store (`allMessages` already existed). Grace messages show the link icon in both the bubble and the chat-list preview, never the shield. The recipient quick-send chip is derived from locally stored verified anchor grants, and \"Require verification\" signs `GRACE_POLICY_SET` off for that chat.\n- **Existing suites**: the edits to `messaging.test.mjs` are hook migrations (emoji text to `data-glyph`, the new-chat sheet helper), not weakened assertions. Nothing is skipped and no secrets are added.\n\nNon-blocking:\n- `lookup_integration_test.go` is not exercised by any of the three verify commands; I am relying on `make test` picking it up, and `stacktest` skips if `pulse-sim` is not built.\n- No test sends an onboarding-scope token to `/v1/users/lookup` expecting `403 ONBOARDING_SCOPE`; the check exists but is untested here.\n- `httpUser` (`GET /v1/users/{id}`) does not filter on `status = 'ACTIVE'` as lookup does, and has no dedicated rate limit. Risk is low because ids are UUIDv7.\n- The timing test only asserts that a miss takes at least 50 ms. It does not compare hit and miss, and malformed input (400) skips the floor, which is harmless since it reveals nothing about existence.\n- `Onboarding.tsx:136` still has a \"\u2190\" text arrow; it is outside the listed emoji scope but could use the `back` icon.\n- The desktop UI2 test is screenshots only; the functional flows run at phone width.\n- \u00a75.6.7 puts device, time and assertion id in the badge detail sheet; the sheet currently shows only the three-state legend.\n- The unread dot uses `client_ts` and `localStorage`, so it is cosmetic only.",
+        "verdict": "approve"
+      },
+      "last_summary": "UI2 is built and all three verify commands pass: `make test-web-ui` (20/20), `make test-web-messaging` (9 and 10 tests, no failures) and `make test-web` (9 and 38, no failures). Users can now start a chat or add a friend using only the other person's phone number or @username.\n\n**Server**\n- New `GET /v1/users/lookup?handle=` finds a user by exact phone number (E.164) or exact `@username` only, and requires a signed-in session.\n  - Unknown, partial and blocked handles get the same 404, and blocks count in either direction.\n  - It allows 30 lookups per hour per user and always takes at least 60 ms, so hits and misses can't be told apart by timing.\n- `GET /v1/users/{id}` is hidden across blocks in the same way.\n- New `GET/PATCH /v1/me` lets users change their display name.\n- The dev tool `pulse-devprimary` gained `friend-request`, `friend-accept` and `post` commands for the tests.\n- `TestUserLookup` covers the negative cases. It sits in the graph package, which `make test-social` already runs, so I didn't add a separate target. When I last ran it alone it passed, but I didn't re-run it in this session.\n\n**Web**\n- **Chats:** the conversation list shows avatar, name, last-message preview, time and an unread dot. A \"New chat\" sheet takes a phone number or username and opens the conversation.\n- **Conversation view:** mine-right/theirs-left bubbles grouped by day, timestamps, and a composer pinned to the bottom. Each message shows a shield, link or warning icon plus text (not colour alone), with an info sheet explaining each state.\n- **Quick-send:** the browser composer always prompts for every message, because browser passkeys can't start a quick-send (grace) chain. The quick-send indicator therefore only appears for incoming chains from the other person.\n- **Friends:** friend list, incoming and outgoing requests with accept/decline, add by phone or username, and follow/unfollow. The feed shows friends' and followed people's posts.\n- **Settings:** display name, devices with status chips, quick-send settings, verified activity, sign out / forget this browser, and a light/dark theme toggle.\n- **UI1 review fixes:** emoji icons are replaced by one SVG line-icon set; Like, Comment and Edit each stay on one line with their count at 390px; avatar initials come from the person's name, never from \"You\".\n- Existing test hooks are kept; `ui.test.mjs` and `messaging.test.mjs` were updated to start chats through the new sheet.\n\n**Tests and docs**\n- The new `web/e2e/ui2.test.mjs` runs at phone (390x844) and desktop widths and saves screenshots to `web/e2e/screenshots/` (gitignored, so they won't be committed). `make test-web-ui` now runs it along with `ui.test.mjs`.\n- `README.md` and a new UI2 section in `docs/DEVIATIONS.md` record the lookup endpoint and its limits, `/v1/me`, the always-prompt browser composer, and the new dev commands.",
+      "last_verify": " 6 - a transient ledger fetch failure is retried, not reported as a verification failure\n  ---\n  duration_ms: 6084.07041\n  type: 'test'\n  ...\n# Subtest: UV=false blocks message send from the web; the draft is kept and nothing is submitted\nok 7 - UV=false blocks message send from the web; the draft is kept and nothing is submitted\n  ---\n  duration_ms: 1806.057022\n  type: 'test'\n  ...\n# Subtest: an invalid forwarded message is dropped, reported and never rendered\nok 8 - an invalid forwarded message is dropped, reported and never rendered\n  ---\n  duration_ms: 2970.562175\n  type: 'test'\n  ...\n# Subtest: default scope: Off signed for all chats binds every chat locally, even one the server reported as 60/5 just before\nok 9 - default scope: Off signed for all chats binds every chat locally, even one the server reported as 60/5 just before\n  ---\n  duration_ms: 12232.493566\n  type: 'test'\n  ...\n# demo-peer: accepted conversation cnv_01M8GFNFKZF63AAZTCHFETJHXN from usr_01M8GFKZPCFHCS89MVX7972148\n# demo-peer: replied in cnv_01M8GFNFKZF63AAZTCHFETJHXN\n# Subtest: make demo-peer: a web user exchanges verified messages with the demo peer\nok 10 - make demo-peer: a web user exchanges verified messages with the demo peer\n  ---\n  duration_ms: 9877.931686\n  type: 'test'\n  ...\n# make[1]: *** [Makefile:232: demo-peer] Terminated\n1..10\n# tests 10\n# suites 0\n# pass 10\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 54740.435725\n\n\n$ make test-web-ui\nexit 0 (64s)\nscripts/build-wasm.sh\nwasm: built crates/pulse-wasm/pkg-node and web/pkg\ncd web && npx tsc -p tsconfig.app.json\nPULSE_RUN_BUILD_ONLY=1 scripts/run.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\n[pulse] building BAV, simulator, pulsed, pulse-devprimary, WASM and web deps\ncd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/ui.test.mjs e2e/ui2.test.mjs\nTAP version 13\n# Subtest: onboarding: start over from the code step returns to the phone-number step\nok 1 - onboarding: start over from the code step returns to the phone-number step\n  ---\n  duration_ms: 13097.240538\n  type: 'test'\n  ...\n# Subtest: onboarding: guided flow to sign-in, with screenshots of every step\nok 2 - onboarding: guided flow to sign-in, with screenshots of every step\n  ---\n  duration_ms: 1910.549759\n  type: 'test'\n  ...\n# Subtest: dev outbox renders at phone width\nok 3 - dev outbox renders at phone width\n  ---\n  duration_ms: 922.772697\n  type: 'test'\n  ...\n# Subtest: after sign-in the app lands on Chats\nok 4 - after sign-in the app lands on Chats\n  ---\n  duration_ms: 3.129806\n  type: 'test'\n  ...\n# Subtest: phone: every tab reaches every other tab, and Back works\nok 5 - phone: every tab reaches every other tab, and Back works\n  ---\n  duration_ms: 1254.379053\n  type: 'test'\n  ...\n# Subtest: phone: nav is visible and screenshots of each screen\nok 6 - phone: nav is visible and screenshots of each screen\n  ---\n  duration_ms: 2379.474772\n  type: 'test'\n  ...\n# Subtest: desktop: every tab reaches every other tab, and Back works\nok 7 - desktop: every tab reaches every other tab, and Back works\n  ---\n  duration_ms: 1212.627269\n  type: 'test'\n  ...\n# Subtest: desktop: nav is visible and screenshots of each screen\nok 8 - desktop: nav is visible and screenshots of each screen\n  ---\n  duration_ms: 2432.683978\n  type: 'test'\n  ...\n# Subtest: phone: feed with a post, a comment and the edit form\nok 9 - phone: feed with a post, a comment and the edit form\n  ---\n  duration_ms: 1650.615571\n  type: 'test'\n  ...\n# Subtest: phone: conversation deep link opens the chat and Back returns to the list\nok 10 - phone: conversation deep link opens the chat and Back returns to the list\n  ---\n  duration_ms: 1055.941218\n  type: 'test'\n  ...\n# Subtest: deep links and the legacy route resolve\nok 11 - deep links and the legacy route resolve\n  ---\n  duration_ms: 15.795742\n  type: 'test'\n  ...\n# Subtest: a cancelled biometric prompt keeps the feed draft\nok 12 - a cancelled biometric prompt keeps the feed draft\n  ---\n  duration_ms: 249.237751\n  type: 'test'\n  ...\n# Subtest: lookup: exact phone and @username only; unknown and partial find nothing\nok 13 - lookup: exact phone and @username only; unknown and partial find nothing\n  ---\n  duration_ms: 19445.881715\n  type: 'test'\n  ...\n# Subtest: phone: empty chats, the New chat sheet, unknown number shows an error\nok 14 - phone: empty chats, the New chat sheet, unknown number shows an error\n  ---\n  duration_ms: 763.0534\n  type: 'test'\n  ...\n# Subtest: phone: start a chat by phone number and exchange verified messages with a simulator\nok 15 - phone: start a chat by phone number and exchange verified messages with a simulator\n  ---\n  duration_ms: 3245.858743\n  type: 'test'\n  ...\n# Subtest: phone: chat list shows name, preview, time and unread dot\nok 16 - phone: chat list shows name, preview, time and unread dot\n  ---\n  duration_ms: 700.381037\n  type: 'test'\n  ...\n# Subtest: phone: add a friend by @username, accept an incoming request, follow\nok 17 - phone: add a friend by @username, accept an incoming request, follow\n  ---\n  duration_ms: 5875.585329\n  type: 'test'\n  ...\n# Subtest: phone: the friend's post shows in the feed; actions stay on one line\nok 18 - phone: the friend's post shows in the feed; actions stay on one line\n  ---\n  duration_ms: 1316.157594\n  type: 'test'\n  ...\n# Subtest: phone: settings \u2014 profile name, devices with status chips, theme toggle\nok 19 - phone: settings \u2014 profile name, devices with status chips, theme toggle\n  ---\n  duration_ms: 825.688255\n  type: 'test'\n  ...\n# Subtest: desktop: screenshots of chats, conversation, friends and settings\nok 20 - desktop: screenshots of chats, conversation, friends and settings\n  ---\n  duration_ms: 1751.110418\n  type: 'test'\n  ...\n1..20\n# tests 20\n# suites 0\n# pass 20\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 60786.021519\n",
+      "models": {
+        "1": "claude-opus-5.5"
+      },
+      "spend_usd": 4.285308,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 133.3989,
+    "implementer": 136.793454,
     "planner": 5.460783,
-    "reviewer": 57.648225
+    "reviewer": 58.538979
   },
-  "spend_usd": 196.507911,
+  "spend_usd": 200.793219,
   "version": 1
 }

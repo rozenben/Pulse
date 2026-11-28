@@ -9,6 +9,11 @@ import { clearAll } from "../core/idb.js";
 import { Onboarding, Outbox } from "./Onboarding.js";
 import { Button, EmptyState } from "./components.js";
 import { Route, parseRoute, TABS } from "./route.js";
+import { Icon } from "./icons.js";
+import { Friends } from "./Friends.js";
+import { applyTheme } from "./theme.js";
+
+applyTheme();
 
 let inbox: Inbox | undefined;
 
@@ -29,14 +34,6 @@ export async function forgetBrowser(): Promise<void> {
   await clearAll();
   location.hash = "";
   location.reload();
-}
-
-function Friends() {
-  return (
-    <div data-testid="screen-friends">
-      <EmptyState icon="👥" title="Friends">Find people and manage friend requests here. Coming soon.</EmptyState>
-    </div>
-  );
 }
 
 export function App() {
@@ -64,7 +61,7 @@ export function App() {
         <a className="brandmark" href="#/chats"><span className="dot">P</span>Pulse</a>
         {TABS.map((t) => (
           <a key={t.name} className="tab" href={`#/${t.name}`} data-testid={t.testid} aria-current={active === t.name ? "page" : undefined}>
-            <span className="ic" aria-hidden="true">{t.icon}</span>
+            <span className="ic" aria-hidden="true"><Icon name={t.icon} size={22} /></span>
             <span>{t.label}</span>
           </a>
         ))}
@@ -72,7 +69,7 @@ export function App() {
       <div className="main">
         <header className="appbar">
           {active === "chats" && route.conversation ? (
-            <Button variant="ghost" size="sm" data-testid="back" aria-label="Back to chats" onClick={() => (location.hash = "#/chats")}>←</Button>
+            <Button variant="ghost" size="sm" data-testid="back" aria-label="Back to chats" onClick={() => (location.hash = "#/chats")}><Icon name="back" /></Button>
           ) : (
             <span className="brandmark"><span className="dot">P</span></span>
           )}
@@ -88,7 +85,7 @@ export function App() {
           ) : active === "settings" ? (
             <Settings onForget={forgetBrowser} />
           ) : (
-            <EmptyState icon="🧭" title="Page not found">
+            <EmptyState icon="compass" title="Page not found">
               <a href="#/chats">Go to Chats</a>
             </EmptyState>
           )}

@@ -2,10 +2,10 @@
 export type Route = { name: string; conversation?: string };
 
 export const TABS = [
-  { name: "chats", label: "Chats", icon: "💬", testid: "nav-chat" },
-  { name: "feed", label: "Feed", icon: "📰", testid: "nav-feed" },
-  { name: "friends", label: "Friends", icon: "👥", testid: "nav-friends" },
-  { name: "settings", label: "Settings", icon: "⚙️", testid: "nav-settings" },
+  { name: "chats", label: "Chats", icon: "chat", testid: "nav-chat" },
+  { name: "feed", label: "Feed", icon: "feed", testid: "nav-feed" },
+  { name: "friends", label: "Friends", icon: "friends", testid: "nav-friends" },
+  { name: "settings", label: "Settings", icon: "settings", testid: "nav-settings" },
 ] as const;
 
 export function parseRoute(hash: string): Route {

@@ -7,7 +7,15 @@ import { PromptCancelled, signAssertion } from "../core/gated.js";
 import * as m from "../core/messaging.js";
 import { loadState } from "../core/state.js";
 import { jcsHash } from "../core/wasm.js";
-import { Badge } from "./Badge.js";
+import { Badge, BadgeLegend } from "./Badge.js";
+import { Button, Card } from "./components.js";
+import { Icon } from "./icons.js";
+import { nameOf, usePerson, forgetProfile } from "./people.js";
+import { getTheme, setTheme, Theme } from "./theme.js";
+
+const TONE: Record<string, string> = {
+  ACTIVE: "success", PROBATION: "brand", PENDING: "warn", HOLD: "warn", FROZEN: "danger", INVALIDATED: "danger", REVOKED: "danger",
+};
 
 function errText(e: unknown): string {
   if (e instanceof ApiError) return e.code;
@@ -50,18 +58,34 @@ function Devices() {
   return (
     <section>
       <h3>Devices</h3>
-      <ul data-testid="devices">
-        {devs.map((d) => (
-          <li key={d.id} data-testid="device" data-device-id={d.id} data-status={d.status ?? ""}>
-            {d.name ?? d.platform} · {d.role} · {d.status ?? (d.revoked ? "REVOKED" : "")}
-            {d.current ? " (this browser)" : ""}
-            {(d.status === "PENDING" || d.status === "HOLD") && (
-              <button data-testid="veto" onClick={() => veto(d)}>
-                ⚠ This wasn't me — veto
-              </button>
-            )}
-          </li>
-        ))}
+      <ul data-testid="devices" className="settings-list">
+        {devs.map((d) => {
+          const st = d.status ?? (d.revoked ? "REVOKED" : "");
+          return (
+            <li key={d.id} className="person-row" data-testid="device" data-device-id={d.id} data-status={d.status ?? ""}>
+              <span className="dev-ic"><Icon name="device" size={20} /></span>
+              <div className="grow person-name">
+                <div className="conv-name">
+                  {d.name ?? d.platform}
+                  {d.current ? " (this browser)" : ""}
+                </div>
+                <div className="xs muted">
+                  {d.platform} · {d.role ?? d.kind}
+                </div>
+              </div>
+              {st && (
+                <span className={`badge ${TONE[st] ?? ""}`} data-testid="device-status">
+                  {st}
+                </span>
+              )}
+              {(d.status === "PENDING" || d.status === "HOLD") && (
+                <button className="btn sm danger" data-testid="veto" onClick={() => veto(d)}>
+                  <Icon name="warning" size={14} /> This wasn't me — veto
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {msg && <p data-testid="devices-msg">{msg}</p>}
     </section>
@@ -95,9 +119,7 @@ function QuickSend() {
         <select data-testid="qs-scope" value={scope} onChange={(e) => setScope(e.target.value)}>
           <option value="default">All chats (default)</option>
           {convs.map((c) => (
-            <option key={c.conversation_id} value={c.conversation_id}>
-              {c.conversation_id}
-            </option>
+            <ScopeOption key={c.conversation_id} c={c} />
           ))}
         </select>
       </label>
@@ -141,11 +163,15 @@ function Activity() {
           </li>
         ))}
       </ul>
+      <details className="small">
+        <summary>What do the icons mean?</summary>
+        <BadgeLegend />
+      </details>
       <h3>Dropped (failed verification)</h3>
       <ul data-testid="reports">
         {reports.map((r) => (
           <li key={r.message_id} data-testid="report">
-            ✖ {r.code} · {r.message_id}
+            <Icon name="x" size={14} /> {r.code} · {r.message_id}
           </li>
         ))}
       </ul>
@@ -153,18 +179,93 @@ function Activity() {
   );
 }
 
+function ScopeOption({ c }: { c: m.Conversation }) {
+  const me = loadState().userId;
+  const p = usePerson(c.members.find((x) => x.user_id !== me)?.user_id);
+  return <option value={c.conversation_id}>Chat with {nameOf(p, c.conversation_id)}</option>;
+}
+
+function Profile() {
+  const [me, setMe] = useState<{ username: string; display_name: string; phone?: string } | null>(null);
+  const [name, setName] = useState("");
+  const [msg, setMsg] = useState<string>();
+  useEffect(() => void api("GET", "/v1/me").then((r) => (setMe(r), setName(r.display_name)), (e) => setMsg(errText(e))), []);
+  return (
+    <section>
+      <h3>Profile</h3>
+      <form
+        className="stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            const r = await api("PATCH", "/v1/me", { display_name: name });
+            forgetProfile(loadState().userId!);
+            setMe((x) => x && { ...x, display_name: r.display_name });
+            setMsg("Saved");
+          } catch (err) {
+            setMsg(errText(err));
+          }
+        }}
+      >
+        {me && (
+          <p className="small muted" data-testid="profile-handle">
+            @{me.username}
+            {me.phone ? ` · ${me.phone}` : ""}
+          </p>
+        )}
+        <label className="field" htmlFor="display-name">Display name</label>
+        <div className="row">
+          <input id="display-name" className="grow" data-testid="profile-name" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
+          <Button size="sm" data-testid="profile-save" disabled={!name.trim() || name === me?.display_name}>Save</Button>
+        </div>
+        {msg && <p className="xs muted" data-testid="profile-msg">{msg}</p>}
+      </form>
+    </section>
+  );
+}
+
+function Appearance() {
+  const [t, setT] = useState<Theme>(getTheme());
+  return (
+    <section>
+      <h3>Appearance</h3>
+      <div className="segmented" role="radiogroup" aria-label="Theme">
+        {(["system", "light", "dark"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={t === v}
+            data-testid={`theme-${v}`}
+            className={t === v ? "on" : ""}
+            onClick={() => (setTheme(v), setT(v))}
+          >
+            {v === "light" ? <Icon name="sun" size={16} /> : v === "dark" ? <Icon name="moon" size={16} /> : <Icon name="device" size={16} />}
+            {v === "system" ? "System" : v === "light" ? "Light" : "Dark"}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function Settings({ onForget }: { onForget?: () => void }) {
   return (
-    <section data-testid="settings" className="card">
-      <h2>Security</h2>
-      <Devices />
-      <QuickSend />
-      <Activity />
+    <div data-testid="settings" className="settings">
+      <Card><Profile /></Card>
+      <Card><Devices /></Card>
+      <Card><QuickSend /></Card>
+      <Card><Activity /></Card>
+      <Card><Appearance /></Card>
       {onForget && (
-        <p style={{ marginTop: "var(--s-5)" }}>
-          <button className="btn danger" data-testid="reset" onClick={onForget}>Forget this browser</button>
-        </p>
+        <Card>
+          <h3>Sign out</h3>
+          <p className="small muted">Signs this browser out and deletes its passkey link, keys and local message history.</p>
+          <button className="btn danger" data-testid="reset" onClick={onForget}>
+            <Icon name="logout" size={16} /> Sign out &amp; forget this browser
+          </button>
+        </Card>
       )}
-    </section>
+    </div>
   );
 }

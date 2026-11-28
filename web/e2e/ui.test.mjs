@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { WEB, startStack, stopStack, newPrimary, newBrowser, latestOtp, gotoFeed } from "./harness.mjs";
+import { WEB, startStack, stopStack, newPrimary, newBrowser, latestOtp, gotoFeed, startChat } from "./harness.mjs";
 
 const SHOTS = join(dirname(fileURLToPath(import.meta.url)), "screenshots");
 mkdirSync(SHOTS, { recursive: true });
@@ -152,11 +152,7 @@ test("phone: feed with a post, a comment and the edit form", async () => {
 });
 
 test("phone: conversation deep link opens the chat and Back returns to the list", async () => {
-  await page.getByTestId("nav-chat").click();
-  await page.getByTestId("peer-id").fill(peer.user_id);
-  await page.getByTestId("start-chat").click();
-  await page.getByTestId("conv").first().waitFor();
-  const conv = await page.getByTestId("conv").first().getAttribute("data-conversation-id");
+  const conv = await startChat(page, peer.phone);
   await peer.cli("accept", "--conversation", conv);
   await page.getByTestId("nav-feed").click();
   await page.getByTestId("screen-feed").waitFor();

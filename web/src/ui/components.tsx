@@ -1,5 +1,6 @@
 // Reusable design-system components. Styling lives in styles.css tokens.
 import { ReactNode, useEffect } from "react";
+import { Icon, IconName } from "./icons.js";
 
 type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "ghost" | "danger";
@@ -32,7 +33,7 @@ function hashOf(s: string): number {
 }
 /** Initials avatar with a stable token colour derived from the id. */
 export function Avatar({ name, id, size = 40 }: { name: string; id?: string; size?: number }) {
-  const clean = name.replace(/^(usr|cred|dev)_/, "");
+  const clean = name.replace(/^@/, "").replace(/^(usr|cred|dev)_/, "");
   const parts = clean.split(/[\s._-]+/).filter(Boolean);
   const initials = (parts.length > 1 ? parts[0][0] + parts[1][0] : clean.slice(0, 2)) || "?";
   const n = (hashOf(id ?? name) % 6) + 1;
@@ -78,10 +79,10 @@ export function Toast({ msg, onDone }: { msg: string | null; onDone: () => void 
   return msg ? <div className="toast" role="status" data-testid="toast">{msg}</div> : null;
 }
 
-export function EmptyState({ icon, title, children }: { icon: string; title: string; children?: ReactNode }) {
+export function EmptyState({ icon, title, children }: { icon: IconName; title: string; children?: ReactNode }) {
   return (
     <div className="empty" data-testid="empty">
-      <div className="icon" aria-hidden="true">{icon}</div>
+      <div className="icon" aria-hidden="true"><Icon name={icon} size={40} /></div>
       <h3>{title}</h3>
       {children && <div className="small">{children}</div>}
     </div>
@@ -92,7 +93,7 @@ export function EmptyState({ icon, title, children }: { icon: string; title: str
 export function BiometricPrompt({ testid }: { testid: string }) {
   return (
     <div className="biometric" data-testid={testid} role="status">
-      <span className="fp" aria-hidden="true">👆</span>
+      <span className="fp" aria-hidden="true"><Icon name="fingerprint" size={22} /></span>
       <span>Confirm with your fingerprint or face to continue…</span>
     </div>
   );

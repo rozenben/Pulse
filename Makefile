@@ -216,7 +216,7 @@ test-web: web/node_modules build-wasm ## Web client unit tests + Playwright e2e 
 test-web-ui: web/node_modules build-wasm ## UI1: shell navigation, Back, default route, screenshots (Playwright)
 	cd web && npx tsc -p tsconfig.app.json
 	PULSE_RUN_BUILD_ONLY=1 scripts/run.sh
-	cd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/ui.test.mjs
+	cd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/ui.test.mjs e2e/ui2.test.mjs
 
 test-web-messaging: web/node_modules build-wasm ## M24: web chat, badges, settings vs simulator peers (Playwright)
 	cd web && npm test --silent

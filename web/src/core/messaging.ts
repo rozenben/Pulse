@@ -138,6 +138,34 @@ export const localPolicy = (conversationId: string): Promise<LocalPolicy> => pol
 /** Signed records and server-synced overlays (settings page, tests). */
 export const policyRecords = () => pol.policyRecords(db);
 
+/** An incoming quick-send chain that is still live (recipient chip, §5.6.7). */
+export interface LiveChain {
+  anchor_assertion_id: string;
+  sender_user_id: string;
+  expires_at: number;
+  y_max: number;
+  used: number;
+}
+
+/**
+ * Live incoming chains for a chat, derived only from verified anchor grants
+ * stored by this browser (never a server claim).
+ */
+export async function liveChains(conversationId: string, now = Date.now()): Promise<LiveChain[]> {
+  const out: LiveChain[] = [];
+  for (const c of await db.list<ChainRec>("chain:")) {
+    if (c.ended_reason || c.conversation_id !== conversationId) continue;
+    const g = (c.grant ?? {}) as { x_s?: number; y_max?: number };
+    const xs = Number(g.x_s ?? 0), y = Number(g.y_max ?? 0);
+    const expires = c.anchor_client_ts + xs * 1000;
+    const used = c.next_index - 1;
+    if (xs > 0 && expires > now && used < y) {
+      out.push({ anchor_assertion_id: c.anchor_assertion_id, sender_user_id: c.sender_user_id, expires_at: expires, y_max: y, used });
+    }
+  }
+  return out;
+}
+
 /** Mark local grace chains ended (all chats when `conversationId` is null). */
 async function endLocalChains(conversationId: string | null, reason: string): Promise<void> {
   const chains = await db.list<ChainRec>("chain:");

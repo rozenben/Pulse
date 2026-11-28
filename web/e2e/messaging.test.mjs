@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ROOT, API, startStack, stopStack, newPrimary, newBrowser, enroll, pageApi, devEnv } from "./harness.mjs";
+import { ROOT, API, startStack, stopStack, newPrimary, newBrowser, enroll, pageApi, devEnv, startChat } from "./harness.mjs";
 
 let primary, peer, b, page, conv;
 let tamper = false;
@@ -90,11 +90,7 @@ async function peerReceives(text, timeout = 20_000) {
 }
 
 test("web and simulator exchange messages; each side shows verified only after local verification", async () => {
-  await page.getByTestId("nav-chat").click();
-  await page.getByTestId("peer-id").fill(peer.user_id);
-  await page.getByTestId("start-chat").click();
-  await page.getByTestId("conv").first().waitFor();
-  conv = await page.getByTestId("conv").first().getAttribute("data-conversation-id");
+  conv = await startChat(page, peer.user_id);
   await peer.cli("accept", "--conversation", conv);
   await openChat();
 
@@ -126,8 +122,8 @@ test("grace messages from the simulator render with the grace badge, linked to t
   assert.equal(await g.getAttribute("data-badge"), "grace");
   assert.match(await g.getAttribute("aria-label"), /grace, linked to verified message$/);
   assert.equal(await g.getByTestId("badge-text").textContent(), "Grace · linked to verified message");
-  assert.equal(await g.getByTestId("badge-glyph").textContent(), "🔗");
-  assert.ok(!(await g.textContent()).includes("🛡"), "never a shield on grace");
+  assert.equal(await g.getByTestId("badge-glyph").getAttribute("data-glyph"), "link");
+  assert.equal(await g.locator('[data-icon="shield"]').count(), 0, "never a shield on grace");
   // The chain-link points at the verified anchor.
   const href = await g.getByTestId("anchor-link").getAttribute("href");
   const anchor = page.locator(href);
@@ -136,9 +132,9 @@ test("grace messages from the simulator render with the grace badge, linked to t
 
   // Badge states differ by text and glyph, not colour only.
   const v = bubble("anchor msg");
-  assert.equal(await v.getByTestId("badge-glyph").textContent(), "🛡");
+  assert.equal(await v.getByTestId("badge-glyph").getAttribute("data-glyph"), "shield");
   assert.equal(await v.getByTestId("badge-text").textContent(), "Biometrically verified");
-  assert.notEqual(await v.getByTestId("badge-glyph").textContent(), await g.getByTestId("badge-glyph").textContent());
+  assert.notEqual(await v.getByTestId("badge-glyph").getAttribute("data-glyph"), await g.getByTestId("badge-glyph").getAttribute("data-glyph"));
   assert.notEqual(await v.getByTestId("badge-text").textContent(), await g.getByTestId("badge-text").textContent());
 });
 
@@ -365,11 +361,7 @@ test("default scope: Off signed for all chats binds every chat locally, even one
   };
   try {
     await enroll(p2, primary2);
-    await p2.getByTestId("nav-chat").click();
-    await p2.getByTestId("peer-id").fill(peer.user_id);
-    await p2.getByTestId("start-chat").click();
-    await p2.getByTestId("conv").first().waitFor();
-    const conv2 = await p2.getByTestId("conv").first().getAttribute("data-conversation-id");
+    const conv2 = await startChat(p2, peer.user_id);
     assert.notEqual(conv2, conv);
     await peer.cli("accept", "--conversation", conv2);
     const open2 = async () => {
@@ -461,15 +453,9 @@ test("make demo-peer: a web user exchanges verified messages with the demo peer"
     const first = await createInterface({ input: dp.stdout })[Symbol.asyncIterator]().next();
     const { user_id } = JSON.parse(first.value);
     assert.match(user_id, /^usr_/);
-    await page.getByTestId("nav-chat").click();
-    await page.getByTestId("peer-id").fill(user_id);
-    await page.getByTestId("start-chat").click();
-    const c = page.locator(`[data-testid="conv"][data-peer="${user_id}"]`);
-    await c.waitFor();
-    await c.getByTestId("open-conv").click();
-    await page.getByTestId("chat").waitFor();
+    await startChat(page, user_id);
     // The peer accepts the request; the first send needs an accepted chat.
-    await c.locator("text=(request sent)").waitFor({ state: "detached", timeout: 30_000 });
+    await page.getByTestId("chat-request").waitFor({ state: "detached", timeout: 30_000 });
     await webSend("hi demo peer");
     await bubble("hi demo peer").waitFor({ timeout: 20_000 });
     const reply = bubble("echo: hi demo peer");

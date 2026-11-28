@@ -67,6 +67,9 @@ func main() {
 	from := fs.String("from", "", "serve: only accept conversations from this user id")
 	quick := fs.Bool("quick", false, "serve: reply with quick-send (anchor + grace)")
 	once := fs.Bool("once", false, "serve: one pass then exit")
+	user := fs.String("user", "", "friend-request/friend-accept: the other user's usr_ id")
+	text := fs.String("text", "", "post: text")
+	audience := fs.String("audience", "FRIENDS", "post: audience (PUBLIC, FRIENDS, ...)")
 	var rest []string
 	if os.Args[1] == "client" {
 		// client [flags] -- <pulse-client args>
@@ -110,6 +113,17 @@ func main() {
 		err = c.load()
 		if err == nil {
 			_, err = c.do("POST", "/v1/conversations/"+*conv+"/accept", map[string]any{}, c.st.AT, 200)
+		}
+	case "friend-request", "friend-accept", "post":
+		if err = c.load(); err == nil {
+			switch os.Args[1] {
+			case "friend-request":
+				_, err = c.friendRequest(*user)
+			case "friend-accept":
+				_, err = c.friendAccept(*user)
+			default:
+				_, err = c.post(*text, *audience)
+			}
 		}
 	case "client":
 		if err = c.load(); err == nil {

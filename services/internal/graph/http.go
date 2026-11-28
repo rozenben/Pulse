@@ -33,6 +33,7 @@ func (s *Service) Mount(mux *http.ServeMux, gw *gateway.Gateway) {
 	gw.HandleRead(mux, "GET /v1/blocks", s.httpBlocks)
 	gw.HandleRead(mux, "POST /v1/groups", s.httpCreateGroup)
 	gw.HandleRead(mux, "POST /v1/pages", s.httpCreatePage)
+	s.MountUsers(mux, gw)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, err error) {

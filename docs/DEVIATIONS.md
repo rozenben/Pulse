@@ -582,3 +582,9 @@ The design refuses backup-eligible (synced) WebAuthn credentials: a signing key 
 ## Web UI shell (UI1)
 
 The web client opens on Chats after sign-in. "Start chat" creates the conversation and leaves it in the list rather than opening it, so the list stays the single entry point (the e2e suites rely on it); opening a chat is a deep link `#/chats/<conversation_id>`. The Friends tab is a placeholder until UI2. Error messages show a plain-language sentence plus the stable server `code`.
+
+## Web UI II (UI2)
+- `GET /v1/users/lookup?handle=` is not named in DESIGN. It does exact matches only (E.164 phone or `@username`), needs a full session, is limited to 30 per hour per user, and has a 60 ms response floor so hits and misses cannot be told apart by timing. Unknown, partial, malformed-but-valid and blocked handles (blocks in either direction) all return the same 404 `NOT_FOUND`. `GET /v1/users/{id}` is hidden across blocks the same way.
+- `GET/PATCH /v1/me` is used to edit the display name. It is a session-only profile edit (§2.3).
+- The web composer is always in the Strict (prompt every message) state, because WebAuthn credentials cannot anchor grace (D-15). The quick-send chip appears only for incoming grace chains.
+- `pulse-devprimary` gained `friend-request`, `friend-accept` and `post` (dev/test tooling only).

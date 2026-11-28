@@ -1,28 +1,125 @@
-// 1:1 chat (§7, §5.6.7). Only messages that passed local verification are
-// rendered; dropped ones exist only as reports (Settings).
+// Chats (§7, §5.6.7): conversation list, "New chat" by phone or @username,
+// and the conversation view. Only messages that passed local verification
+// are rendered; dropped ones exist only as reports (Settings).
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "../core/api.js";
 import { PromptCancelled } from "../core/gated.js";
 import * as m from "../core/messaging.js";
 import { loadState } from "../core/state.js";
-import { Badge, ariaSuffix } from "./Badge.js";
-import { Avatar, EmptyState } from "./components.js";
+import { Avatar, Button, EmptyState, Sheet, friendlyError } from "./components.js";
+import { Icon } from "./icons.js";
+import { lookup, nameOf, usePerson } from "./people.js";
+import { Conversation } from "./Conversation.js";
 
-function errText(e: unknown): string {
+export function errText(e: unknown): string {
   if (e instanceof ApiError) return e.code;
   if (e instanceof PromptCancelled) return "Biometric verification cancelled — message not sent";
   return String((e as Error)?.message ?? e);
 }
 
+const READ_KEY = "pulse.read.";
+const lastRead = (c: string) => Number(localStorage.getItem(READ_KEY + c) ?? 0);
+
+export function clock(ts: number): string {
+  return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+function listTime(ts: number): string {
+  const d = new Date(ts);
+  return d.toDateString() === new Date().toDateString() ? clock(ts) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+const peerOf = (c: m.Conversation, me?: string) => c.members.find((x) => x.user_id !== me)?.user_id ?? "?";
+
+function ConvRow({ c, me, last, onSelect, reload }: { c: m.Conversation; me?: string; last?: m.ChatMessage; onSelect: (id: string) => void; reload: () => void }) {
+  const pid = peerOf(c, me);
+  const person = usePerson(pid);
+  const name = nameOf(person, "Unknown");
+  const unread = !!last && last.dir === "in" && last.client_ts > lastRead(c.conversation_id);
+  const preview = last ? (
+    <>
+      <Icon name={last.badge === "grace" ? "link" : "shield"} size={12} />
+      <span className="sr-only">{last.badge === "grace" ? "grace:" : "verified:"}</span> {last.dir === "out" ? "You: " : ""}
+      {last.text}
+    </>
+  ) : !c.accepted ? (c.created_by === me ? "Request sent — waiting for them to accept" : "Wants to chat with you") : "No messages yet";
+  return (
+    <li className="conv-row" data-testid="conv" data-conversation-id={c.conversation_id} data-peer={pid} data-unread={unread ? "1" : "0"}>
+      <button className="list-item conv-open" data-testid="open-conv" onClick={() => onSelect(c.conversation_id)}>
+        <Avatar name={person ? person.display_name || person.username : "?"} id={pid} size={48} />
+        <span className="conv-body">
+          <span className="conv-top">
+            <span className="conv-name" data-testid="conv-name">{name}</span>
+            {last && <span className="conv-time xs">{listTime(last.client_ts)}</span>}
+          </span>
+          <span className="conv-bottom">
+            <span className="conv-preview small" data-testid="conv-preview">{preview}</span>
+            {unread && <span className="unread-dot" data-testid="unread" aria-label="unread" />}
+          </span>
+        </span>
+      </button>
+      {!c.accepted && c.created_by !== me && (
+        <Button size="sm" data-testid="accept-conv" onClick={() => m.acceptConversation(c.conversation_id).then(reload)}>
+          Accept
+        </Button>
+      )}
+    </li>
+  );
+}
+
+function NewChat({ open, onClose, onStarted }: { open: boolean; onClose: () => void; onStarted: (id: string) => void }) {
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const go = async () => {
+    if (!q.trim()) return;
+    setBusy(true);
+    setErr(undefined);
+    try {
+      const p = await lookup(q);
+      const id = await m.startDirect(p.user_id);
+      setQ("");
+      onStarted(id);
+    } catch (e) {
+      setErr((e as ApiError)?.code === "NOT_FOUND" ? "No one on Pulse has that phone number or username." : friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title="New chat">
+      <form
+        className="stack"
+        data-testid="new-chat-sheet"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void go();
+        }}
+      >
+        <p className="small muted">Enter their phone number (with country code) or @username. Only exact matches are found.</p>
+        <input
+          data-testid="peer-id"
+          aria-label="Phone number or username"
+          placeholder="+1 555 123 4567 or @username"
+          autoFocus
+          autoCapitalize="none"
+          autoCorrect="off"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        {err && <p role="alert" className="notice error" data-testid="new-chat-error">{err}</p>}
+        <Button block data-testid="start-chat" disabled={busy || !q.trim()}>
+          <Icon name="chat" /> Start chat
+        </Button>
+      </form>
+    </Sheet>
+  );
+}
+
 export function Chat({ sel, onSelect }: { sel?: string; onSelect: (id: string) => void }) {
   const me = loadState().userId;
-  const [convs, setConvs] = useState<m.Conversation[]>([]);
-  const [msgs, setMsgs] = useState<m.ChatMessage[]>([]);
-  const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState<string | undefined>();
-  const [peer, setPeer] = useState("");
+  const [convs, setConvs] = useState<m.Conversation[] | null>(null);
+  const [all, setAll] = useState<m.ChatMessage[]>([]);
   const [err, setErr] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
+  const [sheet, setSheet] = useState(false);
 
   const reload = useCallback(async () => {
     try {
@@ -30,8 +127,8 @@ export function Chat({ sel, onSelect }: { sel?: string; onSelect: (id: string) =
     } catch (e) {
       setErr(errText(e));
     }
-    if (sel) setMsgs(await m.messages(sel));
-  }, [sel]);
+    setAll(await m.allMessages());
+  }, []);
 
   useEffect(() => {
     void reload();
@@ -44,100 +141,43 @@ export function Chat({ sel, onSelect }: { sel?: string; onSelect: (id: string) =
     };
   }, [reload]);
 
-  // Opening a chat reads the server's view of the user's own policy for it.
-  // The read can only tighten this browser's copy (see core/messaging.ts).
-  useEffect(() => {
-    if (sel) void m.graceInfo(sel).catch(() => undefined);
-  }, [sel]);
-
-  const send = async () => {
-    if (!sel || !draft.trim()) return;
-    setBusy(true);
-    setErr(undefined);
-    try {
-      await m.sendText(sel, draft);
-      setDraft("");
-      setPending(undefined);
-    } catch (e) {
-      // The draft is kept; nothing left this browser without a signature.
-      setPending(draft);
-      setErr(errText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const peerOf = (c: m.Conversation) => c.members.find((x) => x.user_id !== me)?.user_id ?? "?";
+  const lastOf = (id: string) =>
+    all.filter((x) => x.conversation_id === id).reduce<m.ChatMessage | undefined>((a, b) => (!a || b.client_ts >= a.client_ts ? b : a), undefined);
+  const sorted = [...(convs ?? [])].sort((a, b) => (lastOf(b.conversation_id)?.client_ts ?? 0) - (lastOf(a.conversation_id)?.client_ts ?? 0));
+  const selConv = convs?.find((c) => c.conversation_id === sel);
 
   return (
     <section className="chat">
       {!sel && (
-      <div className="row" style={{ marginBottom: "var(--s-3)" }}>
-        <input data-testid="peer-id" placeholder="usr_… to message" value={peer} onChange={(e) => setPeer(e.target.value)} />
-        <button
-          className="btn"
-          data-testid="start-chat"
-          onClick={async () => {
-            try {
-              await m.startDirect(peer.trim());
-              setPeer("");
-              await reload();
-            } catch (e) {
-              setErr(errText(e));
-            }
-          }}
-        >
-          Start chat
-        </button>
-      </div>
-      )}
-      {!sel && convs.length === 0 && <EmptyState icon="💬" title="No chats yet">Paste a friend's user id above to start a conversation.</EmptyState>}
-      <ul data-testid="conversations" hidden={!!sel}>
-        {convs.map((c) => (
-          <li className="row" key={c.conversation_id} data-testid="conv" data-conversation-id={c.conversation_id} data-peer={peerOf(c)}>
-            <button className="list-item btn ghost grow" data-testid="open-conv" onClick={() => onSelect(c.conversation_id)}>
-              <Avatar name={peerOf(c)} id={peerOf(c)} />
-              {peerOf(c)}
-            </button>
-            {!c.accepted && c.created_by !== me && (
-              <button className="btn sm" data-testid="accept-conv" onClick={() => m.acceptConversation(c.conversation_id).then(reload)}>
-                Accept
-              </button>
-            )}
-            {!c.accepted && c.created_by === me && <span> (request sent)</span>}
-          </li>
-        ))}
-      </ul>
-      {sel && (
-        <div data-testid="chat" data-conversation-id={sel}>
-          <ol className="messages" data-testid="messages">
-            {msgs.map((x) => (
-              <li
-                key={x.message_id}
-                id={`msg-${x.assertion_id ?? x.message_id}`}
-                data-testid="msg"
-                data-message-id={x.message_id}
-                data-dir={x.dir}
-                data-badge={x.badge}
-                aria-label={`${x.dir === "out" ? "You" : x.sender_user_id}: ${x.text}, ${ariaSuffix(x.badge)}`}
-              >
-                <span data-testid="msg-text">{x.text}</span> <Badge state={x.badge} anchorId={x.anchor_assertion_id} />
-              </li>
-            ))}
-          </ol>
-          {pending && (
-            <div data-testid="pending-msg" data-badge="needs-verification" aria-label={`You: ${pending}, ${ariaSuffix("needs-verification")}`}>
-              <span>{pending}</span> <Badge state="needs-verification" />
-            </div>
-          )}
-          <textarea data-testid="msg-draft" value={draft} onChange={(e) => setDraft(e.target.value)} />
-          <button className="btn" data-testid="msg-send" disabled={busy} onClick={send}>
-            Send (biometric)
-          </button>
+        <div className="list-head">
+          <span className="small muted">{convs ? `${convs.length} conversation${convs.length === 1 ? "" : "s"}` : ""}</span>
+          <Button size="sm" data-testid="new-chat" onClick={() => setSheet(true)}>
+            <Icon name="plus" size={18} /> New chat
+          </Button>
         </div>
       )}
-      {err && (
-        <p role="alert" className="notice error" data-testid="msg-error">
+      {!sel && convs && convs.length === 0 && (
+        <EmptyState icon="chat" title="No chats yet">
+          Tap <strong>New chat</strong> and enter a friend's phone number or @username.
+        </EmptyState>
+      )}
+      <ul className="conv-list" data-testid="conversations" hidden={!!sel}>
+        {sorted.map((c) => (
+          <ConvRow key={c.conversation_id} c={c} me={me} last={lastOf(c.conversation_id)} onSelect={onSelect} reload={reload} />
+        ))}
+      </ul>
+      <NewChat
+        open={sheet}
+        onClose={() => setSheet(false)}
+        onStarted={(id) => {
+          setSheet(false);
+          void reload();
+          onSelect(id);
+        }}
+      />
+      {sel && <Conversation sel={sel} conv={selConv} me={me} msgs={all.filter((x) => x.conversation_id === sel)} reload={reload} />}
+      {err && !sel && (
+        <p role="alert" className="notice error" data-testid="list-error">
           {err}
         </p>
       )}
