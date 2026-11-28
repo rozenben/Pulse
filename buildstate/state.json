@@ -1,8 +1,11 @@
 {
-  "checkpoint": {
-    "at": "2026-11-28T01:51:12Z",
-    "milestone": "M24"
-  },
+  "checkpoint": null,
+  "checkpoints_passed": [
+    {
+      "at": "2026-11-28T01:51:12Z",
+      "milestone": "M24"
+    }
+  ],
   "events": [
     {
       "e": "planning: writing the implementation digest",
@@ -367,6 +370,10 @@
     {
       "e": "M24: review checkpoint reached; the build waits for `pb continue`",
       "t": "2026-11-28T01:51:12Z"
+    },
+    {
+      "e": "review checkpoint after M24 released; building the rest",
+      "t": "2026-11-28T06:24:35Z"
     }
   ],
   "fixups": 0,

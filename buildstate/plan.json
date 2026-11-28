@@ -678,6 +678,113 @@
       "depends_on": [
         "M23",
         "M15"
+      ]
+    },
+    {
+      "id": "UI1",
+      "title": "Web UI redesign I: design system, app shell, navigation, onboarding, feed",
+      "phase": "review",
+      "goal": "The reviewer found the web UI 'really bad' and the navigation broken (it opened on the feed, and from Messages there was no way back to the feed). Make the web client look like a clean, modern consumer app (think WhatsApp/Messenger for chats, Facebook for the feed), mobile-first, so it is pleasant on a phone and on a desktop. This milestone: design system, app shell with working navigation, onboarding screens and the feed.",
+      "design_sections": [
+        "2",
+        "5.3",
+        "5.6.7",
+        "6.9"
+      ],
+      "deliverables": [
+        "web/src/ui design system: CSS custom-property tokens (colour palette with a distinctive brand accent, light and dark themes via prefers-color-scheme, spacing scale, radii, shadows, type scale with a good system/Inter font stack), reusable components (Button, Input, Card, Avatar with initials, Badge, Sheet/Modal, Toast, EmptyState, Spinner). Plain CSS or CSS modules; no heavyweight UI framework.",
+        "App shell: mobile-first responsive layout. Phone width: top app bar + bottom tab bar (Chats, Feed, Friends, Settings). Desktop (>= 900px): left sidebar navigation with the same sections. Every section reachable from every screen; hash routes (#/chats, #/feed, #/friends, #/settings, #/chats/<conversation>) so browser Back works and links deep-link.",
+        "After sign-in the app opens on Chats (the default route). Fix the bug where leaving Messages made the feed unreachable.",
+        "Onboarding redesigned as a short guided flow (phone number -> code -> create passkey -> waiting for approval) with a progress indicator, friendly copy, the server's explanation shown in plain words (map known error codes such as ROLE_NOT_PERMITTED, OTP_RATE_LIMITED, ATTESTATION_REJECTED, SESSION_INVALID to helpful sentences), and a clearly labelled dev panel showing where to find OTP codes.",
+        "Feed redesigned: composer card, post cards with avatar, name, relative time, a subtle 'verified' indicator, like/comment actions with counts, inline comments, edit; a clear 'Confirm with your fingerprint/face' state while the biometric prompt is open; drafts kept on cancel.",
+        "Playwright UI tests at a phone viewport (390x844) and desktop: navigation between all tabs both ways, Back button, default route after sign-in, and full-page screenshots of each screen saved to web/e2e/screenshots/ (gitignored) for review.",
+        "Keep every existing data-testid hook (the web/e2e suites drive them) or update those suites in the same change; `make test-web` and `make test-web-messaging` must stay green."
+      ],
+      "acceptance_criteria": [
+        "From every tab the user can reach every other tab, at phone and desktop widths, and browser Back returns to the previous screen",
+        "After sign-in the app lands on Chats",
+        "Light and dark themes both render with readable contrast (no hard-coded colours outside the tokens)",
+        "No horizontal scrolling at 390px width on any screen",
+        "Every gated write still goes through the biometric prompt; a cancelled prompt keeps the draft",
+        "make test-web and the new UI navigation tests pass"
+      ],
+      "verify_commands": [
+        "make test-web",
+        "make test-web-ui"
+      ],
+      "depends_on": [
+        "M24"
+      ]
+    },
+    {
+      "id": "UI2",
+      "title": "Web UI redesign II: chats, find people, friends, settings",
+      "phase": "review",
+      "goal": "Finish the redesign for messaging and make it possible to find real people: start a chat or add a friend by phone number or username instead of pasting a usr_ id.",
+      "design_sections": [
+        "2",
+        "5.6.7",
+        "7.3",
+        "6.11"
+      ],
+      "deliverables": [
+        "Server: GET /v1/users/lookup?handle=<E.164 phone or @username> returning {user_id, username, display_name} for an exact match only (no partial search, no enumeration via timing), rate-limited per session, requires an authenticated session; block lists respected. Integration tests including the negative cases.",
+        "Chats tab like a modern messenger: conversation list with avatar, name, last message preview and time, unread dot; a 'New chat' button that opens a sheet to enter a phone number or username (uses the lookup), then opens the conversation.",
+        "Conversation view: bubbles (mine right, theirs left), grouped by day, timestamps, the verification state per message shown subtly but unambiguously (shield = biometrically verified, link icon = grace, warning = needs verification) with an info sheet explaining each; composer pinned to the bottom, works with the phone keyboard; grace/quick-send state visible as the design requires (\u00a75.6.7).",
+        "Friends tab: list friends, incoming/outgoing requests with accept/decline, add a friend by phone number or username, follow/unfollow; the feed shows friends' and followed people's posts.",
+        "Settings tab redesigned: profile (display name), devices list with status chips, quick-send settings, verified activity, sign out / forget this browser, theme toggle.",
+        "Playwright tests at phone and desktop width: start a chat by phone number, exchange verified messages with a simulator peer, send and accept a friend request, see the friend's post in the feed; screenshots of each screen into web/e2e/screenshots/.",
+        "Keep every existing data-testid hook (the web/e2e suites drive them) or update those suites in the same change; `make test-web` and `make test-web-messaging` must stay green."
+      ],
+      "acceptance_criteria": [
+        "A user can start a chat and add a friend using only the other person's phone number or username",
+        "Lookup returns nothing for unknown, partial or blocked handles, and is rate-limited",
+        "Message verification states are distinguishable by icon and text, not colour alone",
+        "Chat composer stays usable at 390x844 with no horizontal scroll",
+        "make test-web, make test-web-messaging and the new UI tests pass"
+      ],
+      "verify_commands": [
+        "make test-web",
+        "make test-web-messaging",
+        "make test-web-ui"
+      ],
+      "depends_on": [
+        "UI1"
+      ]
+    },
+    {
+      "id": "PUB1",
+      "title": "Public review mode: real phones over HTTPS, auto-provisioned primaries",
+      "phase": "review",
+      "goal": "The reviewer wants to use Pulse from their own phone and a friend's phone, on different networks, during the review. Provide a one-command 'public review' mode that runs on the reviewer's PC (inside the Docker toolbox or natively), exposes the web app at a public HTTPS URL, and lets anyone with the URL and the review password sign up from a phone browser with their real fingerprint/face. Native phone apps are still out of scope, so each account's primary device is simulated server-side.",
+      "design_sections": [
+        "6.5",
+        "6.9",
+        "9",
+        "11.3"
+      ],
+      "deliverables": [
+        "Public URL via a Cloudflare quick tunnel (cloudflared, no account) by default; optional stable URL with an ngrok static domain when NGROK_AUTHTOKEN and NGROK_DOMAIN are set. Install cloudflared (and ngrok if used) in deploy/toolbox.Dockerfile, pinned to exact versions.",
+        "The stack serves the web app and API behind the tunnel: Vite allowedHosts for the public host; WebAuthn RP ID and allowed origins derived from the public URL; pulsed DPoP htu checks and cookies/links work when TLS terminates at the tunnel (trust X-Forwarded-Proto/Host only from the local proxy).",
+        "Review password: every request (pages, API, WebSocket) requires HTTP basic auth with a password generated at start (or PULSE_REVIEW_PASSWORD), so the public URL alone is not enough. Dev endpoints (outbox, clock) stay behind it; clock advance is disabled in public mode.",
+        "Auto-provisioned primaries (dev/review only, off by default): when someone signs up in the browser with a phone number that has no account, the review helper creates a simulated primary (pulse-devprimary) for that number and auto-approves that browser's link session, so a phone browser can join without a native app. Each account still signs every action with the browser's own passkey.",
+        "OTP codes in public mode: shown on the Dev outbox page only for the number the visitor is signing up with in that browser session (not a global list).",
+        "scripts/review-public.sh, make review-public and `bash scripts/docker-review.sh public` (Windows Git Bash friendly): start everything, print the public URL, the password and a QR code of the URL in the terminal (for scanning with a phone), keep running until Enter, then shut down. docs/REVIEW.md section 'Use it from your phone and a friend's phone'.",
+        "Tests: run the stack with a simulated public origin (for example Chromium with --host-resolver-rules and --unsafely-treat-insecure-origin-as-secure, or a local TLS proxy) and prove: two different users sign up at a phone viewport, find each other by phone number, exchange verified messages and see each other's posts; requests without the password get 401; production config is unchanged (the auto-primary helper and password gate refuse to start unless PULSE_ENV is dev)."
+      ],
+      "acceptance_criteria": [
+        "One command prints a public HTTPS URL, a password and a QR code; a phone browser can sign up with its own biometric passkey and use chats and feed",
+        "Two accounts created from two browsers can find each other by phone number and exchange biometrically verified messages",
+        "Without the review password every route returns 401",
+        "Auto-provisioning and the password gate only run with PULSE_ENV=dev; production behaviour is unchanged",
+        "make test-review-public passes; existing web and messaging suites stay green"
+      ],
+      "verify_commands": [
+        "make test-review-public",
+        "make test-web-messaging"
+      ],
+      "depends_on": [
+        "UI2"
       ],
       "checkpoint": true
     },
