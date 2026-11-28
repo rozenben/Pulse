@@ -24,6 +24,9 @@
 #                            (default: Cloudflare quick tunnel, no account)
 #   PULSE_REVIEW_TUNNEL      cloudflared | ngrok | none (none needs PULSE_REVIEW_PUBLIC_URL;
 #                            used by the tests with a simulated public origin)
+#   PULSE_REVIEW_TRUSTED_PROXY  forwarding header the gate trusts from a loopback peer:
+#                            cloudflared | ngrok | none (default: the tunnel in use;
+#                            tests with TUNNEL=none set ngrok to model distinct visitors)
 #   PULSE_REVIEW_AUTO_PRIMARY=0  turn off auto-provisioned simulated primaries
 #   PULSE_REVIEW_RESET=1     retire every review account the helper created and
 #                            release its phone number (see "Accounts across runs")
@@ -149,7 +152,7 @@ PULSE_STOP_KEEP_TUNNEL=1 PULSE_RUN_SKIP_BUILD=1 PULSE_RUN_PUBLIC_URL="$PUBLIC_UR
 
 # 4. The password gate in front of the web app and the API.
 set -a; . "$ENV_FILE"; set +a
-PULSE_ENV=dev PULSE_REVIEW_PASSWORD="$PASSWORD" PULSE_PUBLIC_URL="$PUBLIC_URL" \
+PULSE_ENV=dev PULSE_REVIEW_TUNNEL="${PULSE_REVIEW_TRUSTED_PROXY:-$TUNNEL}" PULSE_REVIEW_PASSWORD="$PASSWORD" PULSE_PUBLIC_URL="$PUBLIC_URL" \
   PULSE_REVIEW_ADDR="127.0.0.1:$PORT" PULSE_REVIEW_API="http://127.0.0.1:$API_PORT" \
   PULSE_REVIEW_STATIC="$PULSE_ROOT/web/build" PULSE_REVIEW_AUTO_PRIMARY="${PULSE_REVIEW_AUTO_PRIMARY:-1}" \
   PULSE_REVIEW_DEVPRIMARY_BIN="$DEV_DIR/bin/pulse-devprimary" PULSE_REVIEW_STATE_DIR="$STATE/primaries" \
@@ -173,7 +176,7 @@ cat <<EOF
   Pulse public review is running.
 
     URL:       $PUBLIC_URL
-    Password:  $PASSWORD      (any user name)
+    Password:  $PASSWORD
 
   Open the URL on your phone (scan the QR code), enter the password, then sign up
   with your own phone number. The one-time code appears on the page (no SMS is sent).

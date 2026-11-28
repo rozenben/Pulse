@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { enrollWebAuthn, startOnboarding, tryComplete, verifyOtp } from "../core/enroll.js";
 import { loadState } from "../core/state.js";
 import { Button, Card, Input, Spinner, friendlyError } from "./components.js";
+import { PhoneInput } from "./PhoneInput.js";
 
 type Step = "handle" | "otp" | "enroll" | "approve";
 const STEPS: Step[] = ["handle", "otp", "enroll", "approve"];
 const TITLES: Record<Step, [string, string]> = {
-  handle: ["Welcome to Pulse", "Enter the phone number (or email) of your Pulse account. We'll send you a one-time code."],
+  handle: ["Welcome to Pulse", "Enter the phone number of your Pulse account. We'll send you a one-time code."],
   otp: ["Enter your code", "We sent a 6-digit code. It expires in 5 minutes."],
   enroll: ["Create a passkey", "Your browser will ask for your fingerprint, face or screen lock. Every message you send and call you place is confirmed this way."],
   approve: ["Approve on your phone", "For your safety, a new browser must be approved from your phone (your primary device)."],
@@ -23,6 +24,7 @@ function initialStep(): Step {
 export function Onboarding({ onDone, onStartOver }: { onDone: () => void; onStartOver: () => Promise<void> }) {
   const [step, setStep] = useState<Step>(initialStep);
   const [handle, setHandle] = useState("");
+  const [useEmail, setUseEmail] = useState(false);
   const [code, setCode] = useState("");
   const [name, setName] = useState("My browser");
   const [err, setErr] = useState("");
@@ -69,7 +71,14 @@ export function Onboarding({ onDone, onStartOver }: { onDone: () => void; onStar
           <p className="muted small">{sub}</p>
           {step === "handle" && (
             <form className="stack" onSubmit={(e) => (e.preventDefault(), run(async () => (await startOnboarding(handle), setStep("otp"))))}>
-              <Input id="ob-handle" label="Phone number or email" data-testid="handle" inputMode="tel" autoComplete="tel" placeholder="+1 555 0100" value={handle} onChange={(e) => setHandle(e.target.value)} />
+              {useEmail ? (
+                <Input id="ob-handle" label="Email" data-testid="handle-email" type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" value={handle} onChange={(e) => setHandle(e.target.value)} />
+              ) : (
+                <PhoneInput id="ob-handle" label="Phone number" testId="handle" onChange={(v) => setHandle(v.e164 ?? "")} />
+              )}
+              <button type="button" className="linkbtn xs" data-testid="use-email" onClick={() => (setUseEmail(!useEmail), setHandle(""))}>
+                {useEmail ? "Use phone number instead" : "Use email instead"}
+              </button>
               <Button block data-testid="start" disabled={busy || !handle.trim()}>{busy ? <Spinner /> : "Send code"}</Button>
             </form>
           )}

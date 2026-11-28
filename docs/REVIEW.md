@@ -129,7 +129,7 @@ Write it in the chat in any form, for example "the chat should look like WhatsAp
 
 1. On your PC run `make review-public` (natively), or `bash scripts/docker-review.sh public` (Docker toolbox; works from Windows Git Bash).
 2. The terminal prints a **public HTTPS URL** (Cloudflare quick tunnel by default; set `NGROK_AUTHTOKEN` and `NGROK_DOMAIN` for a stable ngrok URL), a **review password** (generated, or `PULSE_REVIEW_PASSWORD`), and a **QR code** of the URL.
-3. Scan the QR code with your phone. The browser asks for a user name and password: any user name works, and the password is the one printed. Send the URL and password to a friend.
+3. Scan the QR code with your phone. Pulse shows a password-only page: enter the printed password (tick **Remember this device** to stay signed in for 30 days). There is no user name. Wrong passwords are rate-limited per IP (8 per 10 minutes). Scripts can still use HTTP basic auth (any user name). Send the URL and password to a friend.
 4. Sign up with your real phone number. There is no SMS, so the code appears on the **Dev outbox** page, and that page only shows codes for the number you are signing up with in that browser.
 5. Native apps are not part of this build, so the review helper creates a simulated primary device for any new number and approves your browser's link automatically. Your phone browser still signs every action with its own passkey, unlocked by your fingerprint or face.
 6. Find your friend by phone number, save them to Contacts (or import your address book, see below) and chat (messages show the verified badge).

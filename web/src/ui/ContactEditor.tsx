@@ -2,12 +2,13 @@
 // re-validated by the server (§10.5a). Saving never needs a biometric prompt.
 import { useEffect, useState } from "react";
 import { Contact, addContact, deleteContact, editContact } from "../core/contacts.js";
-import { COUNTRIES, toE164 } from "../core/contactsParse.js";
+import { PhoneInput, uiDefaultCountry } from "./PhoneInput.js";
 import { Button, Sheet, friendlyError } from "./components.js";
 import { Icon } from "./icons.js";
 
 export const COUNTRY_KEY = "pulse.contacts.country";
-export const defaultCountry = () => localStorage.getItem(COUNTRY_KEY) ?? "US";
+/** Default country for numbers typed without +: the user's own number, else the browser locale, else US. */
+export const defaultCountry = (): string => uiDefaultCountry();
 
 export function ContactEditor({
   open,
@@ -21,7 +22,8 @@ export function ContactEditor({
   initial?: { display_name?: string; phone?: string; username?: string };
 }) {
   const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(""); // initial E.164 shown in the field
+  const [phoneOut, setPhoneOut] = useState<{ e164?: string; raw: string }>({ raw: "" });
   const [username, setUsername] = useState("");
   const [note, setNote] = useState("");
   const [err, setErr] = useState<string>();
@@ -31,7 +33,9 @@ export function ContactEditor({
   useEffect(() => {
     if (!open) return;
     setName(contact?.display_name ?? initial?.display_name ?? "");
-    setPhone(contact?.phone_e164 ?? initial?.phone ?? "");
+    const p0 = contact?.phone_e164 ?? initial?.phone ?? "";
+    setPhone(p0);
+    setPhoneOut({ e164: p0 || undefined, raw: p0 });
     setUsername(contact?.username ? "@" + contact.username : initial?.username ? "@" + initial.username : "");
     setNote(contact?.note ?? "");
     setErr(undefined);
@@ -41,8 +45,8 @@ export function ContactEditor({
 
   const save = async () => {
     setErr(undefined);
-    const p = phone.trim() ? toE164(phone, defaultCountry()) : undefined;
-    if (phone.trim() && !p) return setErr("That phone number doesn't look right. Include the country code, e.g. +1 415 555 0100.");
+    const p = phoneOut.raw.trim() ? phoneOut.e164 : undefined;
+    if (phoneOut.raw.trim() && !p) return setErr("That phone number doesn't look right for the chosen country.");
     const u = username.trim().replace(/^@/, "").toLowerCase();
     if (u && !/^[a-z0-9_.]{3,32}$/.test(u)) return setErr("Usernames are 3–32 letters, digits, _ or .");
     if (!p && !u) return setErr("Add a phone number or a @username.");
@@ -80,20 +84,10 @@ export function ContactEditor({
           <span className="small">Name</span>
           <input data-testid="contact-name" value={name} maxLength={100} autoFocus onChange={(e) => setName(e.target.value)} />
         </label>
-        <label className="field">
-          <span className="small">Phone number</span>
-          <input
-            data-testid="contact-phone"
-            type="tel"
-            inputMode="tel"
-            placeholder="+1 415 555 0100"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-          />
-          <span className="xs muted">
-            Without a + the code for {COUNTRIES.find((c) => c.iso === defaultCountry())?.name ?? "your country"} is used.
-          </span>
-        </label>
+        {open && (
+          <PhoneInput key={(contact?.contact_id ?? "new") + phone} id="contact-phone-input" label="Phone number" testId="contact-phone" value={phone || undefined}
+            onChange={(v) => setPhoneOut({ e164: v.e164, raw: v.raw })} />
+        )}
         <label className="field">
           <span className="small">Username (optional)</span>
           <input data-testid="contact-username" placeholder="@username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} />

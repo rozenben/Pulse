@@ -506,6 +506,22 @@
     {
       "e": "review checkpoint after CT1 released; building the rest",
       "t": "2026-11-28T15:05:25Z"
+    },
+    {
+      "e": "UX2: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-28T15:05:46Z"
+    },
+    {
+      "e": "UX2: reviewer requested 1 change(s)",
+      "t": "2026-11-28T15:24:30Z"
+    },
+    {
+      "e": "UX2: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-28T15:24:30Z"
+    },
+    {
+      "e": "UX2: done (spend so far $244.01)",
+      "t": "2026-11-28T15:35:48Z"
     }
   ],
   "fixups": 0,
@@ -1055,16 +1071,36 @@
       "spend_usd": 4.285308,
       "stage": null,
       "status": "done"
+    },
+    "UX2": {
+      "attempts": 2,
+      "base_commit": "a3b344f0407b570706f70adfde95dca986196789",
+      "feedback": null,
+      "finished_at": "2026-11-28T15:35:48Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "I read the diff and the surrounding gate and import code; all acceptance criteria are met in code and tests. One caveat: the verify log shown to me contains no `make test-web-ui` output (it starts mid-way through `test-contacts`), so I am relying on the stated pass for `ux2.test.mjs`.\n\n**Gate**\n- `ServeHTTP` never sends `WWW-Authenticate`; browser navigations get the password-only page and other clients get a JSON 401.\n- The login POST sets the existing HMAC-signed cookie (HttpOnly, SameSite=Lax, Secure on https; session cookie when \"Remember this device\" is unticked).\n- Password comparison is constant-time over SHA-256 digests.\n- The per-IP limiter covers both the form and basic auth. Forwarding headers are trusted only from a loopback peer and only the one the configured tunnel sets.\n- Negative tests are meaningful: spoofed-header rotation still hits 429, a blocked IP is refused even with the right password, and `safeNext` rejects open redirects.\n\n**Phone input and import**\n- `web/src/core/phone.ts` uses libphonenumber-js pinned at 1.13.17. Unit tests cover IL, UK, US, DE, FR and IN, trunk 0, 00/011 prefixes, foreign + numbers and invalid input.\n- `PhoneInput` is wired into sign-up, Add/Edit contact and New chat. The import dialog shows invalid numbers, excludes them unless fixed inline, and merges duplicates by E.164.\n- The dev test-range allowance (+1 555\u2026, +44 7700 900\u2026) is recorded in `docs/DEVIATIONS.md`, and the server still re-validates handles.\n\n**Non-blocking**\n- In `login()`, the blocked branch calls `r.FormValue(\"next\")` before `MaxBytesReader` is applied; move the size limit above it.\n- The e2e WebSocket check only asserts that the gate's `REVIEW_PASSWORD_REQUIRED` body is absent. Asserting a 101 or an upstream status would be stronger.\n- The login POST has no CSRF token. Login CSRF is low impact for a dev-only gate, but an Origin check would be cheap.\n- With tunnel `none`, every visitor shares the TCP-peer bucket, so one bad actor can lock everyone out. Acceptable for dev; worth a line in the docs.\n- `COUNTRY_KEY` in `ContactEditor.tsx` is now unused.\n- The e2e string `\"+44 (0)7911 123-456\".replace(\"(0)\", \"\")` is needlessly convoluted.",
+        "verdict": "approve"
+      },
+      "last_summary": "Fixed the brute-force bypass the reviewer found in ngrok tunnel mode: an attacker could send a different `Cf-Connecting-Ip` header on each attempt and never hit the per-IP limit on wrong passwords. `make test-review-public` (Go unit tests plus all 7 end-to-end tests), `make test-web-ui` and `make test-contacts` all pass after the change.\n\nWhat changed:\n- **Header trust follows the tunnel.** The gate now reads `PULSE_REVIEW_TUNNEL`, which `scripts/review-public.sh` passes in. Forwarding headers count only when the connection comes from loopback, and only the one that tunnel sets: `Cf-Connecting-Ip` for cloudflared, the last `X-Forwarded-For` hop for ngrok, and otherwise the TCP peer address. The fix is in `services/internal/review/login.go`; the login form and basic auth both use it.\n- **New tests in `login_test.go`.** One checks which address each tunnel setting picks, and that a non-loopback peer never gets header trust. The negative test runs in both ngrok and no-tunnel setups: after 8 wrong passwords, each with a different spoofed `Cf-Connecting-Ip` and leading `X-Forwarded-For` entry, the correct password still gets 429.\n- **One knock-on change.** The end-to-end suite runs with no tunnel but uses `X-Forwarded-For` to stand in for different visitors, so its wrong-password attempts don't lock out the test machine. The fix made those headers ignored and the suite failed. I added a `PULSE_REVIEW_TRUSTED_PROXY` setting to `review-public.sh`. It defaults to the tunnel in use, so real runs never need to set it; the e2e test sets it to `ngrok`.\n- **Docs.** Updated the rate-limit description in `docs/DEVIATIONS.md`; `docs/REVIEW.md` didn't need changes.",
+      "last_verify": "IN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 -run 'Contact' ./internal/graph/ ./migrations/\nok  \tpulse/services/internal/graph\t2.029s\nok  \tpulse/services/migrations\t0.005s [no tests to run]\nmake web/node_modules\nmake[1]: Entering directory '/home/user/Pulse'\nmake[1]: 'web/node_modules' is up to date.\nmake[1]: Leaving directory '/home/user/Pulse'\ncd web && npx tsc -p tsconfig.json && node --test dist/test/contacts.test.js dist/test/phone.test.js\nTAP version 13\n# Subtest: toE164 normalises international and national numbers\nok 1 - toE164 normalises international and national numbers\n  ---\n  duration_ms: 5.015327\n  type: 'test'\n  ...\n# Subtest: parseVcf reads vCard 3 and 4 with folded lines and several numbers\nok 2 - parseVcf reads vCard 3 and 4 with folded lines and several numbers\n  ---\n  duration_ms: 1.501427\n  type: 'test'\n  ...\n# Subtest: parseCsv handles headers, quoting and the header-less name,phone form\nok 3 - parseCsv handles headers, quoting and the header-less name,phone form\n  ---\n  duration_ms: 0.813645\n  type: 'test'\n  ...\n# Subtest: buildPreview merges duplicates and reports invalid numbers\nok 4 - buildPreview merges duplicates and reports invalid numbers\n  ---\n  duration_ms: 0.472676\n  type: 'test'\n  ...\n# Subtest: fromPicker and groupLetter\nok 5 - fromPicker and groupLetter\n  ---\n  duration_ms: 0.36608\n  type: 'test'\n  ...\n# Subtest: national numbers with a trunk 0 use the chosen country\nok 6 - national numbers with a trunk 0 use the chosen country\n  ---\n  duration_ms: 6.584192\n  type: 'test'\n  ...\n# Subtest: 00 and 011 international prefixes, and + numbers from other countries\nok 7 - 00 and 011 international prefixes, and + numbers from other countries\n  ---\n  duration_ms: 0.715889\n  type: 'test'\n  ...\n# Subtest: invalid numbers are rejected and reported\nok 8 - invalid numbers are rejected and reported\n  ---\n  duration_ms: 1.170115\n  type: 'test'\n  ...\n# Subtest: dev test ranges are accepted; helpers\nok 9 - dev test ranges are accepted; helpers\n  ---\n  duration_ms: 2.127398\n  type: 'test'\n  ...\n# Subtest: vCard with national-format numbers imports with the chosen country, merges and flags invalid\nok 10 - vCard with national-format numbers imports with the chosen country, merges and flags invalid\n  ---\n  duration_ms: 1.379287\n  type: 'test'\n  ...\n1..10\n# tests 10\n# suites 0\n# pass 10\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 122.505435\n\n\n$ make test-review-public\nexit 0 (89s)\nscripts/build-wasm.sh\nwasm: built crates/pulse-wasm/pkg-node and web/pkg\ncd services && gofmt -l internal/review cmd/pulse-review | (! grep .) && go vet ./internal/review/ ./cmd/pulse-review/ && \\\n\tgo test -count=1 ./internal/review/\nok  \tpulse/services/internal/review\t1.522s\nbash -n scripts/review-public.sh\ncd web && npx tsc -p tsconfig.app.json\nPULSE_RUN_BUILD_ONLY=1 scripts/run.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\n[pulse] building BAV, simulator, pulsed, pulse-devprimary, WASM and web deps\ncd web && npm run --silent build\n\u001b[36mvite v5.4.21 \u001b[32mbuilding for production...\u001b[36m\u001b[39m\ntransforming...\n\u001b[32m\u2713\u001b[39m 175 modules transformed.\nrendering chunks...\ncomputing gzip size...\n\u001b[2mbuild/\u001b[22m\u001b[32mindex.html                          \u001b[39m\u001b[1m\u001b[2m    1.22 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m \u2502 gzip:   0.55 kB\u001b[22m\n\u001b[2mbuild/\u001b[22m\u001b[2massets/\u001b[22m\u001b[32mpulse_wasm_bg-CAMs5ufs.wasm  \u001b[39m\u001b[1m\u001b[2m1,227.19 kB\u001b[22m\u001b[1m\u001b[22m\n\u001b[2mbuild/\u001b[22m\u001b[2massets/\u001b[22m\u001b[35mindex-IdNa0dmd.css           \u001b[39m\u001b[1m\u001b[2m   18.99 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m \u2502 gzip:   4.62 kB\u001b[22m\n\u001b[2mbuild/\u001b[22m\u001b[2massets/\u001b[22m\u001b[36mindex-c1aWSiY0.js            \u001b[39m\u001b[1m\u001b[2m  356.49 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m \u2502 gzip: 106.09 kB\u001b[22m\n\u001b[32m\u2713 built in 833ms\u001b[39m\ncd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/review-public.test.mjs\nTAP version 13\n# (node:21581) Warning: Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS connections and HTTPS requests insecure by disabling certificate verification.\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: without the review password every route returns 401\nok 1 - without the review password every route returns 401\n  ---\n  duration_ms: 2599.555565\n  type: 'test'\n  ...\n# Subtest: password-only login page: wrong password, rate limit, cookie unlocks pages, API and WebSocket\nok 2 - password-only login page: wrong password, rate limit, cookie unlocks pages, API and WebSocket\n  ---\n  duration_ms: 1423.69839\n  type: 'test'\n  ...\n# Subtest: the gate and auto-primaries refuse to start unless PULSE_ENV=dev\nok 3 - the gate and auto-primaries refuse to start unless PULSE_ENV=dev\n  ---\n  duration_ms: 26.374076\n  type: 'test'\n  ...\n# Subtest: two people sign up on phones, find each other by number, exchange verified messages and save each other as contacts\nok 4 - two people sign up on phones, find each other by number, exchange verified messages and save each other as contacts\n  ---\n  duration_ms: 16532.650741\n  type: 'test'\n  ...\n# Subtest: a different browser typing someone's number, or a number not created by the helper, is never auto-approved\nok 5 - a different browser typing someone's number, or a number not created by the helper, is never auto-approved\n  ---\n  duration_ms: 46578.460015\n  type: 'test'\n  ...\n# Subtest: installable PWA: manifest, icons, service worker; never caches /v1/\nok 6 - installable PWA: manifest, icons, service worker; never caches /v1/\n  ---\n  duration_ms: 218.439383\n  type: 'test'\n  ...\n# Subtest: stop and start again: the same URL keeps a number with its browser; a new URL releases it\nok 7 - stop and start again: the same URL keeps a number with its browser; a new URL releases it\n  ---\n  duration_ms: 13391.849294\n  type: 'test'\n  ...\n1..7\n# tests 7\n# suites 0\n# pass 7\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 81208.931392\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5"
+      },
+      "spend_usd": 3.85542,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 156.076076,
+    "implementer": 158.272642,
     "planner": 5.460783,
-    "reviewer": 78.622315
+    "reviewer": 80.281169
   },
-  "spend_usd": 240.159176,
+  "spend_usd": 244.014596,
   "version": 1
 }

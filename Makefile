@@ -168,7 +168,7 @@ test-contacts: dev-up ## CT1: Contacts API (owner-only CRUD, import, discovery c
 		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
 		go test -count=1 -run 'Contact' ./internal/graph/ ./migrations/
 	$(MAKE) web/node_modules
-	cd web && npx tsc -p tsconfig.json && node --test dist/test/contacts.test.js
+	cd web && npx tsc -p tsconfig.json && node --test dist/test/contacts.test.js dist/test/phone.test.js
 test-bav-attest: ## BAV: enrollment attestation, trust profiles and WebAuthn verification
 	scripts/gen-dev-keys.sh
 	cargo test -p pulse-bav --quiet --test attest --test webauthn
@@ -216,7 +216,7 @@ test-web: web/node_modules build-wasm ## Web client unit tests + Playwright e2e 
 test-web-ui: web/node_modules build-wasm ## UI1: shell navigation, Back, default route, screenshots (Playwright)
 	cd web && npx tsc -p tsconfig.app.json
 	PULSE_RUN_BUILD_ONLY=1 scripts/run.sh
-	cd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/ui.test.mjs e2e/ui2.test.mjs e2e/contacts.test.mjs
+	cd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/ui.test.mjs e2e/ui2.test.mjs e2e/contacts.test.mjs e2e/ux2.test.mjs
 
 test-web-messaging: web/node_modules build-wasm ## M24: web chat, badges, settings vs simulator peers (Playwright)
 	cd web && npm test --silent

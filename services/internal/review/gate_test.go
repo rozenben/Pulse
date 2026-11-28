@@ -101,13 +101,17 @@ func staticDir(t *testing.T) string {
 }
 
 func setupUp(t *testing.T) (*httptest.Server, *fakeProv, *upstream) {
+	return setupTunnel(t, "")
+}
+
+func setupTunnel(t *testing.T, tunnel string) (*httptest.Server, *fakeProv, *upstream) {
 	t.Helper()
 	us := &upstream{linkCode: 201, linkKind: "SIGNING"}
 	up := httptest.NewServer(us)
 	t.Cleanup(up.Close)
 	u, _ := url.Parse(up.URL)
 	fp := &fakeProv{}
-	g, err := New(Config{Env: "dev", Password: pw, PublicURL: "https://x.trycloudflare.com", API: u, StaticDir: staticDir(t), Provision: fp})
+	g, err := New(Config{Env: "dev", Password: pw, PublicURL: "https://x.trycloudflare.com", API: u, StaticDir: staticDir(t), Provision: fp, Tunnel: tunnel})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +171,7 @@ func TestEveryRouteNeedsPassword(t *testing.T) {
 				t.Fatal(err)
 			}
 			resp.Body.Close()
-			if resp.StatusCode != 401 || !strings.Contains(resp.Header.Get("WWW-Authenticate"), "Basic") {
+			if resp.StatusCode != 401 || resp.Header.Get("WWW-Authenticate") != "" {
 				t.Fatalf("%s auth=%q: got %d", p, auth, resp.StatusCode)
 			}
 		}

@@ -74,7 +74,10 @@ type Config struct {
 	// with them the ownership of auto-provisioned numbers, survive a restart
 	// on the same public origin. Empty: an ephemeral key (tests).
 	KeyFile string
-	Logf    func(string, ...any)
+	// Tunnel names the reverse tunnel in front of the gate (cloudflared,
+	// ngrok, none); it decides which forwarding header is trusted.
+	Tunnel string
+	Logf   func(string, ...any)
 }
 
 // Notice is the on-page explanation the gate adds to the (scoped) dev outbox
@@ -105,6 +108,7 @@ type Gate struct {
 	secure bool
 	proxy  *httputil.ReverseProxy
 	mu     sync.Mutex
+	limit  *limiter
 	handle map[string]string // review session id -> handle being signed up
 	failed map[string]bool   // review session id -> provisioning its handle failed
 }
@@ -134,7 +138,7 @@ func New(cfg Config) (*Gate, error) {
 	if err != nil {
 		return nil, fmt.Errorf("review cookie key: %w", err)
 	}
-	g := &Gate{cfg: cfg, key: key, secure: pu.Scheme == "https", handle: map[string]string{}, failed: map[string]bool{}}
+	g := &Gate{cfg: cfg, key: key, secure: pu.Scheme == "https", limit: newLimiter(), handle: map[string]string{}, failed: map[string]bool{}}
 	rp := httputil.NewSingleHostReverseProxy(cfg.API)
 	base := rp.Director
 	rp.Director = func(r *http.Request) {
@@ -227,11 +231,26 @@ func (g *Gate) session(r *http.Request) (sid string, known, authed bool) {
 	return parts[0], true, hmac.Equal([]byte(parts[2]), []byte(g.authTag(parts[0])))
 }
 
+// passwordOK accepts HTTP basic auth (non-browser clients: scripts, tests).
+// Wrong passwords count against the per-IP brute-force limit.
 func (g *Gate) passwordOK(r *http.Request) bool {
 	_, pw, ok := r.BasicAuth()
 	if !ok {
 		return false
 	}
+	ip := g.clientIP(r)
+	if bl, _ := g.limit.blocked(ip); bl {
+		return false
+	}
+	if !g.checkPassword(pw) {
+		g.limit.fail(ip)
+		return false
+	}
+	return true
+}
+
+// checkPassword compares in constant time (over fixed-length digests).
+func (g *Gate) checkPassword(pw string) bool {
 	a := sha256.Sum256([]byte(pw))
 	b := sha256.Sum256([]byte(g.cfg.Password))
 	return subtle.ConstantTimeCompare(a[:], b[:]) == 1
@@ -239,25 +258,28 @@ func (g *Gate) passwordOK(r *http.Request) bool {
 
 // ServeHTTP enforces the password, then routes.
 func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == LoginPath {
+		g.login(w, r)
+		return
+	}
 	sid, known, authed := g.session(r)
 	if !authed {
+		// Never send WWW-Authenticate: browsers get the password-only page
+		// instead of a username/password dialog.
 		if !g.passwordOK(r) {
-			w.Header().Set("WWW-Authenticate", `Basic realm="Pulse review", charset="UTF-8"`)
-			http.Error(w, "Pulse review: password required", http.StatusUnauthorized)
+			g.unauthorized(w, r)
 			return
 		}
 		if !known {
 			// A browser we have not seen: a fresh review-session id. A known
 			// browser whose cookie predates a password change keeps its id.
-			b := make([]byte, 16)
-			if _, err := rand.Read(b); err != nil {
+			var err error
+			if sid, err = newSID(); err != nil {
 				http.Error(w, "internal error", http.StatusInternalServerError)
 				return
 			}
-			sid = base64.RawURLEncoding.EncodeToString(b)
 		}
-		http.SetCookie(w, &http.Cookie{Name: CookieName, Value: g.cookieValue(sid), Path: "/",
-			HttpOnly: true, Secure: g.secure, SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600})
+		g.setCookie(w, sid, true)
 	}
 	r.Header.Del("Authorization-Review")
 	if r.Header.Get("Authorization") != "" && strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "basic ") {

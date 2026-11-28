@@ -145,7 +145,12 @@ export async function enroll(page, primary) {
 export async function startChat(page, handle) {
   await page.getByTestId("nav-chat").click();
   await page.getByTestId("new-chat").click();
-  await page.getByTestId("peer-id").fill(handle);
+  if (String(handle).trim().startsWith("+")) {
+    await page.getByTestId("peer-id").fill(handle); // PhoneInput: a pasted +number picks the country
+  } else {
+    await page.getByTestId("new-chat-mode-username").click();
+    await page.getByTestId("peer-id-username").fill(handle);
+  }
   await page.getByTestId("start-chat").click();
   await page.getByTestId("chat").waitFor({ timeout: 20_000 });
   return page.getByTestId("chat").getAttribute("data-conversation-id");

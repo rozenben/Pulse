@@ -11,9 +11,9 @@ import { Icon } from "./icons.js";
 import { lookup, nameOf, usePerson } from "./people.js";
 import { Conversation } from "./Conversation.js";
 import { Contact, cachedContacts, listContacts, matchContacts } from "../core/contacts.js";
-import { toE164 } from "../core/contactsParse.js";
 import { chatWith } from "./Contacts.js";
-import { ContactEditor, defaultCountry } from "./ContactEditor.js";
+import { ContactEditor } from "./ContactEditor.js";
+import { PhoneInput } from "./PhoneInput.js";
 
 export function errText(e: unknown): string {
   if (e instanceof ApiError) return e.code;
@@ -70,7 +70,11 @@ function ConvRow({ c, me, last, onSelect, reload }: { c: m.Conversation; me?: st
 }
 
 function NewChat({ open, onClose, onStarted }: { open: boolean; onClose: () => void; onStarted: (id: string) => void }) {
+  // Phone mode: q is the E.164 number (empty until valid). Text mode: a
+  // saved contact's name or an exact @username.
+  const [mode, setMode] = useState<"phone" | "text">("phone");
   const [q, setQ] = useState("");
+  const [phoneKey, setPhoneKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [contacts, setContacts] = useState<Contact[]>(() => cachedContacts() ?? []);
@@ -81,8 +85,7 @@ function NewChat({ open, onClose, onStarted }: { open: boolean; onClose: () => v
   const matches = matchContacts(contacts, q).slice(0, 8);
   const handleInit = () => {
     const t = q.trim();
-    const p = /^[+0-9(]/.test(t) ? toE164(t, defaultCountry()) : undefined;
-    return p ? { phone: p } : { username: t.replace(/^@/, "") };
+    return mode === "phone" ? { phone: t } : { username: t.replace(/^@/, "") };
   };
   const open1 = async (c: Contact) => {
     setBusy(true);
@@ -90,6 +93,7 @@ function NewChat({ open, onClose, onStarted }: { open: boolean; onClose: () => v
     try {
       const id = await chatWith(c);
       setQ("");
+      setPhoneKey((k) => k + 1);
       onStarted(id);
     } catch (e) {
       setErr(e instanceof ApiError ? friendlyError(e) : String((e as Error)?.message ?? e));
@@ -105,6 +109,7 @@ function NewChat({ open, onClose, onStarted }: { open: boolean; onClose: () => v
       const p = await lookup(q);
       const id = await m.startDirect(p.user_id);
       setQ("");
+      setPhoneKey((k) => k + 1);
       onStarted(id);
     } catch (e) {
       setErr((e as ApiError)?.code === "NOT_FOUND" ? "No one on Pulse has that phone number or username." : friendlyError(e));
@@ -122,17 +127,32 @@ function NewChat({ open, onClose, onStarted }: { open: boolean; onClose: () => v
           void go();
         }}
       >
-        <p className="small muted">Type a saved contact's name, or their phone number (with country code) or @username. Only exact matches are found.</p>
-        <input
-          data-testid="peer-id"
-          aria-label="Phone number or username"
-          placeholder="+1 555 123 4567 or @username"
-          autoFocus
-          autoCapitalize="none"
-          autoCorrect="off"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
+        <div className="seg" role="tablist" aria-label="Find by">
+          <button type="button" role="tab" aria-selected={mode === "phone"} className={`btn sm ${mode === "phone" ? "" : "secondary"}`}
+            data-testid="new-chat-mode-phone" onClick={() => (setMode("phone"), setQ(""), setErr(undefined))}>Phone number</button>
+          <button type="button" role="tab" aria-selected={mode === "text"} className={`btn sm ${mode === "text" ? "" : "secondary"}`}
+            data-testid="new-chat-mode-username" onClick={() => (setMode("text"), setQ(""), setErr(undefined))}>@username or name</button>
+        </div>
+        {mode === "phone" ? (
+          <>
+            <p className="small muted">Choose the country and type the number. Only exact matches are found.</p>
+            <PhoneInput key={phoneKey} id="peer-phone" testId="peer-id" autoFocus onChange={(v) => setQ(v.e164 ?? "")} />
+          </>
+        ) : (
+          <>
+            <p className="small muted">Type a saved contact's name or an exact @username.</p>
+            <input
+              data-testid="peer-id-username"
+              aria-label="Username or contact name"
+              placeholder="@username"
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect="off"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </>
+        )}
         {matches.length > 0 && (
           <ul className="new-chat-contacts" data-testid="new-chat-contacts" aria-label="Matching contacts">
             {matches.map((c) => (

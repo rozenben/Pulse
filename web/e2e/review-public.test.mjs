@@ -41,6 +41,7 @@ const env = {
   PULSE_RUN_DIR: RUN_DIR,
   PULSE_REVIEW_PORT: String(PORT),
   PULSE_REVIEW_TUNNEL: "none",
+  PULSE_REVIEW_TRUSTED_PROXY: "ngrok", // model visitor IPs via the last X-Forwarded-For hop
   PULSE_REVIEW_STATE: STATE_DIR,
   PULSE_REVIEW_PUBLIC_URL: ORIGIN,
   PULSE_REVIEW_PASSWORD: PASSWORD,
@@ -59,13 +60,15 @@ async function makeCert() {
 }
 
 /** Raw WebSocket upgrade (fetch forbids Upgrade headers); returns the status code. */
-function wsUpgradeStatus(headers = "") {
+function wsUpgradeStatus(headers = "", full = false) {
   return new Promise((res, rej) => {
     const s = tlsConnect({ host: "127.0.0.1", port: PORT, servername: HOST, rejectUnauthorized: false }, () => {
       s.write(`GET /v1/ws HTTP/1.1\r\nHost: ${HOST}:${PORT}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n` +
         `Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n${headers}\r\n`);
     });
-    s.once("data", (d) => { res(Number(String(d).split(" ")[1])); s.destroy(); });
+    let buf = "";
+    s.on("data", (d) => { buf += d; });
+    setTimeout(() => { s.destroy(); res(full ? { status: Number(buf.split(" ")[1]), text: buf } : Number(buf.split(" ")[1])); }, 700);
     s.once("error", rej);
   });
 }
@@ -95,10 +98,25 @@ async function newPhone({ cookies } = {}) {
     isMobile: true,
     hasTouch: true,
     userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36",
-    httpCredentials: { username: "review", password: PASSWORD },
     ...(cookies ? { storageState: { cookies, origins: [] } } : {}),
   });
   const page = await context.newPage();
+  // No basic-auth credentials: the browser meets the gate's password-only page.
+  let dialog = false;
+  page.on("dialog", () => { dialog = true; });
+  const goto = page.goto.bind(page);
+  page.goto = async (url, opts) => {
+    const r = await goto(url, opts);
+    const pw = page.locator('form[action="/__review/login"] input[type="password"]');
+    if (await pw.count()) {
+      assert.equal(await page.locator('input[name="username"], input[type="text"]').count(), 0, "password-only page");
+      await pw.fill(PASSWORD);
+      await Promise.all([page.waitForURL((u) => !u.pathname.startsWith("/__review/")), page.locator('button[type="submit"]').click()]);
+      if (new URL(url).hash) await goto(url, opts);
+    }
+    assert.equal(dialog, false, "no browser auth dialog");
+    return r;
+  };
   if (process.env.E2E_DEBUG) page.on("console", (m) => console.log("[page]", m.text()));
   if (process.env.E2E_DEBUG) page.on("response", async (r) => { if (r.url().includes("/v1/")) console.log("[resp]", r.status(), r.url(), await r.text().catch(() => "")); });
   const cdp = await context.newCDPSession(page);
@@ -141,8 +159,10 @@ test("without the review password every route returns 401", async () => {
     "/v1/dev/outbox", "/v1/dev/clock", "/v1/onboarding/sessions", "/healthz", "/assets/x.js"]) {
     for (const auth of [null, "Basic " + Buffer.from("review:wrong-password-1").toString("base64")]) {
       for (const method of ["GET", "POST"]) {
-        const r = await fetch(LOCAL + p, { method, headers: auth ? { authorization: auth } : {}, redirect: "manual" });
+        // Wrong attempts come "through the tunnel" from another visitor IP so they do not lock out this host.
+        const r = await fetch(LOCAL + p, { method, headers: { ...(auth ? { authorization: auth } : {}), "x-forwarded-for": "203.0.113.7" }, redirect: "manual" });
         assert.equal(r.status, 401, `${method} ${p} auth=${!!auth}`);
+        assert.equal(r.headers.get("www-authenticate"), null, "never a basic-auth challenge");
       }
     }
   }
@@ -151,6 +171,41 @@ test("without the review password every route returns 401", async () => {
   assert.equal(await wsUpgradeStatus("Authorization: Basic " + Buffer.from("x:nope-nope-nope").toString("base64") + "\r\n"), 401);
   const ok = await fetch(LOCAL + "/", { headers: { authorization: "Basic " + Buffer.from("x:" + PASSWORD).toString("base64") } });
   assert.equal(ok.status, 200);
+});
+
+test("password-only login page: wrong password, rate limit, cookie unlocks pages, API and WebSocket", async () => {
+  const page = await fetch(LOCAL + "/chats", { headers: { accept: "text/html" } });
+  const html = await page.text();
+  assert.equal(page.status, 401);
+  assert.equal(page.headers.get("www-authenticate"), null);
+  assert.match(html, /type="password"/);
+  assert.match(html, /Remember this device/);
+  assert.doesNotMatch(html, /user ?name/i);
+  const login = (pw, ip) => fetch(LOCAL + "/__review/login", { method: "POST", redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...(ip ? { "x-forwarded-for": ip } : {}) },
+    body: new URLSearchParams({ password: pw, next: "/chats", remember: "1" }) });
+  const bad = await login("definitely-wrong-pw", "198.51.100.9");
+  assert.equal(bad.status, 401);
+  assert.equal(bad.headers.get("set-cookie"), null);
+  let last;
+  for (let i = 0; i < 10; i++) last = await login("definitely-wrong-pw", "198.51.100.9");
+  assert.equal(last.status, 429, "wrong passwords are rate-limited");
+  assert.equal((await login(PASSWORD, "198.51.100.9")).status, 429, "blocked IP stays blocked");
+  const good = await login(PASSWORD);
+  assert.equal(good.status, 303);
+  assert.equal(good.headers.get("location"), "/chats");
+  const sc = good.headers.get("set-cookie");
+  assert.match(sc, /HttpOnly/i);
+  assert.match(sc, /Secure/i);
+  assert.match(sc, /SameSite=Lax/i);
+  const cookie = sc.split(";")[0];
+  assert.equal((await fetch(LOCAL + "/", { headers: { cookie } })).status, 200);
+  const api = await fetch(LOCAL + "/v1/conversations", { headers: { cookie } });
+  assert.doesNotMatch(await api.text(), /REVIEW_PASSWORD_REQUIRED/, "API reached pulsed");
+  const ws = await wsUpgradeStatus(`Cookie: ${cookie}\r\n`, true);
+  assert.doesNotMatch(ws.text, /REVIEW_PASSWORD_REQUIRED/, "WebSocket handshake passed the gate");
+  const wsNo = await wsUpgradeStatus("", true);
+  assert.match(wsNo.text, /REVIEW_PASSWORD_REQUIRED/);
 });
 
 test("the gate and auto-primaries refuse to start unless PULSE_ENV=dev", async () => {

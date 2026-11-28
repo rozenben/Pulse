@@ -99,6 +99,7 @@ func run() error {
 		Env:       os.Getenv("PULSE_ENV"),
 		Password:  os.Getenv("PULSE_REVIEW_PASSWORD"),
 		PublicURL: os.Getenv("PULSE_PUBLIC_URL"),
+		Tunnel:    os.Getenv("PULSE_REVIEW_TUNNEL"),
 		API:       api,
 		StaticDir: env("PULSE_REVIEW_STATIC", "web/build"),
 	}

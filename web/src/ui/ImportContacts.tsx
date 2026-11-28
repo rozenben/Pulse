@@ -3,10 +3,10 @@
 // entries are sent to the server (§11.6a).
 import { useState } from "react";
 import { ImportResult, importContacts } from "../core/contacts.js";
-import { COUNTRIES, Preview, RawEntry, buildPreview, fromPicker, parseCsv, parseVcf } from "../core/contactsParse.js";
+import { COUNTRIES, Preview, RawEntry, buildPreview, fromPicker, parseCsv, parseVcf, toE164 } from "../core/contactsParse.js";
 import { Button, Sheet, friendlyError } from "./components.js";
 import { Icon } from "./icons.js";
-import { COUNTRY_KEY, defaultCountry } from "./ContactEditor.js";
+import { defaultCountry } from "./ContactEditor.js";
 
 type Source = "PICKER" | "VCF" | "CSV";
 const MAX_FILE = 5 * 1024 * 1024;
@@ -23,12 +23,21 @@ export function ImportContacts({ open, onClose }: { open: boolean; onClose: () =
   const [result, setResult] = useState<ImportResult>();
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const preview: Preview | undefined = raw ? buildPreview(raw.entries, country) : undefined;
+  // Inline fixes for numbers that did not parse, keyed "entry:phone".
+  const [fixes, setFixes] = useState<Record<string, string>>({});
+  const entries: RawEntry[] | undefined = raw?.entries.map((e, i) => ({ ...e, phones: e.phones.map((p, j) => fixes[`${i}:${j}`] ?? p) }));
+  const preview: Preview | undefined = entries ? buildPreview(entries, country) : undefined;
+  // Invalid numbers (shown, excluded unless fixed inline).
+  const invalid = (raw?.entries ?? []).flatMap((e, i) =>
+    e.phones.map((p, j) => ({ key: `${i}:${j}`, name: e.name, original: p, value: fixes[`${i}:${j}`] ?? p }))
+      .filter((x) => !toE164(x.value, country)),
+  );
 
   const reset = () => {
     setRaw(undefined);
     setResult(undefined);
     setErr(undefined);
+    setFixes({});
   };
   const close = () => {
     reset();
@@ -80,11 +89,10 @@ export function ImportContacts({ open, onClose }: { open: boolean; onClose: () =
             value={country}
             onChange={(e) => {
               setCountry(e.target.value);
-              localStorage.setItem(COUNTRY_KEY, e.target.value);
             }}
           >
             {COUNTRIES.map((c) => (
-              <option key={c.iso} value={c.iso}>{c.name}</option>
+              <option key={c.iso} value={c.iso}>{c.flag} {c.name} (+{c.dial})</option>
             ))}
           </select>
         </label>
@@ -115,15 +123,35 @@ export function ImportContacts({ open, onClose }: { open: boolean; onClose: () =
             <p className="small">
               <strong data-testid="import-count">{preview.contacts.length}</strong> contact{preview.contacts.length === 1 ? "" : "s"} from {raw.label}
               {preview.merged > 0 && <> · {preview.merged} duplicate{preview.merged === 1 ? "" : "s"} merged</>}
-              {preview.invalid.length > 0 && <> · {preview.invalid.length} number{preview.invalid.length === 1 ? "" : "s"} skipped</>}
+              {invalid.length > 0 && <> · <span data-testid="import-invalid-count">{invalid.length}</span> invalid number{invalid.length === 1 ? "" : "s"} excluded</>}
             </p>
             <ul className="import-list">
               {preview.contacts.slice(0, 200).map((c) => (
                 <li key={(c.phone_e164 ?? "") + (c.username ?? "")} data-testid="import-row" className="small">
-                  <span>{c.display_name}</span> <span className="muted">{c.phone_e164 ?? "@" + c.username}</span>
+                  <span>{c.display_name}</span> <span className="muted" data-testid="import-row-phone">{c.phone_e164 ?? "@" + c.username}</span>
                 </li>
               ))}
             </ul>
+            {invalid.length > 0 && (
+              <div className="stack" data-testid="import-invalid">
+                <p className="small"><strong>Not valid numbers</strong>. These are not imported unless you fix them:</p>
+                <ul className="import-list">
+                  {invalid.slice(0, 100).map((x) => (
+                    <li key={x.key} data-testid="import-invalid-row" className="small">
+                      <span>{x.name || "(no name)"}</span>{" "}
+                      <input
+                        className="input"
+                        data-testid="import-fix"
+                        aria-label={`Fix number for ${x.name || "contact"}`}
+                        inputMode="tel"
+                        value={x.value}
+                        onChange={(e) => setFixes({ ...fixes, [x.key]: e.target.value })}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <Button block data-testid="import-confirm" disabled={busy || preview.contacts.length === 0} onClick={doImport}>
               Import {preview.contacts.length}
             </Button>

@@ -24,6 +24,7 @@
     "src/core/payload.ts",
     "src/core/policy.ts",
     "src/core/contactsParse.ts",
+    "src/core/phone.ts",
     "test/**/*.ts"
   ]
 }

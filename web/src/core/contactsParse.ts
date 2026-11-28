@@ -9,59 +9,9 @@ export interface ParsedContact {
   note?: string;
 }
 
-/** Calling codes offered in the import dialog's default-country picker. */
-export const COUNTRIES: { iso: string; name: string; cc: string }[] = [
-  { iso: "US", name: "United States / Canada (+1)", cc: "1" },
-  { iso: "GB", name: "United Kingdom (+44)", cc: "44" },
-  { iso: "DE", name: "Germany (+49)", cc: "49" },
-  { iso: "FR", name: "France (+33)", cc: "33" },
-  { iso: "ES", name: "Spain (+34)", cc: "34" },
-  { iso: "IT", name: "Italy (+39)", cc: "39" },
-  { iso: "NL", name: "Netherlands (+31)", cc: "31" },
-  { iso: "CH", name: "Switzerland (+41)", cc: "41" },
-  { iso: "SE", name: "Sweden (+46)", cc: "46" },
-  { iso: "PL", name: "Poland (+48)", cc: "48" },
-  { iso: "IE", name: "Ireland (+353)", cc: "353" },
-  { iso: "IN", name: "India (+91)", cc: "91" },
-  { iso: "BR", name: "Brazil (+55)", cc: "55" },
-  { iso: "MX", name: "Mexico (+52)", cc: "52" },
-  { iso: "AU", name: "Australia (+61)", cc: "61" },
-  { iso: "NZ", name: "New Zealand (+64)", cc: "64" },
-  { iso: "JP", name: "Japan (+81)", cc: "81" },
-  { iso: "CN", name: "China (+86)", cc: "86" },
-  { iso: "ZA", name: "South Africa (+27)", cc: "27" },
-  { iso: "NG", name: "Nigeria (+234)", cc: "234" },
-];
-
-const E164 = /^\+[1-9][0-9]{6,14}$/;
-
-/**
- * Normalises a phone number to E.164. Numbers with "+" or "00" are taken as
- * international; otherwise the default country's calling code is applied
- * (dropping a national trunk "0", or a leading "1" for NANP). Returns
- * undefined when the result is not a plausible E.164 number.
- */
-export function toE164(raw: string, defaultCountry = "US"): string | undefined {
-  let s = raw.trim().replace(/^tel:/i, "");
-  s = s.replace(/(ext\.?|x|;).*$/i, ""); // drop extensions
-  const intl = s.startsWith("+") || s.startsWith("00");
-  let digits = s.replace(/[^0-9]/g, "");
-  if (!digits) return undefined;
-  let out: string;
-  if (intl) {
-    out = "+" + (s.startsWith("00") ? digits.slice(2) : digits);
-  } else {
-    const cc = COUNTRIES.find((c) => c.iso === defaultCountry)?.cc ?? "1";
-    if (cc === "1") {
-      if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
-      if (digits.length !== 10) return undefined;
-    } else if (digits.startsWith("0")) {
-      digits = digits.replace(/^0+/, "");
-    }
-    out = "+" + cc + digits;
-  }
-  return E164.test(out) ? out : undefined;
-}
+import { toE164 } from "./phone.js";
+// Normalisation lives in phone.ts (libphonenumber-js); re-exported for callers.
+export { COUNTRIES, toE164, normalizePhone } from "./phone.js";
 
 const USERNAME = /^@?[A-Za-z0-9_.]{3,32}$/;
 
