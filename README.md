@@ -1,6 +1,6 @@
 # Pulse
 
-A social app that combines WhatsApp-style private and group messaging with a Facebook-style social network. Every message, post, comment and like must be authorized by on-device biometric verification (fingerprint or face).
+A biometric-signed, end-to-end encrypted messenger (1:1 and group chats, calls, backup). Every message and call must be authorized by on-device biometric verification (fingerprint or face). Design Revision 3 removed the former social feed (posts, comments, reactions, follows, friend requests).
 
 - [System Design Document (Revision 2)](docs/DESIGN.md): threat model, the biometric Action Assertion protocol, UX, E2E encryption, architecture, data model, APIs, sequence diagrams, scaling, compliance and roadmap. Revision 2 adds E2EE audio/video calls, the Single Primary device model with OTP onboarding, store-and-forward message storage, a 1:1 chat grace period, and manual encrypted backup and import.
 - **[Try it: review guide](docs/REVIEW.md)**: `make review` (or `make docker-review` with only Docker installed) starts the web app with a guided walkthrough.
@@ -21,7 +21,7 @@ A social app that combines WhatsApp-style private and group messaging with a Fac
 | `crates/pulse-bav` | Rust Biometric Attestation Verifier (BAV) |
 | `crates/pulse-sim` | Rust device simulator library + `pulse-sim` CLI: software ASK/GK/DPoP/E2EE keys, modelled biometric gate, seq counter, dev test attestations |
 | `tests/simdriver/` | Go module `pulse/simdriver`: typed wrapper around the `pulse-sim` CLI for Go tests |
-| `services/` | Go module `pulse/services`: gateway, auth/device, messaging, posts, graph, feed, media, notifications, calls (see `services/README.md`) |
+| `services/` | Go module `pulse/services`: gateway, auth/device, messaging, graph (users, blocks), media (E2EE blobs), calls (see `services/README.md`) |
 | `web/` | TypeScript web client (WebAuthn, `userVerification: "required"`) |
 | `tests/acceptance/` | Go module `pulse/acceptance`: end-to-end scenario runner |
 | `scripts/` | `dev-up.sh`, `dev-down.sh`, `gen-dev-keys.sh`, `secret-scan.sh`, `test-scripts.sh`, `pulsed-smoke.sh` |
@@ -52,14 +52,11 @@ Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
   2. Enter that number in the web app, then enter the OTP from the outbox page.
   3. Create the passkey. User verification is required, and real Touch ID / Windows Hello work on localhost in dev.
   4. Approve the QR payload with `.dev/bin/pulse-devprimary approve --qr '<qr>'`.
-- Posts, edits, comments and reactions each fetch a challenge, build the canonical payload, and compute the `PULSE-AA-v1` digest with the Rust core (WASM, `web/pkg`). They then call `navigator.credentials.get({challenge: digest, userVerification: "required"})` and submit the envelope. The UI shows "Awaiting verification…" until the server accepts. A cancelled prompt keeps the draft and sends nothing.
+- Gated writes (messages) each fetch a challenge, build the canonical payload, and compute the `PULSE-AA-v1` digest with the Rust core (WASM, `web/pkg`). They then call `navigator.credentials.get({challenge: digest, userVerification: "required"})` and submit the envelope. The UI shows "Awaiting verification…" until the server accepts. A cancelled prompt keeps the draft and sends nothing.
 - `web/pkg` (the WASM core) is a gitignored build output. `make test-web`, `make lint-web` and `make build-web` depend on `build-wasm`, so they work on a clean checkout after `make setup`; bare `npm run build|typecheck|dev` in `web/` build it on demand if it is missing (`web/scripts/ensure-wasm.mjs`).
 - `make test-web` runs the TS unit tests and then `web/e2e/*.test.mjs`. The e2e suite brings the stack up with `make run` on test ports, uses Chromium with a CDP virtual authenticator (`ctap2`, `internal`, UV on or off) and uses `pulse-devprimary` as the approving phone. It covers:
-  - enrollment, then a post, comment, reaction and edit;
-  - UV=false rejected, with nothing persisted;
-  - an exact replay rejected (401 `SESSION_INVALID`, spent DPoP proof); the identical body under a fresh proof returns the stored original result (`replayed: true`, same `assertion_id` and `post_id`, no new post); the same spent challenge with a corrupted signature gets `ASSERTION_SIGNATURE_INVALID`, and with different text `ASSERTION_PAYLOAD_MISMATCH`;
-  - a body tampered via route interception rejected with `ASSERTION_PAYLOAD_MISMATCH`;
-  - a cancelled prompt that keeps the draft;
+  - enrollment, then the authenticated shell (Chats);
+  - a message send whose identical retry returns the original `assertion_id`, while the same spent challenge with other ciphertext gets `ASSERTION_PAYLOAD_MISMATCH` and with a corrupted signature `ASSERTION_SIGNATURE_INVALID`;
   - a WebAuthn anchor that gets `grace: null`;
   - browser digests equal to the Rust test vectors;
   - `make stop` leaves none of the three ports listening.
@@ -77,9 +74,9 @@ Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
   - the device list, with a "This wasn't me — veto" button for PENDING/HOLD devices (signs `ONBOARDING_VETO`; the server handler arrives in M19);
   - quick-send (incoming grace) Off / Default / Custom, per chat or as the default, signed as `GRACE_POLICY_SET`. The browser checks incoming grace against the policy it signed (`web/src/core/policy.ts`); a per-chat signature overrides the default, and what the server reports can only tighten it, never loosen it;
   - the Verified activity list built from local evidence, plus the list of dropped (unverifiable) messages.
-- `make test-web-ui` (UI1) runs `web/e2e/ui.test.mjs`: at phone (390x844) and desktop (1280x800) widths it navigates between every pair of tabs (Chats, Feed, Friends, Settings) and back with the browser Back button, checks the post-sign-in default route (`#/chats`), deep links, no horizontal scroll, draft kept on a cancelled biometric prompt, and saves full-page screenshots to `web/e2e/screenshots/` (gitignored).
-- UI2 adds `web/e2e/ui2.test.mjs` (also run by `make test-web-ui`): starting a chat by phone number through `GET /v1/users/lookup`, verified messages with a simulator, friend requests by `@username`, a friend's post in the feed, and Settings (profile, devices, theme), at phone and desktop widths.
-- Web UI: design tokens in `web/src/ui/styles.css` (light/dark via `prefers-color-scheme`), shell layout in `web/src/ui/layout.css`, components in `web/src/ui/components.tsx`, hash routes in `web/src/ui/route.ts` (`#/chats`, `#/chats/<id>`, `#/feed`, `#/friends`, `#/settings`, dev `#/outbox`).
+- `make test-web-ui` (UI1) runs `web/e2e/ui.test.mjs`: at phone (390x844) and desktop (1280x800) widths it navigates between every pair of tabs (Chats, Friends, Settings) and back with the browser Back button, checks the post-sign-in default route (`#/chats`), deep links, no horizontal scroll, and saves full-page screenshots to `web/e2e/screenshots/` (gitignored).
+- UI2 adds `web/e2e/ui2.test.mjs` (also run by `make test-web-ui`): starting a chat by phone number through `GET /v1/users/lookup`, verified messages with a simulator, saving people to a private, device-local friends list by `@username`, and Settings (profile, devices, theme), at phone and desktop widths.
+- Web UI: design tokens in `web/src/ui/styles.css` (light/dark via `prefers-color-scheme`), shell layout in `web/src/ui/layout.css`, components in `web/src/ui/components.tsx`, hash routes in `web/src/ui/route.ts` (`#/chats`, `#/chats/<id>`, `#/friends`, `#/settings`, dev `#/outbox`).
 - `make test-web-messaging` runs `web/e2e/messaging.test.mjs` against `pulse-sim` peers driven by the real `pulse-client` engine. It covers:
   - a two-way exchange in which each side verifies locally;
   - grace badge and aria-label, linked to the anchor;
@@ -313,59 +310,20 @@ make test-grace  # BAV grace suite + real-stack WebSocket tests
 make test-grace-client  # M15: client quick-send state machine, fallback, recipient chain checks
 ```
 
-### Social graph and content (M16: `services/internal/{graph,social}`)
+### Users, blocks and E2EE media (`services/internal/{graph,media}`)
 
-Session-only graph endpoints (no assertion; rate-limited):
-`POST /v1/friends/requests {user_id}`, `POST /v1/friends/requests/{user_id}/accept|decline`,
-`DELETE /v1/friends/{user_id}`, `GET /v1/friends`, `POST /v1/follows {followee_id}`,
-`DELETE /v1/follows/{id}`, `GET /v1/follows`, `POST /v1/blocks {user_id}`,
-`DELETE /v1/blocks/{user_id}`, `GET /v1/blocks`, `POST /v1/groups {name}`, `POST /v1/pages {name}`.
-A block removes follows and the friendship in both directions and ends grace chains.
+The social feed was removed in Design Revision 3 (milestone RM1): there are no posts,
+comments, reactions, feed, follows or friend requests, and their routes return `404`.
+Migration `0014_remove_social.sql` drops their tables.
 
-Gated content (server recomputes `content_hash` from the request body):
-
-- `POST /v1/posts {container_id (usr_/grp_/page_), text, media[], audience}` — `POST_CREATE`
-  (target `timeline`/`group`/`page`), hash `JCS({text, media, audience})`.
-- `PATCH /v1/posts/{id} {base_version, text, media[], audience}` — `POST_EDIT` (target `post`),
-  hash adds `base_version`. A stale version is `409 VERSION_CONFLICT` with
-  `challenge_consumed: true`. Every revision is a `post_revisions` row with its own assertion.
-- `POST /v1/comments {post_id, parent_comment_id?, text, media[]}` — `COMMENT_CREATE`
-  (target `post`, or `comment` for a reply). Replies are one level (`422 REPLY_DEPTH_EXCEEDED`).
-- Session-only: `DELETE /v1/posts/{id}`, `DELETE /v1/comments/{id}` and `POST …/restore`
-  (30 days, then `410 RESTORE_EXPIRED`); reads `GET /v1/posts/{id}[/revisions|/comments]`,
-  `GET /v1/users/{id}/posts`, `GET /v1/groups/{id}/posts`.
-
-Schema triggers refuse any `posts`/`post_revisions`/`comments` row whose `assertion_id`
-has no matching verified `action_assertions` row (type, author, content hash). Writes run under
-the `pulse_social` / `pulse_graph` DB roles, each granted only its own tables.
-
-```
-make test-social
-```
-
-### Reactions, feed, media, notifications (M17)
-
-- `POST /v1/reactions` (`REACTION_SET`): `{target_id, reaction: "LIKE"|…|null, action_assertion}`.
-  Set, change and remove (`null`) each need an assertion; one reaction per user per target.
-- `POST /v1/reactions/batch`: `{items:[{target_id, reaction}] (1–10), action_assertion}`, where
-  the assertion is one batch signature over `actions[]`. The response has per-item
-  `results[]` (`APPLIED`, or `REJECTED` with `code`). One `action_assertions` row is
-  written per item, all sharing the `assertion_id`, with `batch_index`.
-- `GET /v1/reactions?target_id=` returns counts and `my_reaction`.
-- `GET /v1/feed?limit=&before_ms=` reads the fan-out-on-write Redis timeline, with
-  visibility and blocks re-checked at read time.
-- `POST /v1/media/uploads` takes `{kind: E2EE|PUBLIC, data: b64url}`; `GET /v1/media/{id}`
-  serves the blob. E2EE blobs expire after 30 days.
-- Notifications (comments and reactions on your content, ids only) go to the in-process
-  sink and the dev outbox.
-- Rate limits: `REACTION_SET` 120/min (a batch costs one per item), `COMMENT_CREATE`
-  20/min, `POST_CREATE` 30/h. New accounts get 25% for 7 days. Over the limit returns
-  `429 RATE_LIMITED` with `Retry-After`.
+- Session-only: `POST /v1/blocks {user_id}`, `DELETE /v1/blocks/{user_id}`, `GET /v1/blocks`;
+  user lookup `GET /v1/users/lookup`. A block ends grace chains.
+- `POST /v1/media/uploads` stores E2EE message blobs only (30-day expiry); `GET /v1/media/{id}`.
 - Simulator offline outbox: `pulse-sim outbox-queue` (≤ 10 sealed `MESSAGE_SEND` items),
   then `pulse-sim outbox-flush --biometric-ok true` (one batch signature).
 
 ```
-make test-reactions-feed
+make test-graph
 ```
 
 ### Device simulator (`pulse-sim`)

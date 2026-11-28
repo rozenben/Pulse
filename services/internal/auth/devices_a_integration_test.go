@@ -104,7 +104,7 @@ func TestDevicesAFlowALink(t *testing.T) {
 	// Before approval: no session, no reads, no writes.
 	s.Want(s.Do(p.Dev, "POST", "/v1/onboarding/"+p.OnboardingID+"/complete", nil, p.AT), 403, "CREDENTIAL_ON_HOLD")
 	s.Want(s.Do(p.Dev, "GET", "/v1/devices", nil, p.AT), 403, "ONBOARDING_SCOPE")
-	s.Want(s.Do(p.Dev, "GET", "/v1/feed", nil, p.AT), 403, "ONBOARDING_SCOPE")
+	s.Want(s.Do(p.Dev, "GET", "/v1/conversations", nil, p.AT), 403, "ONBOARDING_SCOPE")
 
 	// A PROBATION primary may not link (granting type needs ACTIVE).
 	s.Want(approve(s, primary, l, "DEVICE_LINK"), 403, "PROBATION_RESTRICTED")
@@ -185,7 +185,7 @@ func TestDevicesAPrimaryTransfer(t *testing.T) {
 	s := stacktest.New(t, stacktest.Options{})
 	old := s.FirstDevice("ios")
 	s.Activate(old)
-	pre := s.MustChallenge(old, "POST_CREATE") // obtained while still live
+	pre := s.MustChallenge(old, "CALL_PLACE") // obtained while still live
 	p := s.PendingDevice(old, "android", "PRIMARY")
 	l := link(s, p)
 	if l["mgmt_type"] != "PRIMARY_TRANSFER" {
@@ -208,10 +208,10 @@ func TestDevicesAPrimaryTransfer(t *testing.T) {
 	// Old device: session dead, BAV refuses its credential.
 	s.Want(s.Do(old.Dev, "GET", "/v1/devices", nil, old.AT), 401, "")
 	h := stacktest.ContentHash(t, map[string]any{"x": 1})
-	tgt := simdriver.Target{Type: "timeline", ID: old.UserID}
-	env := s.Sign(old, pre, "POST_CREATE", tgt, h)
+	tgt := stacktest.DemoSimTarget(old.UserID)
+	env := s.Sign(old, pre, "CALL_PLACE", tgt, h)
 	_, err := s.BAV.Client.VerifyAndConsume(t.Context(), env, bavclient.Expected{UserID: old.UserID, DeviceID: old.DeviceID,
-		ActionType: "POST_CREATE", Target: &bavclient.Target{Type: tgt.Type, ID: tgt.ID}, ContentHash: h})
+		ActionType: "CALL_PLACE", Target: &bavclient.Target{Type: tgt.Type, ID: tgt.ID}, ContentHash: h})
 	if e := bavclient.AsError(err); e == nil || e.Code != "CREDENTIAL_REVOKED" {
 		t.Fatalf("old credential verdict: %v", err)
 	}
@@ -386,7 +386,7 @@ func TestDevicesACompanionLink(t *testing.T) {
 		t.Fatalf("companions %d", n)
 	}
 	// A companion session holds no credential: it cannot obtain challenges.
-	cr := s.Do(c.Dev, "POST", "/v1/actions/challenge", map[string]any{"action_type": "POST_CREATE", "count": 1}, c.AT)
+	cr := s.Do(c.Dev, "POST", "/v1/actions/challenge", map[string]any{"action_type": "CALL_PLACE", "count": 1}, c.AT)
 	if cr.Status < 400 {
 		t.Fatalf("companion got challenges: %s", cr.Raw)
 	}

@@ -20,11 +20,11 @@ fn code_of<T: std::fmt::Debug>(r: Result<T, pulse_bav::error::BavError>) -> Code
 fn valid_native_assertion_is_accepted_and_persisted() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     let out = app
         .verify_and_consume(
             "test",
-            &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+            &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
         )
         .unwrap();
     assert!(!out.replayed);
@@ -60,7 +60,7 @@ fn valid_native_assertion_is_accepted_and_persisted() {
             &[&d.cred],
         )
         .unwrap();
-    assert_eq!(row.get::<_, String>(0), "COMMENT_CREATE");
+    assert_eq!(row.get::<_, String>(0), "CALL_PLACE");
     assert_eq!(row.get::<_, String>(1), t.id);
     assert_eq!(
         row.get::<_, Vec<u8>>(2),
@@ -72,7 +72,7 @@ fn valid_native_assertion_is_accepted_and_persisted() {
     assert!(row.get::<_, bool>(6));
     // Next challenge issued for the same action type.
     let next = out.next_challenge.unwrap();
-    assert_eq!(next.action_type, "COMMENT_CREATE");
+    assert_eq!(next.action_type, "CALL_PLACE");
     // last_seq persisted durably.
     let ls: i64 = db()
         .query_one("SELECT last_seq FROM credentials WHERE id=$1", &[&d.cred])
@@ -117,31 +117,31 @@ fn message_send_goes_to_message_assertions() {
 fn replayed_challenge_rejected() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     let env = sign(&d, &p);
     app.verify_and_consume(
         "test",
-        &req(env.clone(), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+        &req(env.clone(), expected_for(&d, "CALL_PLACE", &t, &h)),
     )
     .unwrap();
     // Same challenge, different payload (new client_action_id, seq, content).
     let ch = pulse_bav::verify::ChallengeOut {
         challenge_id: p.common().challenge_id.clone(),
         challenge: p.common().challenge.clone(),
-        action_type: "COMMENT_CREATE".into(),
+        action_type: "CALL_PLACE".into(),
         expires_at: 0,
     };
     let h2 = content_hash(b"other");
     let p2 = build(
         &mut d,
         &ch,
-        AssertionKind::Action(ActionType::CommentCreate),
+        AssertionKind::Action(ActionType::CallPlace),
         t.clone(),
         &h2,
     );
     let r = app.verify_and_consume(
         "test",
-        &req(sign(&d, &p2), expected_for(&d, "COMMENT_CREATE", &t, &h2)),
+        &req(sign(&d, &p2), expected_for(&d, "CALL_PLACE", &t, &h2)),
     );
     assert_eq!(code_of(r), Code::ChallengeAlreadyUsed);
     assert_eq!(count_rows(&d), 1);
@@ -151,18 +151,18 @@ fn replayed_challenge_rejected() {
 fn identical_retry_returns_original_result() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     let env = sign(&d, &p);
     let a = app
         .verify_and_consume(
             "test",
-            &req(env.clone(), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+            &req(env.clone(), expected_for(&d, "CALL_PLACE", &t, &h)),
         )
         .unwrap();
     let b = app
         .verify_and_consume(
             "test",
-            &req(env, expected_for(&d, "COMMENT_CREATE", &t, &h)),
+            &req(env, expected_for(&d, "CALL_PLACE", &t, &h)),
         )
         .unwrap();
     assert!(b.replayed);
@@ -174,18 +174,18 @@ fn identical_retry_returns_original_result() {
 fn client_action_id_reuse_with_different_digest_rejected() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     app.verify_and_consume(
         "test",
-        &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+        &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
     )
     .unwrap();
     // New challenge, same client_action_id.
-    let ch = challenge(&app, &d, "COMMENT_CREATE");
+    let ch = challenge(&app, &d, "CALL_PLACE");
     let mut p2 = build(
         &mut d,
         &ch,
-        AssertionKind::Action(ActionType::CommentCreate),
+        AssertionKind::Action(ActionType::CallPlace),
         t.clone(),
         &h,
     );
@@ -194,7 +194,7 @@ fn client_action_id_reuse_with_different_digest_rejected() {
     }
     let r = app.verify_and_consume(
         "test",
-        &req(sign(&d, &p2), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+        &req(sign(&d, &p2), expected_for(&d, "CALL_PLACE", &t, &h)),
     );
     assert_eq!(code_of(r), Code::ClientActionIdReused);
     assert_eq!(count_rows(&d), 1);
@@ -204,7 +204,7 @@ fn client_action_id_reuse_with_different_digest_rejected() {
 fn expired_challenge_rejected() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     // BAV clock moves 121 s ahead; client_ts stays within skew of the new time.
     app.clock.set_offset_ms(121_000);
     let mut p = p;
@@ -213,7 +213,7 @@ fn expired_challenge_rejected() {
     }
     let r = app.verify_and_consume(
         "test",
-        &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+        &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
     );
     assert_eq!(code_of(r), Code::ChallengeExpired);
     assert_eq!(count_rows(&d), 0);
@@ -224,47 +224,47 @@ fn challenge_bound_to_other_user_credential_or_type_rejected() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
     let mut other = enroll("ACTIVE", "PRIMARY");
-    let t = post_target();
+    let t = conv_target();
     let h = content_hash(b"x");
     // Challenge issued to `other`, used by `d`.
-    let ch = challenge(&app, &other, "COMMENT_CREATE");
+    let ch = challenge(&app, &other, "CALL_PLACE");
     let p = build(
         &mut d,
         &ch,
-        AssertionKind::Action(ActionType::CommentCreate),
+        AssertionKind::Action(ActionType::CallPlace),
         t.clone(),
         &h,
     );
     let r = app.verify_and_consume(
         "test",
-        &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+        &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
     );
     assert_eq!(code_of(r), Code::ChallengeUnknown);
-    // Challenge for POST_EDIT used for COMMENT_CREATE.
-    let ch = challenge(&app, &d, "POST_EDIT");
+    // Challenge for CALL_ANSWER used for CALL_PLACE.
+    let ch = challenge(&app, &d, "CALL_ANSWER");
     let p = build(
         &mut d,
         &ch,
-        AssertionKind::Action(ActionType::CommentCreate),
+        AssertionKind::Action(ActionType::CallPlace),
         t.clone(),
         &h,
     );
     let r = app.verify_and_consume(
         "test",
-        &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+        &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
     );
     assert_eq!(code_of(r), Code::AssertionActionMismatch);
     // Never-issued challenge.
     let fake = pulse_bav::verify::ChallengeOut {
         challenge_id: wid(IdKind::Challenge, new_uuid()),
         challenge: pulse_core::encoding::b64url_encode(&[7u8; 32]),
-        action_type: "COMMENT_CREATE".into(),
+        action_type: "CALL_PLACE".into(),
         expires_at: 0,
     };
     let p = build(
         &mut other,
         &fake,
-        AssertionKind::Action(ActionType::CommentCreate),
+        AssertionKind::Action(ActionType::CallPlace),
         t.clone(),
         &h,
     );
@@ -272,23 +272,23 @@ fn challenge_bound_to_other_user_credential_or_type_rejected() {
         "test",
         &req(
             sign(&other, &p),
-            expected_for(&other, "COMMENT_CREATE", &t, &h),
+            expected_for(&other, "CALL_PLACE", &t, &h),
         ),
     );
     assert_eq!(code_of(r), Code::ChallengeUnknown);
     // Wrong challenge bytes for a real id.
-    let mut ch = challenge(&app, &d, "COMMENT_CREATE");
+    let mut ch = challenge(&app, &d, "CALL_PLACE");
     ch.challenge = pulse_core::encoding::b64url_encode(&[9u8; 32]);
     let p = build(
         &mut d,
         &ch,
-        AssertionKind::Action(ActionType::CommentCreate),
+        AssertionKind::Action(ActionType::CallPlace),
         t.clone(),
         &h,
     );
     let r = app.verify_and_consume(
         "test",
-        &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+        &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
     );
     assert_eq!(code_of(r), Code::ChallengeUnknown);
     assert_eq!(count_rows(&d), 0);
@@ -298,10 +298,10 @@ fn challenge_bound_to_other_user_credential_or_type_rejected() {
 fn endpoint_action_type_mismatch_rejected() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     let r = app.verify_and_consume(
         "test",
-        &req(sign(&d, &p), expected_for(&d, "REACTION_SET", &t, &h)),
+        &req(sign(&d, &p), expected_for(&d, "MESSAGE_SEND", &t, &h)),
     );
     assert_eq!(code_of(r), Code::AssertionActionMismatch);
 }
@@ -311,29 +311,29 @@ fn payload_mismatches_rejected() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
     // content_hash differs from the received bytes.
-    let (p, t, _h) = comment(&mut d, &app);
+    let (p, t, _h) = call_place(&mut d, &app);
     let r = app.verify_and_consume(
         "test",
         &req(
             sign(&d, &p),
-            expected_for(&d, "COMMENT_CREATE", &t, &content_hash(b"tampered")),
+            expected_for(&d, "CALL_PLACE", &t, &content_hash(b"tampered")),
         ),
     );
     assert_eq!(code_of(r), Code::AssertionPayloadMismatch);
     // Target differs.
-    let (p, _t, h) = comment(&mut d, &app);
+    let (p, _t, h) = call_place(&mut d, &app);
     let r = app.verify_and_consume(
         "test",
         &req(
             sign(&d, &p),
-            expected_for(&d, "COMMENT_CREATE", &post_target(), &h),
+            expected_for(&d, "CALL_PLACE", &conv_target(), &h),
         ),
     );
     assert_eq!(code_of(r), Code::AssertionPayloadMismatch);
     // Actor differs from the session user.
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     let other = enroll("ACTIVE", "PRIMARY");
-    let mut e = expected_for(&d, "COMMENT_CREATE", &t, &h);
+    let mut e = expected_for(&d, "CALL_PLACE", &t, &h);
     e.user_id = other.user_id();
     e.device_id = None;
     let r = app.verify_and_consume("test", &req(sign(&d, &p), e));
@@ -345,7 +345,7 @@ fn payload_mismatches_rejected() {
 fn any_signed_byte_change_breaks_signature() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     let sigb = sign_assertion(&d.sk, &p);
     // Change a byte the server does not rebuild (client_ts) after signing.
     let mut p2 = p.clone();
@@ -356,7 +356,7 @@ fn any_signed_byte_change_breaks_signature() {
         "test",
         &req(
             envelope(&p2, &sigb),
-            expected_for(&d, "COMMENT_CREATE", &t, &h),
+            expected_for(&d, "CALL_PLACE", &t, &h),
         ),
     );
     assert_eq!(code_of(r), Code::AssertionSignatureInvalid);
@@ -368,24 +368,24 @@ fn bad_and_high_s_signatures_rejected() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
     // High-S form of a valid signature.
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     let high = sig::flip_s(&sign_assertion(&d.sk, &p)).unwrap();
     let r = app.verify_and_consume(
         "test",
         &req(
             envelope(&p, &high),
-            expected_for(&d, "COMMENT_CREATE", &t, &h),
+            expected_for(&d, "CALL_PLACE", &t, &h),
         ),
     );
     assert_eq!(code_of(r), Code::AssertionSignatureInvalid);
     // Signed by another key.
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     let stranger = p256::ecdsa::SigningKey::random(&mut rand_core::OsRng);
     let r = app.verify_and_consume(
         "test",
         &req(
             envelope(&p, &sign_assertion(&stranger, &p)),
-            expected_for(&d, "COMMENT_CREATE", &t, &h),
+            expected_for(&d, "CALL_PLACE", &t, &h),
         ),
     );
     assert_eq!(code_of(r), Code::AssertionSignatureInvalid);
@@ -397,13 +397,13 @@ fn clock_skew_rejected() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
     for delta in [91_000i64, -91_000] {
-        let (mut p, t, h) = comment(&mut d, &app);
+        let (mut p, t, h) = call_place(&mut d, &app);
         if let SignedPayload::Single(sp) = &mut p {
             sp.common.client_ts = now_ms() + delta;
         }
         let r = app.verify_and_consume(
             "test",
-            &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+            &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
         );
         assert_eq!(code_of(r), Code::AssertionClockSkew);
     }
@@ -415,19 +415,19 @@ fn seq_regression_rejected_and_flagged() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
     d.seq = 10;
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     app.verify_and_consume(
         "test",
-        &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+        &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
     )
     .unwrap();
     // Equal (11 again) and lower (5) are both regressions.
     for s in [11u64, 5] {
         d.seq = s - 1; // build() increments
-        let (p, t, h) = comment(&mut d, &app);
+        let (p, t, h) = call_place(&mut d, &app);
         let r = app.verify_and_consume(
             "test",
-            &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+            &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
         );
         assert_eq!(code_of(r), Code::AssertionCounterRegression);
     }
@@ -453,11 +453,11 @@ fn ineligible_credential_states_rejected() {
         ("REVOKED", Code::CredentialRevoked),
     ] {
         let mut d = enroll("ACTIVE", "PRIMARY");
-        let (p, t, h) = comment(&mut d, &app);
+        let (p, t, h) = call_place(&mut d, &app);
         set_status(&d, status);
         let r = app.verify_and_consume(
             "test",
-            &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+            &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
         );
         assert_eq!(code_of(r), code, "status {status}");
         assert_eq!(count_rows(&d), 0, "status {status}");
@@ -467,7 +467,7 @@ fn ineligible_credential_states_rejected() {
             credential_id: d.cred_id(),
             device_id: None,
             session_id: None,
-            action_type: "COMMENT_CREATE".into(),
+            action_type: "CALL_PLACE".into(),
             count: None,
         });
         assert_eq!(code_of(r), code, "issue for {status}");
@@ -543,12 +543,12 @@ fn management_role_and_probation_rules() {
 fn frozen_account_blocks_gated_writes() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     db().execute("UPDATE users SET frozen_at = now() WHERE id=$1", &[&d.user])
         .unwrap();
     let r = app.verify_and_consume(
         "test",
-        &req(sign(&d, &p), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+        &req(sign(&d, &p), expected_for(&d, "CALL_PLACE", &t, &h)),
     );
     assert_eq!(code_of(r), Code::AccountFrozen);
 }
@@ -558,8 +558,8 @@ fn unknown_or_foreign_credential_rejected() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
     let other = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
-    let mut e = expected_for(&d, "COMMENT_CREATE", &t, &h);
+    let (p, t, h) = call_place(&mut d, &app);
+    let mut e = expected_for(&d, "CALL_PLACE", &t, &h);
     e.device_id = Some(other.device_id());
     let r = app.verify_and_consume("test", &req(sign(&d, &p), e));
     assert_eq!(code_of(r), Code::CredentialUnknown);
@@ -569,11 +569,11 @@ fn unknown_or_foreign_credential_rejected() {
 fn malformed_envelopes_rejected() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     for bad in ["", "{}", "not json", "{\"version\":2}"] {
         let r = app.verify_and_consume(
             "test",
-            &req(bad.into(), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+            &req(bad.into(), expected_for(&d, "CALL_PLACE", &t, &h)),
         );
         assert_eq!(code_of(r), Code::AssertionMalformed);
     }
@@ -582,7 +582,7 @@ fn malformed_envelopes_rejected() {
     v["format"] = "webauthn".into();
     let r = app.verify_and_consume(
         "test",
-        &req(v.to_string(), expected_for(&d, "COMMENT_CREATE", &t, &h)),
+        &req(v.to_string(), expected_for(&d, "CALL_PLACE", &t, &h)),
     );
     assert_eq!(code_of(r), Code::AssertionMalformed);
 }
@@ -600,14 +600,14 @@ fn challenge_cap_and_grace_type_rules() {
         count: Some(n),
     };
     assert_eq!(
-        code_of(app.issue_challenges(&mk(6, "COMMENT_CREATE"))),
+        code_of(app.issue_challenges(&mk(6, "CALL_PLACE"))),
         Code::AssertionMalformed
     );
     assert_eq!(
         code_of(app.issue_challenges(&mk(1, "MESSAGE_SEND_GRACE"))),
         Code::AssertionMalformed
     );
-    let first = app.issue_challenges(&mk(5, "COMMENT_CREATE")).unwrap();
+    let first = app.issue_challenges(&mk(5, "CALL_PLACE")).unwrap();
     assert_eq!(first.len(), 5);
     for c in &first {
         assert_eq!(
@@ -619,13 +619,13 @@ fn challenge_cap_and_grace_type_rules() {
         assert!(c.expires_at - now_ms() <= 120_000);
     }
     // A sixth evicts the oldest: at most 5 outstanding.
-    app.issue_challenges(&mk(1, "COMMENT_CREATE")).unwrap();
+    app.issue_challenges(&mk(1, "CALL_PLACE")).unwrap();
     let mut d = d;
     let p = build(
         &mut d,
         &first[0],
-        AssertionKind::Action(ActionType::CommentCreate),
-        post_target(),
+        AssertionKind::Action(ActionType::CallPlace),
+        conv_target(),
         &content_hash(b"x"),
     );
     let t = match &p {
@@ -636,7 +636,7 @@ fn challenge_cap_and_grace_type_rules() {
         "test",
         &req(
             sign(&d, &p),
-            expected_for(&d, "COMMENT_CREATE", &t, &content_hash(b"x")),
+            expected_for(&d, "CALL_PLACE", &t, &content_hash(b"x")),
         ),
     );
     assert_eq!(code_of(r), Code::ChallengeUnknown);
@@ -646,13 +646,13 @@ fn challenge_cap_and_grace_type_rules() {
 fn rejection_goes_to_audit_stream_only() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut d, &app);
+    let (p, t, h) = call_place(&mut d, &app);
     let high = sig::flip_s(&sign_assertion(&d.sk, &p)).unwrap();
     let r = app.verify_and_consume(
         "test",
         &req(
             envelope(&p, &high),
-            expected_for(&d, "COMMENT_CREATE", &t, &h),
+            expected_for(&d, "CALL_PLACE", &t, &h),
         ),
     );
     assert_eq!(code_of(r), Code::AssertionSignatureInvalid);
@@ -690,5 +690,26 @@ fn rejection_goes_to_audit_stream_only() {
                 "{v}"
             );
         }
+    }
+}
+
+/// DESIGN Revision 3 removed the social feed: the BAV refuses the former
+/// action types as unknown, whether they appear in the signed payload or as
+/// the endpoint's expected type.
+#[test]
+fn removed_social_action_types_rejected() {
+    let app = app();
+    let mut d = enroll("ACTIVE", "PRIMARY");
+    for removed in ["POST_CREATE", "POST_EDIT", "COMMENT_CREATE", "REACTION_SET"] {
+        let (p, t, h) = call_place(&mut d, &app);
+        let env = sign(&d, &p).replace("\"CALL_PLACE\"", &format!("\"{removed}\""));
+        let r = app.verify_and_consume("test", &req(env, expected_for(&d, removed, &t, &h)));
+        assert_eq!(code_of(r), Code::AssertionMalformed, "{removed} in payload");
+        let (p, t, h) = call_place(&mut d, &app);
+        let r = app.verify_and_consume("test", &req(sign(&d, &p), expected_for(&d, removed, &t, &h)));
+        assert!(
+            matches!(code_of(r), Code::AssertionMalformed | Code::AssertionActionMismatch),
+            "{removed} as expected type"
+        );
     }
 }

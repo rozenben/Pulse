@@ -27,18 +27,18 @@ fn issue(app: &App, d: &Dev) -> Result<Vec<ChallengeOut>, BavError> {
         credential_id: d.cred_id(),
         device_id: None,
         session_id: None,
-        action_type: "COMMENT_CREATE".into(),
+        action_type: "CALL_PLACE".into(),
         count: Some(1),
     })
 }
 
 fn comment_on(d: &mut Dev, ch: &ChallengeOut, body: &[u8]) -> (SignedPayload, Target, String) {
-    let t = post_target();
+    let t = conv_target();
     let h = content_hash(body);
     let p = build(
         d,
         ch,
-        AssertionKind::Action(ActionType::CommentCreate),
+        AssertionKind::Action(ActionType::CallPlace),
         t.clone(),
         &h,
     );
@@ -52,7 +52,7 @@ fn submit(
 ) -> Result<pulse_bav::verify::VerifyOutcome, BavError> {
     app.verify_and_consume(
         "test",
-        &req(sign(d, p), expected_for(d, "COMMENT_CREATE", t, h)),
+        &req(sign(d, p), expected_for(d, "CALL_PLACE", t, h)),
     )
 }
 
@@ -69,8 +69,8 @@ fn cache_push_invalidation_rejects_immediately() {
         let app = cached_app(5_000);
         let mut d = enroll("ACTIVE", "PRIMARY");
         let (c1, c2) = (
-            challenge(&app, &d, "COMMENT_CREATE"),
-            challenge(&app, &d, "COMMENT_CREATE"),
+            challenge(&app, &d, "CALL_PLACE"),
+            challenge(&app, &d, "CALL_PLACE"),
         );
         let first = comment_on(&mut d, &c1, b"one");
         submit(&app, &d, &first).unwrap();
@@ -107,8 +107,8 @@ fn cache_entry_expires_after_ttl_without_invalidation() {
     let app = cached_app(300);
     let mut d = enroll("ACTIVE", "PRIMARY");
     let (c1, c2) = (
-        challenge(&app, &d, "COMMENT_CREATE"),
-        challenge(&app, &d, "COMMENT_CREATE"),
+        challenge(&app, &d, "CALL_PLACE"),
+        challenge(&app, &d, "CALL_PLACE"),
     );
     let first = comment_on(&mut d, &c1, b"one");
     submit(&app, &d, &first).unwrap();
@@ -156,7 +156,7 @@ fn cache_ttl_is_capped_at_five_seconds() {
 fn durable_backstop_rejects_reuse_after_redis_restore() {
     let app = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let ch = challenge(&app, &d, "COMMENT_CREATE");
+    let ch = challenge(&app, &d, "CALL_PLACE");
     let first = comment_on(&mut d, &ch, b"one");
     submit(&app, &d, &first).unwrap();
     // Simulate Redis losing the consumption and restoring the old record.
@@ -167,7 +167,7 @@ fn durable_backstop_rejects_reuse_after_redis_restore() {
         credential_id: d.cred_id(),
         device_id: Some(d.device_id()),
         session_id: None,
-        action_type: "COMMENT_CREATE".into(),
+        action_type: "CALL_PLACE".into(),
         issued_at_ms: now_ms(),
         expires_at_ms: now_ms() + 120_000,
     };
@@ -207,7 +207,7 @@ fn durable_backstop_rejects_reuse_after_redis_restore() {
 fn redis_down_fails_closed() {
     let good = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let ch = challenge(&good, &d, "COMMENT_CREATE");
+    let ch = challenge(&good, &d, "CALL_PLACE");
     let dead = app_with(Env::Test, 0, &infra().0, "redis://127.0.0.1:1/0");
     assert_eq!(code_of(issue(&dead, &d)), Code::BavUnavailable);
     assert_eq!(Code::BavUnavailable.status(), 503);
@@ -220,7 +220,7 @@ fn redis_down_fails_closed() {
 fn database_down_fails_closed() {
     let good = app();
     let mut d = enroll("ACTIVE", "PRIMARY");
-    let ch = challenge(&good, &d, "COMMENT_CREATE");
+    let ch = challenge(&good, &d, "CALL_PLACE");
     let dead = app_with(
         Env::Test,
         0,
@@ -245,7 +245,7 @@ fn production_refuses_dev_test_attestation() {
     let (db, redis) = infra().clone();
     let prod = app_with(Env::Production, 0, &db, &redis);
     let mut d = enroll("ACTIVE", "PRIMARY"); // DEV_TEST_ATTESTED
-    let ch = challenge(&test_app, &d, "COMMENT_CREATE");
+    let ch = challenge(&test_app, &d, "CALL_PLACE");
     let c = comment_on(&mut d, &ch, b"one");
     assert_eq!(code_of(submit(&prod, &d, &c)), Code::AttestationRejected);
     assert_eq!(code_of(issue(&prod, &d)), Code::AttestationRejected);

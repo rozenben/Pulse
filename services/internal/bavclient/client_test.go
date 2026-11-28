@@ -53,7 +53,7 @@ func mint(t *testing.T, sk *ecdsa.PrivateKey, c Claims) string {
 }
 
 const envelope = `{"version":1,"format":"pulse-native-v1","credential_id":"cred_x","challenge_id":"chl_x",` +
-	`"signed_payload":{"v":1,"action_type":"POST_CREATE","actor_id":"usr_a","seq":3},"signature":"AA"}`
+	`"signed_payload":{"v":1,"action_type":"CALL_PLACE","actor_id":"usr_a","seq":3},"signature":"AA"}`
 
 type fake struct {
 	t      *testing.T
@@ -83,7 +83,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err := json.Unmarshal(body, &req); err != nil {
 			f.t.Errorf("bad request: %v", err)
 		}
-		if req.Expected.ActionType == "COMMENT_CREATE" {
+		if req.Expected.ActionType == "CALL_ANSWER" {
 			w.WriteHeader(409)
 			_, _ = w.Write([]byte(`{"code":"CHALLENGE_ALREADY_USED","status":409,"detail":"replay"}`))
 			return
@@ -126,7 +126,7 @@ func setup(t *testing.T) (*fake, *Client, *manualClock) {
 	return f, c, clk
 }
 
-var exp = Expected{UserID: "usr_a", ActionType: "POST_CREATE"}
+var exp = Expected{UserID: "usr_a", ActionType: "CALL_PLACE"}
 
 func wantUnavailable(t *testing.T, err error) {
 	t.Helper()
@@ -154,7 +154,7 @@ func TestTokenExpiredAfterFiveSecondsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, _ := AssertionDigest([]byte(envelope))
-	b := Binding{Digest: d, Aud: "pulsed", UserID: "usr_a", ActionType: "POST_CREATE"}
+	b := Binding{Digest: d, Aud: "pulsed", UserID: "usr_a", ActionType: "CALL_PLACE"}
 	clk.add(4999 * time.Millisecond)
 	if _, err := VerifyToken(c.o.VTokenKey, out.Token, b, clk.Now()); err != nil {
 		t.Fatalf("token should still be valid: %v", err)
@@ -177,7 +177,7 @@ func TestBindingMismatchesRefused(t *testing.T) {
 		"digest":   func(c *Claims) { c.Digest = "sha256:" + strings.Repeat("0", 64) },
 		"audience": func(c *Claims) { c.Aud = "other" },
 		"user":     func(c *Claims) { c.UserID = "usr_b" },
-		"action":   func(c *Claims) { c.ActionType = "COMMENT_CREATE" },
+		"action":   func(c *Claims) { c.ActionType = "CALL_ANSWER" },
 		"lifetime": func(c *Claims) { c.ExpMs = c.IatMs + 60000 },
 		"version":  func(c *Claims) { c.V = 2 },
 		"future":   func(c *Claims) { c.IatMs += 10000; c.ExpMs += 10000 },
@@ -208,7 +208,7 @@ func TestTamperedOrForeignTokenRefused(t *testing.T) {
 				d, _ := AssertionDigest([]byte(envelope))
 				now := f.clk.Now().UnixMilli()
 				return mint(f.t, other, Claims{V: 1, Aud: "pulsed", AssertionID: "aa_1", Digest: d, UserID: "usr_a",
-					DeviceID: "dev_1", CredentialID: "cred_x", ActionType: "POST_CREATE", BatchSize: 1, IatMs: now, ExpMs: now + 5000})
+					DeviceID: "dev_1", CredentialID: "cred_x", ActionType: "CALL_PLACE", BatchSize: 1, IatMs: now, ExpMs: now + 5000})
 			}
 		},
 		"high-s": func(*fake) func(string) string {
@@ -236,7 +236,7 @@ func TestTamperedOrForeignTokenRefused(t *testing.T) {
 
 func TestTypedErrorPassesThrough(t *testing.T) {
 	_, c, _ := setup(t)
-	_, err := c.VerifyAndConsume(context.Background(), []byte(envelope), Expected{UserID: "usr_a", ActionType: "COMMENT_CREATE"})
+	_, err := c.VerifyAndConsume(context.Background(), []byte(envelope), Expected{UserID: "usr_a", ActionType: "CALL_ANSWER"})
 	if e := AsError(err); e == nil || e.Code != "CHALLENGE_ALREADY_USED" || e.Status != 409 {
 		t.Fatalf("got %v", err)
 	}
@@ -273,7 +273,7 @@ func TestUnreachableFailsClosed(t *testing.T) {
 	c, _ := New(Options{BaseURL: url, Caller: "pulsed", Key: make([]byte, 32), VTokenKey: &sk.PublicKey})
 	_, err := c.VerifyAndConsume(context.Background(), []byte(envelope), exp)
 	wantUnavailable(t, err)
-	_, err = c.IssueChallenges(context.Background(), ChallengeRequest{UserID: "u", CredentialID: "c", ActionType: "POST_CREATE"})
+	_, err = c.IssueChallenges(context.Background(), ChallengeRequest{UserID: "u", CredentialID: "c", ActionType: "CALL_PLACE"})
 	wantUnavailable(t, err)
 }
 

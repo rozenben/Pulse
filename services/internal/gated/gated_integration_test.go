@@ -12,7 +12,6 @@ import (
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/problem"
 	"pulse/services/internal/stacktest"
-	"pulse/simdriver"
 )
 
 func newStack(t *testing.T) (*stacktest.Stack, *stacktest.Demo) {
@@ -27,8 +26,8 @@ func newStack(t *testing.T) (*stacktest.Stack, *stacktest.Demo) {
 
 func post(s *stacktest.Stack, a *stacktest.Account, text string) stacktest.Resp {
 	s.T.Helper()
-	ch := s.MustChallenge(a, "POST_CREATE")
-	env := s.Sign(a, ch, "POST_CREATE", simdriver.Target{Type: "timeline", ID: a.UserID}, stacktest.DemoHash(s, text))
+	ch := s.MustChallenge(a, "CALL_PLACE")
+	env := s.Sign(a, ch, "CALL_PLACE", stacktest.DemoSimTarget(a.UserID), stacktest.DemoHash(s, text))
 	return s.Do(a.Dev, "POST", "/v1/demo/notes", map[string]any{"text": text, "action_assertion": env}, a.AT)
 }
 
@@ -91,7 +90,7 @@ func TestCommitRequiresTokenBoundToDigest(t *testing.T) {
 	wantRefused(t, s, demo, "assertion swapped", otherAssertion)
 
 	otherType := v1
-	otherType.ActionType = "POST_EDIT"
+	otherType.ActionType = "CALL_ANSWER"
 	wantRefused(t, s, demo, "action type swapped", otherType)
 
 	// Control: the untampered verdict commits (inside its 5 s lifetime).
@@ -138,8 +137,8 @@ func TestOutboxRelayPublishesDeferredEvents(t *testing.T) {
 func TestIdenticalRetryReturnsOriginalResult(t *testing.T) {
 	s, _ := newStack(t)
 	a := s.FirstDevice("android")
-	ch := s.MustChallenge(a, "POST_CREATE")
-	env := s.Sign(a, ch, "POST_CREATE", simdriver.Target{Type: "timeline", ID: a.UserID}, stacktest.DemoHash(s, "once"))
+	ch := s.MustChallenge(a, "CALL_PLACE")
+	env := s.Sign(a, ch, "CALL_PLACE", stacktest.DemoSimTarget(a.UserID), stacktest.DemoHash(s, "once"))
 	body := map[string]any{"text": "once", "action_assertion": env}
 	r1 := s.Do(a.Dev, "POST", "/v1/demo/notes", body, a.AT)
 	s.Want(r1, 201, "")
@@ -152,14 +151,14 @@ func TestIdenticalRetryReturnsOriginalResult(t *testing.T) {
 		t.Fatalf("retry wrote %d rows", n)
 	}
 	// Same challenge, different payload: refused, nothing written.
-	env2 := s.Sign(a, ch, "POST_CREATE", simdriver.Target{Type: "timeline", ID: a.UserID}, stacktest.DemoHash(s, "twice"))
+	env2 := s.Sign(a, ch, "CALL_PLACE", stacktest.DemoSimTarget(a.UserID), stacktest.DemoHash(s, "twice"))
 	r3 := s.Do(a.Dev, "POST", "/v1/demo/notes", map[string]any{"text": "twice", "action_assertion": env2}, a.AT)
 	if r3.Status < 400 {
 		t.Fatalf("replayed challenge with a new payload accepted: %s", r3.Raw)
 	}
 	// Payload mismatch: signed text differs from the body.
-	ch2 := s.MustChallenge(a, "POST_CREATE")
-	env3 := s.Sign(a, ch2, "POST_CREATE", simdriver.Target{Type: "timeline", ID: a.UserID}, stacktest.DemoHash(s, "signed"))
+	ch2 := s.MustChallenge(a, "CALL_PLACE")
+	env3 := s.Sign(a, ch2, "CALL_PLACE", stacktest.DemoSimTarget(a.UserID), stacktest.DemoHash(s, "signed"))
 	r4 := s.Do(a.Dev, "POST", "/v1/demo/notes", map[string]any{"text": "tampered", "action_assertion": env3}, a.AT)
 	s.Want(r4, 422, "ASSERTION_PAYLOAD_MISMATCH")
 	if n := s.Count(`SELECT count(*) FROM demo_notes`); n != 1 {

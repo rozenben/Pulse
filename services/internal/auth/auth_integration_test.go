@@ -53,7 +53,7 @@ func TestFirstDeviceFlowAndLedger(t *testing.T) {
 	for _, c := range []struct{ m, p string }{
 		{"GET", "/v1/sessions"}, {"GET", "/v1/sessions/current"},
 		{"GET", "/v1/users/usr_00000000000000000000000000/credentials"},
-		{"POST", "/v1/posts"}, {"POST", "/v1/messages"}, {"POST", "/v1/actions/challenge"},
+		{"POST", "/v1/blocks"}, {"POST", "/v1/messages"}, {"POST", "/v1/actions/challenge"},
 	} {
 		e.want(e.do(d, c.m, c.p, map[string]any{}, onbTok), 403, "ONBOARDING_SCOPE")
 	}

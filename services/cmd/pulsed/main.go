@@ -24,7 +24,6 @@ import (
 	"pulse/services/internal/config"
 	"pulse/services/internal/db"
 	"pulse/services/internal/events"
-	"pulse/services/internal/feed"
 	"pulse/services/internal/gated"
 	"pulse/services/internal/gateway"
 	"pulse/services/internal/grace"
@@ -34,13 +33,11 @@ import (
 	"pulse/services/internal/media"
 	"pulse/services/internal/messaging"
 	"pulse/services/internal/messaging/reaper"
-	"pulse/services/internal/notify"
 	"pulse/services/internal/outbox"
 	"pulse/services/internal/ratelimit"
 	"pulse/services/internal/redisx"
 	"pulse/services/internal/server"
 	"pulse/services/internal/session"
-	"pulse/services/internal/social"
 	"pulse/services/migrations"
 )
 
@@ -170,21 +167,6 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	socialSvc, err := social.New(social.Deps{Pool: pool, Clock: clk, Exec: exec, Gateway: gw, Limiter: limiter})
-	if err != nil {
-		return err
-	}
-
-	feedSvc, err := feed.New(ctx, feed.Deps{Pool: pool, Redis: rdb, Bus: bus, Clock: clk, Gateway: gw})
-	if err != nil {
-		return err
-	}
-	go feedSvc.Run(ctx, time.Second)
-	notifySvc, err := notify.New(ctx, notify.Deps{Pool: pool, Bus: bus, Sink: ob})
-	if err != nil {
-		return err
-	}
-	go notifySvc.Run(ctx, time.Second)
 	if cfg.BlobDir == "" {
 		return errors.New("PULSE_BLOB_DIR (or PULSE_KEY_DIR) is required for the blob store")
 	}
@@ -217,7 +199,7 @@ func run(args []string) error {
 		Reaper: jobs,
 		Config: cfg, Clock: clk, Sessions: sessions, Outbox: ob, Auth: authSvc, Gateway: gw, Keys: keySvc,
 		Mounts: []func(*http.ServeMux, *gateway.Gateway){msgSvc.Mount, graceSvc.Mount,
-			graphSvc.Mount, socialSvc.Mount, feedSvc.Mount, mediaSvc.Mount, authSvc.MountGated},
+			graphSvc.Mount, mediaSvc.Mount, authSvc.MountGated},
 		Ready: func(ctx context.Context) error {
 			if err := pool.Ping(ctx); err != nil {
 				return err

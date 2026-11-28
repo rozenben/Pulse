@@ -39,9 +39,6 @@ var (
 	// ChallengeIssuance: 120 challenges per minute per credential.
 	ChallengeIssuance = Limit{Name: "challenge", Capacity: 120, Window: time.Minute}
 	MessageSend       = Limit{Name: "MESSAGE_SEND", Capacity: 60, Window: time.Minute}
-	ReactionSet       = Limit{Name: "REACTION_SET", Capacity: 120, Window: time.Minute}
-	CommentCreate     = Limit{Name: "COMMENT_CREATE", Capacity: 20, Window: time.Minute}
-	PostCreate        = Limit{Name: "POST_CREATE", Capacity: 30, Window: time.Hour}
 	CallPlaceMinute   = Limit{Name: "CALL_PLACE:m", Capacity: 10, Window: time.Minute}
 	CallPlaceHour     = Limit{Name: "CALL_PLACE:h", Capacity: 60, Window: time.Hour}
 )

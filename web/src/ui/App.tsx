@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { clearKeys } from "../core/dpop.js";
 import { loadState } from "../core/state.js";
-import { Feed } from "./Feed.js";
 import { Chat } from "./Chat.js";
 import { Settings } from "./Settings.js";
 import { Inbox } from "../core/messaging.js";
@@ -78,8 +77,6 @@ export function App() {
         <main className="content">
           {active === "chats" ? (
             <Chat sel={route.conversation} onSelect={(id) => (location.hash = `#/chats/${encodeURIComponent(id)}`)} />
-          ) : active === "feed" ? (
-            <Feed />
           ) : active === "friends" ? (
             <Friends />
           ) : active === "settings" ? (

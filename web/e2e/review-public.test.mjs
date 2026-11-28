@@ -100,7 +100,7 @@ async function newPhone({ cookies } = {}) {
   });
   const page = await context.newPage();
   if (process.env.E2E_DEBUG) page.on("console", (m) => console.log("[page]", m.text()));
-  if (process.env.E2E_DEBUG) page.on("response", async (r) => { if (r.url().includes("/v1/feed") || r.url().includes("/posts")) console.log("[resp]", r.status(), r.url(), await r.text().catch(() => "")); });
+  if (process.env.E2E_DEBUG) page.on("response", async (r) => { if (r.url().includes("/v1/")) console.log("[resp]", r.status(), r.url(), await r.text().catch(() => "")); });
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
@@ -137,7 +137,7 @@ after(async () => {
 });
 
 test("without the review password every route returns 401", async () => {
-  for (const p of ["/", "/index.html", "/manifest.webmanifest", "/sw.js", "/#/chats", "/v1/feed", "/v1/ws",
+  for (const p of ["/", "/index.html", "/manifest.webmanifest", "/sw.js", "/#/chats", "/v1/conversations", "/v1/ws",
     "/v1/dev/outbox", "/v1/dev/clock", "/v1/onboarding/sessions", "/healthz", "/assets/x.js"]) {
     for (const auth of [null, "Basic " + Buffer.from("review:wrong-password-1").toString("base64")]) {
       for (const method of ["GET", "POST"]) {
@@ -169,7 +169,7 @@ test("the gate and auto-primaries refuse to start unless PULSE_ENV=dev", async (
   assert.equal(r.status, 403);
 });
 
-test("two people sign up on phones, find each other by number, exchange verified messages and see posts", async () => {
+test("two people sign up on phones, find each other by number, exchange verified messages and save each other as friends", async () => {
   const [a, b] = users;
   await signUp(a);
   await signUp(b);
@@ -207,35 +207,16 @@ test("two people sign up on phones, find each other by number, exchange verified
   await inA.waitFor({ timeout: 30_000 });
   assert.equal(await inA.getAttribute("data-badge"), "verified");
 
-  // Friends by phone number, then each sees the other's post.
-  await a.page.getByTestId("nav-friends").click();
-  await a.page.getByTestId("friend-handle").fill(b.phone);
-  await a.page.getByTestId("friend-find").click();
-  await a.page.getByTestId("friend-found").waitFor({ timeout: 15_000 });
-  await a.page.getByTestId("add-friend").click();
-  await b.page.getByTestId("nav-friends").click();
-  const inc = b.page.locator('[data-testid="incoming-row"]').first();
-  await inc.waitFor({ timeout: 30_000 });
-  await inc.getByTestId("accept-friend").click();
-  await b.page.locator('[data-testid="friend-row"]').first().waitFor({ timeout: 15_000 });
-  if (process.env.E2E_DEBUG) console.log("B friends:", await b.page.getByTestId("screen-friends").textContent());
-  if (process.env.E2E_DEBUG) console.log("A friends:", await a.page.getByTestId("screen-friends").textContent());
-
-  for (const [author, reader, text] of [[b, a, "a post from phone B"], [a, b, "a post from phone A"]]) {
-    await author.page.getByTestId("nav-feed").click();
-    await author.page.getByTestId("post-draft").fill(text);
-    await author.page.getByTestId("post-submit").click();
-    await author.page.getByTestId("post").filter({ hasText: text }).waitFor({ timeout: 30_000 });
-    const end = Date.now() + 30_000;
-    for (;;) {
-      await reader.page.goto(ORIGIN + "/#/feed");
-      await reader.page.reload();
-      await reader.page.getByTestId("post-draft").waitFor({ timeout: 20_000 });
-      await reader.page.waitForTimeout(1500);
-      if (await reader.page.getByTestId("post").filter({ hasText: text }).count()) break;
-      if (Date.now() > end) throw new Error(`reader never saw "${text}": ` + (await reader.page.getByTestId("feed").textContent()));
-      await reader.page.waitForTimeout(1000);
-    }
+  // Each saves the other to the private friends list by phone number.
+  for (const [me, other] of [[a, b], [b, a]]) {
+    await me.page.getByTestId("nav-friends").click();
+    await me.page.getByTestId("friend-handle").fill(other.phone);
+    await me.page.getByTestId("friend-find").click();
+    await me.page.getByTestId("friend-found").waitFor({ timeout: 15_000 });
+    await me.page.getByTestId("add-friend").click();
+    await me.page.locator('[data-testid="friend-row"]').first().waitFor({ timeout: 15_000 }).catch(async (e) => {
+      throw new Error(e.message + "\nscreen: " + (await me.page.getByTestId("screen-friends").textContent()) + " url: " + me.page.url());
+    });
   }
 });
 
@@ -314,8 +295,8 @@ test("installable PWA: manifest, icons, service worker; never caches /v1/", asyn
   await page.goto(ORIGIN + m.start_url);
   await page.locator('[data-testid="app-shell"][data-route="chats"]').waitFor({ timeout: 20_000 });
   assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller), "page is controlled by the service worker");
-  await page.getByTestId("nav-feed").click();
-  await page.getByTestId("post-draft").waitFor();
+  await page.getByTestId("nav-friends").click();
+  await page.getByTestId("screen-friends").waitFor();
   const cached = await page.evaluate(async () => {
     const urls = [];
     for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) urls.push(r.url);
@@ -368,10 +349,8 @@ test("stop and start again: the same URL keeps a number with its browser; a new 
   users.push(fresh);
   fresh.phone = a.phone;
   await signUp(fresh, ORIGIN2);
-  await fresh.page.getByTestId("nav-feed").click();
-  await fresh.page.getByTestId("post-draft").fill("back again on a new URL");
-  await fresh.page.getByTestId("post-submit").click();
-  await fresh.page.getByTestId("post").filter({ hasText: "back again on a new URL" }).waitFor({ timeout: 30_000 });
-  // The retired account's posts did not come along: it is a new account.
-  assert.equal(await fresh.page.getByTestId("post").filter({ hasText: "a post from phone A" }).count(), 0);
+  // The retired account's chats did not come along: it is a new account.
+  await fresh.page.locator('[data-testid="app-shell"][data-route="chats"]').waitFor({ timeout: 20_000 });
+  await fresh.page.waitForTimeout(2000);
+  assert.equal(await fresh.page.locator('[data-testid="conv"]').count(), 0);
 });

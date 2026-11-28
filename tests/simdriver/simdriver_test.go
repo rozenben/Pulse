@@ -210,7 +210,7 @@ func TestBiometricChangeInvalidatesForever(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := d.SignMgmt(SingleRequest{
-		MgmtType: "DEVICE_REVOKE", Target: Target{Type: "timeline", ID: NewID("usr")},
+		MgmtType: "DEVICE_REVOKE", Target: Target{Type: "user", ID: NewID("usr")},
 		ContentHash: contentHash([]byte("x")), ChallengeID: NewID("chl"), Challenge: randChallenge(t),
 	}, true); !IsCode(err, "KEY_INVALIDATED") {
 		t.Fatalf("mgmt after invalidation: want KEY_INVALIDATED, got %v", err)
@@ -225,8 +225,9 @@ func TestBatchOneSignatureAndLimits(t *testing.T) {
 	st, _ := d.Status()
 	pub := parseSPKI(t, st.AskPublicKey)
 	item := func() BatchItem {
-		return BatchItem{ActionType: "REACTION_SET", Target: Target{Type: "post", ID: NewID("pst")},
-			ContentHash: contentHash([]byte(`{"reaction":"LIKE"}`))}
+		return BatchItem{ActionType: "MESSAGE_SEND", Target: Target{Type: "conversation", ID: NewID("cnv")},
+			ContentHash: contentHash([]byte("sealed"))}
+
 	}
 	items := []BatchItem{item(), item(), item()}
 	a, err := d.SignBatch(BatchRequest{Actions: items, ChallengeID: NewID("chl"), Challenge: randChallenge(t)}, true)

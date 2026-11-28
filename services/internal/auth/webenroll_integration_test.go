@@ -250,9 +250,9 @@ func TestWebEnrollPendingUntilDeviceLink(t *testing.T) {
 		p.CredentialID, p.DeviceID = cred, r.Body["device_id"].(string)
 		// No session, no reads, before approval.
 		s.Want(s.Do(p.Dev, "POST", "/v1/onboarding/"+p.OnboardingID+"/complete", nil, p.AT), 403, "CREDENTIAL_ON_HOLD")
-		s.Want(s.Do(p.Dev, "GET", "/v1/feed", nil, p.AT), 403, "ONBOARDING_SCOPE")
+		s.Want(s.Do(p.Dev, "GET", "/v1/conversations", nil, p.AT), 403, "ONBOARDING_SCOPE")
 		s.Want(s.Do(p.Dev, "POST", "/v1/actions/challenge",
-			map[string]any{"action_type": "POST_CREATE", "count": 1}, p.AT), 403, "ONBOARDING_SCOPE")
+			map[string]any{"action_type": "CALL_PLACE", "count": 1}, p.AT), 403, "ONBOARDING_SCOPE")
 		if f == "packed" {
 			s.Activate(primary)
 			l := link(s, p)

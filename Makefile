@@ -18,7 +18,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
         build-web test-web lint-web run stop \
-        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-grace test-queue-lifecycle test-client-messaging test-grace-client test-social test-reactions-feed test-web-messaging test-web-ui test-review-public review-public docker-review-public demo-peer build-client build-bav clean
+        test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-grace test-queue-lifecycle test-client-messaging test-grace-client test-graph test-web-messaging test-web-ui test-review-public review-public docker-review-public demo-peer build-client build-bav clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -152,24 +152,15 @@ test-grace-client: dev-up ## Grace client: quick-send state machine, fallback, r
 	cd services && gofmt -l internal/grace internal/messaging | (! grep .) && go vet ./internal/grace/ ./internal/messaging/ && \
 		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_REQUIRE_CLIENT=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
 		go test -count=1 ./internal/grace/ ./internal/messaging/
-test-social: dev-up ## Social graph, posts, edits, comments (real BAV, schema guards, DB roles)
+test-graph: dev-up ## Blocks, E2EE media blob store, rate limits, removed-social schema (real BAV)
 	scripts/gen-dev-keys.sh
 	cargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet
-	cd services && gofmt -l internal/social internal/graph internal/db | (! grep .) && \
-		go vet ./internal/social/ ./internal/graph/ ./internal/db/ && \
+	cd services && gofmt -l internal/graph internal/media internal/ratelimit | (! grep .) && \
+		go vet ./internal/graph/ ./internal/media/ ./internal/ratelimit/ && \
 		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
-		go test -count=1 ./internal/social/ ./internal/graph/ ./migrations/ && \
+		go test -count=1 ./internal/graph/ ./internal/media/ ./internal/ratelimit/ ./migrations/ && \
 		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
-		go test -count=1 -run TestBlockKillSwitchEndFrameAndNewAnchor ./internal/messaging/
-test-reactions-feed: dev-up ## Reactions (single+batch), feed, media blob store, notify sink, rate limits
-	scripts/gen-dev-keys.sh
-	cargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet
-	cd services && gofmt -l internal/social internal/feed internal/media internal/notify internal/ratelimit | (! grep .) && \
-		go vet ./internal/social/ ./internal/feed/ ./internal/media/ ./internal/notify/ ./internal/ratelimit/ && \
-		PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
-		go test -count=1 ./internal/social/ ./internal/feed/ ./internal/media/ ./internal/notify/ ./internal/ratelimit/ ./migrations/
-	cargo test -p pulse-sim --quiet
-	go test -count=1 -run 'TestOfflineOutboxBatch|TestBatchOneSignatureAndLimits' ./tests/simdriver/
+		go test -count=1 -run 'TestBlockKillSwitchEndFrameAndNewAnchor|TestRemovedSocialRoutesAre404' ./internal/messaging/ ./internal/gateway/
 test-bav-attest: ## BAV: enrollment attestation, trust profiles and WebAuthn verification
 	scripts/gen-dev-keys.sh
 	cargo test -p pulse-bav --quiet --test attest --test webauthn
@@ -212,6 +203,7 @@ test-web: web/node_modules build-wasm ## Web client unit tests + Playwright e2e 
 	cargo test -p pulse-bav --quiet --test webauthn
 	cd services && PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
 		go test -count=1 -run 'WebEnroll' ./internal/auth/
+	cd web && npm run --silent build
 	cd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/*.test.mjs
 test-web-ui: web/node_modules build-wasm ## UI1: shell navigation, Back, default route, screenshots (Playwright)
 	cd web && npx tsc -p tsconfig.app.json

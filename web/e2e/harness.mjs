@@ -151,12 +151,6 @@ export async function startChat(page, handle) {
   return page.getByTestId("chat").getAttribute("data-conversation-id");
 }
 
-/** Open the Feed tab through the navigation. */
-export async function gotoFeed(page) {
-  await page.getByTestId("nav-feed").click();
-  await page.getByTestId("post-draft").waitFor({ timeout: 30_000 });
-}
-
 /** Run a session-scoped API call inside the page (browser DPoP key). */
 export async function pageApi(page, method, path, body) {
   return page.evaluate(
@@ -171,9 +165,3 @@ export async function pageApi(page, method, path, body) {
   );
 }
 
-export async function myPosts(page) {
-  const st = await page.evaluate(() => window.pulseDev.loadState());
-  const r = await pageApi(page, "GET", `/v1/users/${st.userId}/posts`);
-  if (!r.ok) throw new Error("timeline read failed: " + r.code);
-  return r.body.posts;
-}

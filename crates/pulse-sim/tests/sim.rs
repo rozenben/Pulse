@@ -134,8 +134,8 @@ fn locked_device_and_lockout_refuse_ask() {
     let mut d = device(Platform::AndroidKeystore);
     d.lock();
     let r = req(
-        ActionType::PostCreate,
-        Target::new(TargetType::Timeline, id(IdKind::User, 1)).unwrap(),
+        ActionType::MessageSend,
+        conv(),
         1,
     );
     assert!(matches!(
@@ -183,7 +183,7 @@ fn invalid_requests_are_rejected_before_the_prompt() {
     // Wrong target type for the action.
     let r = req(
         ActionType::MessageSend,
-        Target::new(TargetType::Post, id(IdKind::Post, 1)).unwrap(),
+        Target::new(TargetType::Call, id(IdKind::Call, 1)).unwrap(),
         1,
     );
     assert!(d.sign_action(&r, true, NOW).is_err());
@@ -228,13 +228,13 @@ fn mgmt_and_batch_verify() {
     assert_eq!(s.envelope.signed_payload["mgmt_type"], "DEVICE_REVOKE");
     verify(&d, &s);
 
-    let post = |n| Target::new(TargetType::Post, id(IdKind::Post, n)).unwrap();
+    let chat = |n| Target::new(TargetType::Conversation, id(IdKind::Conversation, n)).unwrap();
     let b = BatchRequest {
         actions: (1..=10)
             .map(|n| BatchItemRequest {
-                action_type: ActionType::ReactionSet,
-                target: post(n),
-                content_hash: Sha256Hash::of(b"{\"reaction\":\"LIKE\"}").to_wire(),
+                action_type: ActionType::MessageSend,
+                target: chat(n),
+                content_hash: Sha256Hash::of(&[n]).to_wire(),
                 nonce: None,
             })
             .collect(),

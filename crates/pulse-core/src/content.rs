@@ -12,22 +12,6 @@ use crate::error::{malformed, Result};
 use crate::ids::{IdKind, PulseId};
 use crate::jcs;
 
-/// A media reference inside post/comment content.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MediaRef {
-    pub media_id: String,
-    /// `sha256:<hex>` of the blob.
-    pub sha256: String,
-}
-
-impl MediaRef {
-    fn validate(&self) -> Result<()> {
-        PulseId::parse_kind(&self.media_id, IdKind::Media)?;
-        Sha256Hash::parse(&self.sha256).map(|_| ())
-    }
-}
-
 /// Call media kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -38,13 +22,6 @@ pub enum CallMedia {
 
 fn hash_value(v: &Value) -> Sha256Hash {
     Sha256Hash::of(&jcs::canonicalize(v).expect("built value canonicalizes"))
-}
-
-fn media_value(media: &[MediaRef]) -> Result<Value> {
-    for m in media {
-        m.validate()?;
-    }
-    Ok(serde_json::to_value(media).expect("media serializes"))
 }
 
 fn call_media(media: &[CallMedia]) -> Result<Value> {
@@ -68,52 +45,6 @@ fn call_id(id: &str) -> Result<()> {
 /// `MESSAGE_SEND` / `MESSAGE_SEND_GRACE`: SHA-256 of the raw Sealed Content.
 pub fn message(sealed_content: &[u8]) -> Sha256Hash {
     Sha256Hash::of(sealed_content)
-}
-
-/// `POST_CREATE`: `JCS({text, media:[{media_id, sha256}], audience})`.
-pub fn post_create(text: &str, media: &[MediaRef], audience: &str) -> Result<Sha256Hash> {
-    if audience.is_empty() {
-        return malformed("audience required");
-    }
-    Ok(hash_value(
-        &json!({"text": text, "media": media_value(media)?, "audience": audience}),
-    ))
-}
-
-/// `POST_EDIT`: as `POST_CREATE` plus `base_version`.
-pub fn post_edit(
-    text: &str,
-    media: &[MediaRef],
-    audience: &str,
-    base_version: u64,
-) -> Result<Sha256Hash> {
-    if audience.is_empty() {
-        return malformed("audience required");
-    }
-    if base_version == 0 {
-        return malformed("base_version starts at 1");
-    }
-    Ok(hash_value(&json!({
-        "text": text, "media": media_value(media)?, "audience": audience, "base_version": base_version
-    })))
-}
-
-/// `COMMENT_CREATE`: `JCS({text, media})`.
-pub fn comment_create(text: &str, media: &[MediaRef]) -> Result<Sha256Hash> {
-    Ok(hash_value(
-        &json!({"text": text, "media": media_value(media)?}),
-    ))
-}
-
-/// `REACTION_SET`: `JCS({"reaction": "LIKE"})`, or `{"reaction": null}` to
-/// remove (D-8). The storage sentinel `NONE` is not accepted on the wire.
-pub fn reaction_set(reaction: Option<&str>) -> Result<Sha256Hash> {
-    if let Some(r) = reaction {
-        if r.is_empty() || r == "NONE" || !r.bytes().all(|b| b.is_ascii_uppercase() || b == b'_') {
-            return malformed(format!("invalid reaction {r:?}"));
-        }
-    }
-    Ok(hash_value(&json!({ "reaction": reaction })))
 }
 
 /// `CALL_PLACE` (1:1): `JCS({call_id, kind:"DIRECT", media, offer_hash})`.

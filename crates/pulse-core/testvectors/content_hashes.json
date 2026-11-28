@@ -6,26 +6,6 @@
       "name": "message"
     },
     {
-      "content_hash": "sha256:647ef59906a2863d5c89c43d5efcda0529fedf1984e481eccea0fcd85a70ee2f",
-      "name": "post_create"
-    },
-    {
-      "content_hash": "sha256:7fa73d1fefe7e653ae87faf53f1c29060fef83ef5fe649325c7420815d940714",
-      "name": "post_edit"
-    },
-    {
-      "content_hash": "sha256:3b6dc81186268f4d61d3f6a11bbc8639f1b0cec020de6da7c5457b4fd822b53f",
-      "name": "comment_create"
-    },
-    {
-      "content_hash": "sha256:cec0e2989c050a581a1365fc8d5cc07cc470a246f4782e1cc3f70dd6e88e01f0",
-      "name": "reaction_like"
-    },
-    {
-      "content_hash": "sha256:876473c4c2a4a7a277622b7054351a3455ea878d2ad3b9a120c089bdfd20c530",
-      "name": "reaction_remove"
-    },
-    {
       "content_hash": "sha256:b6274a1ce17de78c890ac431738cc9cf47ddf914ca20131afb54dd1e67e86f33",
       "name": "call_place_direct"
     },

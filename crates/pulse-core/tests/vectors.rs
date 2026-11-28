@@ -8,7 +8,7 @@
 mod common;
 
 use common::*;
-use pulse_core::content::{self, CallMedia, MediaRef};
+use pulse_core::content::{self, CallMedia};
 use pulse_core::digest::{
     assertion_digest, assertion_jcs, domain_digest, grace_digest, grace_jcs, sign_assertion,
     sign_grace, verify_grace_assertion, verify_native_assertion, DOMAIN_ACTION_ASSERTION,
@@ -80,12 +80,12 @@ fn generate_assertions() -> Value {
     json!({
         "description": "Pulse Action Assertion vectors. digest = SHA-256(domain || 0x00 || jcs). Signatures are deterministic (RFC 6979) low-S DER, base64url; signature_high_s is the (r, n-s) twin that native verification must reject.",
         "vectors": [
-            assertion_vector("single-comment-native", &comment_single()),
+            assertion_vector("single-call-place-native", &call_place_single()),
             assertion_vector("single-message-anchor-with-grace", &anchor),
-            assertion_vector("single-post-webauthn-shape-no-seq", &webauthn_post()),
+            assertion_vector("single-message-webauthn-shape-no-seq", &webauthn_message()),
             assertion_vector("mgmt-device-revoke", &mgmt_revoke()),
-            assertion_vector("batch-reactions-3", &reaction_batch(3)),
-            assertion_vector("batch-reactions-10", &reaction_batch(10)),
+            assertion_vector("batch-messages-3", &message_batch(3)),
+            assertion_vector("batch-messages-10", &message_batch(10)),
             grace_vector("grace-index-1", &g1),
             grace_vector("grace-index-2", &g2),
         ]
@@ -93,10 +93,6 @@ fn generate_assertions() -> Value {
 }
 
 fn generate_content_hashes() -> Value {
-    let media = vec![MediaRef {
-        media_id: id(IdKind::Media, 7),
-        sha256: Sha256Hash::of(b"blob").to_wire(),
-    }];
     let call = id(IdKind::Call, 8);
     let h = |s: &[u8]| Sha256Hash::of(s);
     let v = |name: &str, hash: Sha256Hash| json!({"name": name, "content_hash": hash.to_wire()});
@@ -104,11 +100,6 @@ fn generate_content_hashes() -> Value {
         "description": "content_hash builders (implementation digest section 3.3) over fixed inputs; see tests/vectors.rs for inputs.",
         "vectors": [
             v("message", content::message(&sealed())),
-            v("post_create", content::post_create("hello world", &media, "PUBLIC").unwrap()),
-            v("post_edit", content::post_edit("hello world!", &media, "PUBLIC", 1).unwrap()),
-            v("comment_create", content::comment_create("Nice", &[]).unwrap()),
-            v("reaction_like", content::reaction_set(Some("LIKE")).unwrap()),
-            v("reaction_remove", content::reaction_set(None).unwrap()),
             v("call_place_direct", content::call_place_direct(&call, &[CallMedia::Audio], &h(b"offer")).unwrap()),
             v("call_answer_direct", content::call_answer_direct(&call, &h(b"place"), &[CallMedia::Audio], &h(b"answer")).unwrap()),
             v("call_place_group", content::call_place_group(&call, &[CallMedia::Audio, CallMedia::Video], 3, &h(b"fp"), &h(b"offer")).unwrap()),
@@ -134,23 +125,13 @@ fn content_hash_vectors_are_stable() {
 fn known_content_hashes() {
     // Independently computable: SHA-256 of the literal canonical bytes.
     assert_eq!(
-        content::reaction_set(Some("LIKE")).unwrap(),
-        Sha256Hash::of(br#"{"reaction":"LIKE"}"#)
-    );
-    assert_eq!(
-        content::reaction_set(None).unwrap(),
-        Sha256Hash::of(br#"{"reaction":null}"#)
-    );
-    assert_eq!(
-        content::comment_create("hi", &[]).unwrap(),
-        Sha256Hash::of(br#"{"media":[],"text":"hi"}"#)
+        content::call_modify(&json!({"type": "SCREEN_SHARE"})).unwrap(),
+        Sha256Hash::of(br#"{"type":"SCREEN_SHARE"}"#)
     );
     assert_eq!(
         content::grace_policy_set(None, 60, 5, 7).unwrap(),
         Sha256Hash::of(br#"{"conversation_id":"default","policy_version":7,"x":60,"y":5}"#)
     );
-    assert!(content::reaction_set(Some("NONE")).is_err());
-    assert!(content::post_create("x", &[], "").is_err());
 }
 
 /// Re-verify every vector from the file alone, as an independent consumer

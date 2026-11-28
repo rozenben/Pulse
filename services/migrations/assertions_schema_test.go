@@ -60,7 +60,7 @@ func (f *fixture) insertAssertion(r assertionRow) error {
 			(assertion_id, batch_index, batch_size, user_id, device_id, credential_id, challenge_id,
 			 action_type, is_mgmt, target_type, target_id, content_hash, payload_hash, signed_payload,
 			 format, client_action_id, client_ts, signature, uv_verified, seq, verified_at, bav_receipt_sig)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,'COMMENT_CREATE',false,'post','pst_x',$8,$8,'\x7b7d',
+			VALUES ($1,$2,$3,$4,$5,$6,$7,'CALL_PLACE',false,'conversation','cnv_x',$8,$8,'\x7b7d',
 			        'pulse-native-v1',$9,1,'\x30',$10,1,now(),$11)`,
 			r.assertionID, r.batchIndex, r.batchSize, r.user, r.dev, r.credn, r.challengeID, h,
 			r.clientActionID, r.uv, r.receipt)
@@ -154,7 +154,7 @@ func TestConsumedChallengeAndIdempotencyKeys(t *testing.T) {
 	consume := func() error {
 		_, err := f.pool.Exec(f.ctx, `INSERT INTO consumed_challenges
 			(challenge_id, assertion_id, user_id, credential_id, action_type, digest, result, consumed_at)
-			VALUES ($1,$2,$3,$4,'COMMENT_CREATE',$5,'{}',now())`, ch, ids.NewV7(time.Now()), u, ids.NewV7(time.Now()), h)
+			VALUES ($1,$2,$3,$4,'CALL_PLACE',$5,'{}',now())`, ch, ids.NewV7(time.Now()), u, ids.NewV7(time.Now()), h)
 		return err
 	}
 	if err := consume(); err != nil {

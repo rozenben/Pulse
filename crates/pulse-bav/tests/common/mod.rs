@@ -190,14 +190,14 @@ pub fn content_hash(body: &[u8]) -> String {
     Sha256Hash::of(body).to_wire()
 }
 
-pub fn post_target() -> Target {
+pub fn conv_target() -> Target {
     Target {
-        kind: TargetType::Post,
-        id: wid(IdKind::Post, new_uuid()),
+        kind: TargetType::Conversation,
+        id: wid(IdKind::Conversation, new_uuid()),
     }
 }
 
-/// A signed COMMENT_CREATE-style single payload.
+/// A signed CALL_PLACE-style single payload.
 pub struct Signed {
     pub payload: SignedPayload,
     pub envelope: Value,
@@ -252,14 +252,14 @@ pub fn req(assertion: String, expected: Expected) -> VerifyRequest {
     }
 }
 
-pub fn comment(d: &mut Dev, app: &App) -> (SignedPayload, Target, String) {
-    let ch = challenge(app, d, "COMMENT_CREATE");
-    let t = post_target();
+pub fn call_place(d: &mut Dev, app: &App) -> (SignedPayload, Target, String) {
+    let ch = challenge(app, d, "CALL_PLACE");
+    let t = conv_target();
     let h = content_hash(b"{\"media\":[],\"text\":\"hi\"}");
     let p = build(
         d,
         &ch,
-        AssertionKind::Action(ActionType::CommentCreate),
+        AssertionKind::Action(ActionType::CallPlace),
         t.clone(),
         &h,
     );

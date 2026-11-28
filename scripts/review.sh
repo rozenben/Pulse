@@ -86,7 +86,7 @@ if [[ -z "$APPROVED" ]]; then
   echo "  No browser asked to link within 15 minutes. Run the review again when you are ready."
   exit 1
 fi
-echo "  Approved. Your browser is now linked; it shows the Home feed within a few seconds."
+echo "  Approved. Your browser is now linked; it opens on Chats within a few seconds."
 
 step 3 "Starting a demo chat partner..."
 : >"$PEER_LOG"
@@ -112,9 +112,9 @@ bold "4. Things to try (see docs/REVIEW.md for the full checklist)"
 cat <<'EOF'
   - Chats: start a chat with the demo partner by phone number; tap the shield on a
     message to see what "Biometrically verified" means.
-  - Feed: post, comment, like and edit. Each one asks for your fingerprint or face first.
+  - Chats: send a message to the demo partner. Each message asks for your fingerprint or face first.
   - Cancel the biometric prompt: nothing is sent and your draft is kept.
-  - Friends: add the demo partner as a friend by phone number.
+  - Friends: save the demo partner to your Friends list by phone number, then start a chat.
   - Settings: devices, quick-send (grace) settings, verified activity, light/dark theme.
   - Try it at phone size too (browser dev tools, or narrow the window).
 EOF

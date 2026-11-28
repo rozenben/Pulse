@@ -79,7 +79,7 @@ mod tests {
             user_id: "u".into(),
             device_id: "d".into(),
             credential_id: "c".into(),
-            action_type: "POST_CREATE".into(),
+            action_type: "CALL_PLACE".into(),
             batch_size: 1,
             iat_ms: 1_000,
             exp_ms: 6_000,

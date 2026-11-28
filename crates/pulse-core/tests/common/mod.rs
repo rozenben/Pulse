@@ -50,15 +50,19 @@ pub fn sealed() -> Vec<u8> {
     b"\x01opaque-sealed-content-bytes".to_vec()
 }
 
-pub fn comment_single() -> SignedPayload {
+pub fn call_place_single() -> SignedPayload {
     SignedPayload::Single(
         ActionPayload::new(
-            AssertionKind::Action(ActionType::CommentCreate),
+            AssertionKind::Action(ActionType::CallPlace),
             common(1, Some(4812)),
-            Target::new(TargetType::Post, id(IdKind::Post, 3)).unwrap(),
-            content::comment_create("Nice photo!", &[])
-                .unwrap()
-                .to_wire(),
+            Target::new(TargetType::Conversation, id(IdKind::Conversation, 3)).unwrap(),
+            content::call_place_direct(
+                &id(IdKind::Call, 3),
+                &[content::CallMedia::Audio],
+                &Sha256Hash::of(b"offer"),
+            )
+            .unwrap()
+            .to_wire(),
             None,
         )
         .unwrap(),
@@ -83,15 +87,13 @@ pub fn message_anchor() -> SignedPayload {
     )
 }
 
-pub fn webauthn_post() -> SignedPayload {
+pub fn webauthn_message() -> SignedPayload {
     SignedPayload::Single(
         ActionPayload::new(
-            AssertionKind::Action(ActionType::PostCreate),
+            AssertionKind::Action(ActionType::MessageSend),
             common(3, None),
-            Target::new(TargetType::Timeline, id(IdKind::User, 1)).unwrap(),
-            content::post_create("hello", &[], "FRIENDS")
-                .unwrap()
-                .to_wire(),
+            Target::new(TargetType::Conversation, id(IdKind::Conversation, 6)).unwrap(),
+            content::message(b"\x01webauthn-sealed").to_wire(),
             None,
         )
         .unwrap(),
@@ -114,11 +116,10 @@ pub fn mgmt_revoke() -> SignedPayload {
 pub fn batch_items(n: usize) -> Vec<BatchItem> {
     (0..n)
         .map(|i| BatchItem {
-            action_type: ActionType::ReactionSet,
-            target: Target::new(TargetType::Post, id(IdKind::Post, 100 + i as u8)).unwrap(),
-            content_hash: content::reaction_set(if i % 2 == 0 { Some("LIKE") } else { None })
-                .unwrap()
-                .to_wire(),
+            action_type: ActionType::MessageSend,
+            target: Target::new(TargetType::Conversation, id(IdKind::Conversation, 100 + i as u8))
+                .unwrap(),
+            content_hash: content::message(format!("outbox-{i}").as_bytes()).to_wire(),
             nonce: uuid_v7(T0 + 1000 + i as u64, [i as u8; 10])
                 .hyphenated()
                 .to_string(),
@@ -126,7 +127,7 @@ pub fn batch_items(n: usize) -> Vec<BatchItem> {
         .collect()
 }
 
-pub fn reaction_batch(n: usize) -> SignedPayload {
+pub fn message_batch(n: usize) -> SignedPayload {
     SignedPayload::Batch(BatchPayload::new(common(5, Some(4815)), batch_items(n)).unwrap())
 }
 

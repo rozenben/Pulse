@@ -94,13 +94,13 @@ func TestScaled(t *testing.T) {
 
 func TestForAccountScalesNewAccounts(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if got := ratelimit.ForAccount(ratelimit.ReactionSet, now.Add(-time.Hour), now).Capacity; got != 30 {
-		t.Fatalf("new account REACTION_SET capacity %d, want 30", got)
+	if got := ratelimit.ForAccount(ratelimit.MessageSend, now.Add(-time.Hour), now).Capacity; got != 15 {
+		t.Fatalf("new account MESSAGE_SEND capacity %d, want 15", got)
 	}
-	if got := ratelimit.ForAccount(ratelimit.ReactionSet, now.Add(-8*24*time.Hour), now).Capacity; got != 120 {
-		t.Fatalf("old account REACTION_SET capacity %d, want 120", got)
+	if got := ratelimit.ForAccount(ratelimit.MessageSend, now.Add(-8*24*time.Hour), now).Capacity; got != 60 {
+		t.Fatalf("old account MESSAGE_SEND capacity %d, want 60", got)
 	}
-	if got := ratelimit.ForAccount(ratelimit.PostCreate, now, now).Capacity; got != 7 {
-		t.Fatalf("new account POST_CREATE capacity %d, want 7", got)
+	if got := ratelimit.ForAccount(ratelimit.CallPlaceMinute, now, now).Capacity; got != 2 {
+		t.Fatalf("new account CALL_PLACE:m capacity %d, want 2", got)
 	}
 }

@@ -1,12 +1,12 @@
 // UI2: chats by phone number / @username, verified exchange with a simulator
-// peer, friends (request, accept, follow), the friend's post in the feed,
+// peer, a private friends list (find and save),
 // settings, at phone (390x844) and desktop widths, with screenshots.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { startStack, stopStack, newPrimary, newBrowser, enroll, pageApi, startChat, gotoFeed } from "./harness.mjs";
+import { startStack, stopStack, newPrimary, newBrowser, enroll, pageApi, startChat } from "./harness.mjs";
 
 const SHOTS = join(dirname(fileURLToPath(import.meta.url)), "screenshots");
 mkdirSync(SHOTS, { recursive: true });
@@ -136,54 +136,18 @@ test("phone: chat list shows name, preview, time and unread dot", async () => {
   assert.equal(await row.getByTestId("unread").count(), 0, "opening the chat clears the unread dot");
 });
 
-test("phone: add a friend by @username, accept an incoming request, follow", async () => {
+test("phone: find a person by @username and save them to the private friends list", async () => {
   await page.getByTestId("nav-friends").click();
   await page.getByTestId("empty").waitFor();
-  await page.getByTestId("friend-handle").fill("@" + peer.username);
-  await page.getByTestId("friend-find").click();
-  await page.getByTestId("friend-found").waitFor({ timeout: 15_000 });
-  await page.getByTestId("add-friend").click();
-  await page.locator(`[data-testid="outgoing-row"][data-user-id="${peer.user_id}"]`).waitFor({ timeout: 15_000 });
-  await peer.cli("friend-accept", "--user", me);
-
-  await peer2.cli("friend-request", "--user", me);
-  const inc = page.locator(`[data-testid="incoming-row"][data-user-id="${peer2.user_id}"]`);
-  await inc.waitFor({ timeout: 15_000 });
-  await shot("ui2-phone-friends-requests");
-  await inc.getByTestId("accept-friend").click();
-  for (const u of [peer.user_id, peer2.user_id]) {
-    await page.locator(`[data-testid="friend-row"][data-user-id="${u}"]`).waitFor({ timeout: 15_000 });
+  for (const p of [peer, peer2]) {
+    await page.getByTestId("friend-handle").fill("@" + p.username);
+    await page.getByTestId("friend-find").click();
+    await page.getByTestId("friend-found").waitFor({ timeout: 15_000 });
+    await page.getByTestId("add-friend").click();
+    await page.locator(`[data-testid="friend-row"][data-user-id="${p.user_id}"]`).waitFor({ timeout: 15_000 });
   }
-  const row = page.locator(`[data-testid="friend-row"][data-user-id="${peer.user_id}"]`);
-  await row.getByTestId("follow").click();
-  await row.getByTestId("unfollow").waitFor({ timeout: 15_000 });
-  await row.getByTestId("unfollow").click();
-  await row.getByTestId("follow").waitFor({ timeout: 15_000 });
+  assert.equal(await page.locator(".tab .ic svg").count(), 3, "tab icons are SVG; three tabs");
   await shot("ui2-phone-friends");
-});
-
-test("phone: the friend's post shows in the feed; actions stay on one line", async () => {
-  await peer2.cli("post", "--text", "a post from my friend", "--audience", "FRIENDS");
-  await gotoFeed(page);
-  const post = page.getByTestId("post").filter({ hasText: "a post from my friend" });
-  for (let i = 0; i < 20 && !(await post.count()); i++) {
-    await page.waitForTimeout(500);
-    await page.getByTestId("nav-chat").click();
-    await gotoFeed(page);
-  }
-  await post.first().waitFor({ timeout: 10_000 });
-  // Avatar initials come from the author's name, never "You".
-  await page.getByTestId("post-draft").fill("my own post");
-  await page.getByTestId("post-submit").click();
-  const mine = page.getByTestId("post").filter({ hasText: "my own post" }).first();
-  await mine.waitFor({ timeout: 30_000 });
-  assert.notEqual((await mine.locator(".avatar").first().textContent()).toUpperCase(), "YO");
-  for (const btn of await mine.locator(".post-actions .btn").all()) {
-    const h = (await btn.boundingBox()).height;
-    assert.ok(h <= 44, `post action wraps (${h}px): ${await btn.textContent()}`);
-  }
-  assert.equal(await page.locator(".tab .ic svg").count(), 4, "tab icons are SVG");
-  await shot("ui2-phone-feed");
 });
 
 test("phone: settings — profile name, devices with status chips, theme toggle", async () => {
@@ -212,8 +176,6 @@ test("desktop: screenshots of chats, conversation, friends and settings", async 
   await page.getByTestId("nav-friends").click();
   await page.getByTestId("friend-row").first().waitFor();
   await shot("ui2-desktop-friends");
-  await gotoFeed(page);
-  await shot("ui2-desktop-feed");
   await page.getByTestId("nav-settings").click();
   await page.getByTestId("profile-name").waitFor();
   await shot("ui2-desktop-settings");

@@ -1,9 +1,8 @@
-// Hash routes: #/chats, #/chats/<conversation>, #/feed, #/friends, #/settings, #/outbox.
+// Hash routes: #/chats, #/chats/<conversation>, #/friends, #/settings, #/outbox.
 export type Route = { name: string; conversation?: string };
 
 export const TABS = [
   { name: "chats", label: "Chats", icon: "chat", testid: "nav-chat" },
-  { name: "feed", label: "Feed", icon: "feed", testid: "nav-feed" },
   { name: "friends", label: "Friends", icon: "friends", testid: "nav-friends" },
   { name: "settings", label: "Settings", icon: "settings", testid: "nav-settings" },
 ] as const;

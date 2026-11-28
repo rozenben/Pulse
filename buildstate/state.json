@@ -470,6 +470,22 @@
     {
       "e": "DOC3: done (spend so far $224.50)",
       "t": "2026-11-28T12:32:26Z"
+    },
+    {
+      "e": "RM1: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-28T12:32:51Z"
+    },
+    {
+      "e": "RM1: reviewer requested 2 change(s)",
+      "t": "2026-11-28T13:04:55Z"
+    },
+    {
+      "e": "RM1: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-28T13:04:55Z"
+    },
+    {
+      "e": "RM1: done (spend so far $236.12)",
+      "t": "2026-11-28T13:16:23Z"
     }
   ],
   "fixups": 0,
@@ -477,6 +493,7 @@
     "DOC3": {
       "attempts": 3,
       "base_commit": "0b4545338325c5d79475520b44b8d76183428de2",
+      "commit": "28bb0dd4979a0b9ddd9f58c7ee0af9bc95b41db7",
       "feedback": null,
       "finished_at": "2026-11-28T12:32:26Z",
       "last_review": {
@@ -937,6 +954,26 @@
       "stage": null,
       "status": "done"
     },
+    "RM1": {
+      "attempts": 2,
+      "base_commit": "28bb0dd4979a0b9ddd9f58c7ee0af9bc95b41db7",
+      "feedback": null,
+      "finished_at": "2026-11-28T13:16:23Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "Approved. Both blocking issues from the previous round are fixed, and the acceptance criteria are met in code. I read the diff (the visible part; it was truncated) plus the migration, the schema and media tests, the 404 test and `media.go`; I did not re-run anything beyond the supplied verify results.\n\nWhat I checked:\n- **Media tests (previous blocker 1):** `services/internal/media/media_integration_test.go` runs on the real stack. It covers the E2EE round trip with the server-computed sha256, `PUBLIC` refused with 400 and no row, empty and oversize blobs refused, 401 without a session, 403 `ONBOARDING_SCOPE`, and expiry after 30 days followed by `Reap` deleting bytes and row. The 30-day 404 is checked through `Media.Get` directly, not over HTTP, because the access token expires with the clock jump; that is acceptable.\n- **Feed wording (previous blocker 2):** `scripts/review.sh`, `web/src/ui/Onboarding.tsx` and `services/README.md` no longer mention the feed.\n- **Core and BAV:** the four removed types are gone from the `ActionType` enum, the target types and the content-hash builders. `removed_social_action_types_rejected` (bav.rs) and the negatives in payloads.rs would fail if a type were re-added.\n- **Routes:** `TestRemovedSocialRoutesAre404` hits the removed routes with a valid session and an assertion-bearing body, and checks the challenge endpoint refuses the removed types. `GatedRoutes` has no social entries.\n- **Migration:** `0014_remove_social.sql` is forward-only and drops the tables, triggers and functions; `media_blobs` is constrained to `kind = 'E2EE'` with `expires_at NOT NULL`. The schema tests cover the drops and both constraints.\n- **Test vectors:** only the four vectors that used removed types changed; the anchor, management and grace vectors visible in the diff are unchanged.\n- **Skips and secrets:** no new skipped or stubbed tests (existing `t.Skip` calls are infra guards), and no secrets in the diff.\n\nNon-blocking, please fix in CT1:\n- **Two user-facing strings still advertise posts:** `web/public/manifest.webmanifest` line 4 (\"Every message and post signed with your fingerprint or face.\") and `scripts/review-public.sh` line 180 (\"signs every message and post\"). Change both to messages and calls.\n- **Dead feed UI:** `web/src/ui/icons.tsx` still has the `feed` icon, and `web/src/ui/layout.css` still has the `/* Feed */` block (`.post-head`, `.post-actions`).\n- **Stale error copy:** `web/src/ui/components.tsx` still says \"You can't post or reply there.\" (`FORBIDDEN_TARGET`) and \"This post changed in the meantime.\" (`VERSION_CONFLICT`). Reword rather than delete.\n- **Leftover server bits:** `services/internal/problem/problem.go` still carries `REPLY_DEPTH_EXCEEDED` and `RESTORE_EXPIRED`; the `services/internal/events/events.go:28` comment still reads \"posts, comments, reactions\"; the `pulse_social` role still exists with no tables (the prior review also flagged a `RoleSocial` constant in `db/role.go`, which I did not re-check).\n- **Media simplification:** `media.Get` and `Reap` still tolerate `expires_at IS NULL`, and `Put` has a redundant `if kind == KindE2EE` branch.\n- **Test naming:** the `comment_on` / `web_comment` helpers in the BAV tests now build `CALL_PLACE` payloads; rename them. `crates/pulse-cli/tests/cli.rs` uses `{\"reaction\":\"LIKE\"}` as arbitrary JSON; swap in a neutral fixture.\n- **Media test gap:** the test does not check the blob directory for stray files after rejected uploads; `Put` rejects before writing, so the risk is low.\n- **Blob read scope:** `GET /v1/media/{id}` is readable by any session holder who knows the id. This predates the milestone and the blobs are E2EE ciphertext, but consider restricting it to conversation members later.",
+        "verdict": "approve"
+      },
+      "last_summary": "Fixed both review items for RM1.\n\nMedia tests: added `services/internal/media/media_integration_test.go`, which runs against the real stack. It covers:\n- an E2EE upload and download round trip, with the sha256 the server computed;\n- `PUBLIC` refused with a 400, both over HTTP and through `Put`, with no row written;\n- empty and oversize blobs refused, with no rows written (the blob directory is not checked for stray files);\n- no session gives 401 and an onboarding-scope token gives 403;\n- after 30 days on the manual clock the blob is a 404, and `Reap` deletes both the file and the row.\n\nDeviation: the 30-day 404 is checked by calling the service's `Get` directly, not `GET /v1/media/{id}`. Jumping the clock 30 days also expires the 15-minute access token, so the HTTP call would return 401 instead of 404.\n\nFeed wording removed from `scripts/review.sh` (now Chats and saved Friends), `web/src/ui/Onboarding.tsx` (now messages and calls) and the package table in `services/README.md`.\n\nVerification: the grep verify command finds nothing, and the full `make test` run passed, including the web, messaging, UI and public-review suites.",
+      "last_verify": "t result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s\n\n\nrunning 9 tests\n.........\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s\n\n\nrunning 3 tests\n...\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s\n\n\nrunning 4 tests\n....\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n\nrunning 23 tests\n.......................\ntest result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s\n\n\nrunning 4 tests\n....\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 9 tests\n.........\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s\n\n\nrunning 9 tests\n.........\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s\n\n\nrunning 11 tests\n...........\ntest result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s\n\n\nrunning 4 tests\n....\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s\n\n\nrunning 2 tests\n..\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 6 tests\n......\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s\n\n\nrunning 6 tests\n......\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s\n\n\nrunning 7 tests\n.......\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s\n\n\nrunning 11 tests\n...........\ntest result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored;\n... [12397 chars truncated] ...\n'\n  ...\n# Subtest: after sign-in the app lands on Chats\nok 21 - after sign-in the app lands on Chats\n  ---\n  duration_ms: 8.008775\n  type: 'test'\n  ...\n# Subtest: phone: every tab reaches every other tab, and Back works\nok 22 - phone: every tab reaches every other tab, and Back works\n  ---\n  duration_ms: 653.425616\n  type: 'test'\n  ...\n# Subtest: phone: nav is visible and screenshots of each screen\nok 23 - phone: nav is visible and screenshots of each screen\n  ---\n  duration_ms: 1818.93567\n  type: 'test'\n  ...\n# Subtest: desktop: every tab reaches every other tab, and Back works\nok 24 - desktop: every tab reaches every other tab, and Back works\n  ---\n  duration_ms: 716.545453\n  type: 'test'\n  ...\n# Subtest: desktop: nav is visible and screenshots of each screen\nok 25 - desktop: nav is visible and screenshots of each screen\n  ---\n  duration_ms: 1861.668176\n  type: 'test'\n  ...\n# Subtest: phone: conversation deep link opens the chat and Back returns to the list\nok 26 - phone: conversation deep link opens the chat and Back returns to the list\n  ---\n  duration_ms: 1153.40239\n  type: 'test'\n  ...\n# Subtest: deep links and the legacy route resolve\nok 27 - deep links and the legacy route resolve\n  ---\n  duration_ms: 22.887651\n  type: 'test'\n  ...\n# Subtest: lookup: exact phone and @username only; unknown and partial find nothing\nok 28 - lookup: exact phone and @username only; unknown and partial find nothing\n  ---\n  duration_ms: 19267.184652\n  type: 'test'\n  ...\n# Subtest: phone: empty chats, the New chat sheet, unknown number shows an error\nok 29 - phone: empty chats, the New chat sheet, unknown number shows an error\n  ---\n  duration_ms: 764.861808\n  type: 'test'\n  ...\n# Subtest: phone: start a chat by phone number and exchange verified messages with a simulator\nok 30 - phone: start a chat by phone number and exchange verified messages with a simulator\n  ---\n  duration_ms: 2964.184741\n  type: 'test'\n  ...\n# Subtest: phone: chat list shows name, preview, time and unread dot\nok 31 - phone: chat list shows name, preview, time and unread dot\n  ---\n  duration_ms: 636.977611\n  type: 'test'\n  ...\n# Subtest: phone: find a person by @username and save them to the private friends list\nok 32 - phone: find a person by @username and save them to the private friends list\n  ---\n  duration_ms: 679.46999\n  type: 'test'\n  ...\n# Subtest: phone: settings \u2014 profile name, devices with status chips, theme toggle\nok 33 - phone: settings \u2014 profile name, devices with status chips, theme toggle\n  ---\n  duration_ms: 797.88063\n  type: 'test'\n  ...\n# Subtest: desktop: screenshots of chats, conversation, friends and settings\nok 34 - desktop: screenshots of chats, conversation, friends and settings\n  ---\n  duration_ms: 1394.745871\n  type: 'test'\n  ...\n# Subtest: the digest computed in the browser equals the Rust test vectors\nok 35 - the digest computed in the browser equals the Rust test vectors\n  ---\n  duration_ms: 7723.118436\n  type: 'test'\n  ...\n# Subtest: dev outbox: the newest code is shown first and on the code step, even with many older entries\nok 36 - dev outbox: the newest code is shown first and on the code step, even with many older entries\n  ---\n  duration_ms: 5841.357683\n  type: 'test'\n  ...\n# Subtest: a replayed message send returns the original result; tampered content or a forged proof is refused\nok 37 - a replayed message send returns the original result; tampered content or a forged proof is refused\n  ---\n  duration_ms: 5600.098043\n  type: 'test'\n  ...\n# Subtest: a WebAuthn credential cannot anchor grace (ack grace:null)\nok 38 - a WebAuthn credential cannot anchor grace (ack grace:null)\n  ---\n  duration_ms: 5486.714365\n  type: 'test'\n  ...\n# Subtest: make stop stops the web server, pulsed and the BAV\nok 39 - make stop stops the web server, pulsed and the BAV\n  ---\n  duration_ms: 96.686961\n  type: 'test'\n  ...\n1..39\n# tests 39\n# suites 0\n# pass 39\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 206769.639375\nmake test: all suites passed\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5"
+      },
+      "spend_usd": 11.622572,
+      "stage": null,
+      "status": "done"
+    },
     "UI1": {
       "attempts": 2,
       "base_commit": "49103073655a55a3e7f5e8d6dac5f195b20e20d8",
@@ -983,10 +1020,10 @@
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 149.050075,
+    "implementer": 153.09873,
     "planner": 5.460783,
-    "reviewer": 69.984683
+    "reviewer": 77.5586
   },
-  "spend_usd": 224.495543,
+  "spend_usd": 236.118115,
   "version": 1
 }

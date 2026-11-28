@@ -156,7 +156,7 @@ func TestRefusesOutsideDev(t *testing.T) {
 
 func TestEveryRouteNeedsPassword(t *testing.T) {
 	s, _, seen := setup(t)
-	for _, p := range []string{"/", "/index.html", "/manifest.webmanifest", "/sw.js", "/v1/feed", "/v1/ws", "/v1/dev/outbox", "/healthz", "/v1/dev/clock"} {
+	for _, p := range []string{"/", "/index.html", "/manifest.webmanifest", "/sw.js", "/v1/conversations", "/v1/ws", "/v1/dev/outbox", "/healthz", "/v1/dev/clock"} {
 		for _, auth := range []string{"", "wrong-password-123"} {
 			req, _ := http.NewRequest("GET", s.URL+p, nil)
 			if auth != "" {
@@ -173,7 +173,7 @@ func TestEveryRouteNeedsPassword(t *testing.T) {
 		}
 	}
 	// A forged cookie is not a session.
-	req, _ := http.NewRequest("GET", s.URL+"/v1/feed", nil)
+	req, _ := http.NewRequest("GET", s.URL+"/v1/conversations", nil)
 	req.AddCookie(&http.Cookie{Name: CookieName, Value: "abc.def"})
 	resp, _ := http.DefaultClient.Do(req)
 	resp.Body.Close()
@@ -207,7 +207,7 @@ func TestPasswordThenCookie(t *testing.T) {
 	if ck == nil || !ck.HttpOnly || !ck.Secure {
 		t.Fatalf("cookie: %+v", ck)
 	}
-	req, _ = http.NewRequest("GET", s.URL+"/v1/feed", nil)
+	req, _ = http.NewRequest("GET", s.URL+"/v1/conversations", nil)
 	req.AddCookie(ck)
 	req.AddCookie(&http.Cookie{Name: "other", Value: "1"})
 	resp, _ = http.DefaultClient.Do(req)
@@ -220,7 +220,7 @@ func TestPasswordThenCookie(t *testing.T) {
 		t.Fatalf("review cookie forwarded or other cookies dropped: %s", last)
 	}
 	// The password itself is never forwarded upstream.
-	req, _ = http.NewRequest("GET", s.URL+"/v1/feed", nil)
+	req, _ = http.NewRequest("GET", s.URL+"/v1/conversations", nil)
 	req.SetBasicAuth("x", pw)
 	resp, _ = http.DefaultClient.Do(req)
 	resp.Body.Close()
@@ -434,7 +434,7 @@ func newGate(t *testing.T, password, keyFile string) *httptest.Server {
 
 func get(t *testing.T, s *httptest.Server, ck *http.Cookie, password string) *http.Response {
 	t.Helper()
-	req, _ := http.NewRequest("GET", s.URL+"/v1/feed", nil)
+	req, _ := http.NewRequest("GET", s.URL+"/v1/conversations", nil)
 	if ck != nil {
 		req.AddCookie(ck)
 	}

@@ -2,7 +2,7 @@
 // no `seq` (the authenticator's signCount is the counter).
 
 export interface Target {
-  type: "conversation" | "timeline" | "group" | "page" | "post" | "comment" | "call";
+  type: "conversation" | "group" | "call";
   id: string;
 }
 
@@ -48,16 +48,3 @@ export function buildPayload(a: {
     client_ts: Math.trunc(a.clientTs),
   };
 }
-
-/** Content-hash inputs (§3.3); hashed as SHA-256(JCS(input)). */
-export const contentInputs = {
-  post: (text: string, audience: string) => ({ text, media: [], audience }),
-  postEdit: (text: string, audience: string, baseVersion: number) => ({
-    text,
-    media: [],
-    audience,
-    base_version: baseVersion,
-  }),
-  comment: (text: string) => ({ text, media: [] }),
-  reaction: (reaction: string | null) => ({ reaction }),
-};

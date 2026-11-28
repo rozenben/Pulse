@@ -15,8 +15,8 @@ separately in [DEVIATIONS.md](DEVIATIONS.md).
 | D-5 | `seq` for WebAuthn credentials | Omitted from the payload; `authenticatorData.signCount` is the counter. |
 | D-6 | Batch format: §5.4 `actions[]` vs §11.8 `target_id = "batch"` | §5.4 `actions[]` (each with `action_type`, `target`, `content_hash`, `nonce`), with §4.4 common field names. No `grace` object allowed. |
 | D-7 | Idempotency keyed by `client_action_id` (§4.6) vs by challenge (§11.1, §11.10) | Both honoured. On a challenge `GETDEL` miss, the durable consumed-challenge record is consulted: an identical digest returns the stored result; otherwise `409 CHALLENGE_ALREADY_USED` / `410 CHALLENGE_EXPIRED` / `404 CHALLENGE_UNKNOWN`. |
-| D-8 | Reaction removal `null` (§2.3, §4.4) vs `"NONE"` (§10.4, §11.8) | `null` on the wire and in the hashed content; stored as `NONE`. |
-| D-9 | Reactions to E2EE messages: `REACTION_SET` (§7.2) vs `MESSAGE_SEND` (§10.4, §17.12) | `MESSAGE_SEND` through the store-and-forward queue. Never eligible for grace. |
+| D-8 | (Obsolete since Revision 3: the public like type was removed.) | — |
+| D-9 | Message reactions inside E2EE chats | `MESSAGE_SEND` through the store-and-forward queue. Never eligible for grace. |
 | D-10 | Grace send, capsule, ack and grace-policy endpoints unnamed | WS `message.send_grace` (WebSocket only, for connection binding), WS `grace.end`, `POST /v1/messages/{assertion_id}/capsules`, WS `message.delivery_ack` / `message.nack` / `message.expired`, `POST /v1/grace/policy`. |
 | D-11 | Low-S enforcement vs authenticators that emit high-S | Reject high-S for native ASK and Grace Key signatures; normalize WebAuthn signatures to low-S before verification. |
 | D-12 | May a `PROBATION` credential anchor grace? (§16.2 open item) | Yes after FIRST and flow A; no after flows B and C. |
@@ -30,7 +30,7 @@ separately in [DEVIATIONS.md](DEVIATIONS.md).
 | D-20 | HKDF output lengths and SFrame direction labels unspecified | 32-byte outputs; ASCII `"a2b"` / `"b2a"` where `a` is the caller. |
 | D-21 | Device-ledger entry hash unspecified | `SHA-256("PULSE-LEDGER-v1" ‖ 0x00 ‖ JCS({user_id, seq, event, credential_id, role, prev_hash, …}))`. |
 | D-22 | Challenge "not bound to an action in advance" (§4.5) vs bound to `action_type` (§11.4) | Bound to `(user, credential, action_type)` but not to the target. Management challenges bind their `mgmt_type`. |
-| D-23 | "Five" / "sixth" action types (§5.7, §6, §8) | Eight gated types: `MESSAGE_SEND`, `MESSAGE_SEND_GRACE`, `POST_CREATE`, `POST_EDIT`, `COMMENT_CREATE`, `REACTION_SET`, `CALL_PLACE`, `CALL_ANSWER`. |
+| D-23 | "Five" / "sixth" action types (§5.7, §6, §8) | Four gated types since Revision 3: `MESSAGE_SEND`, `MESSAGE_SEND_GRACE`, `CALL_PLACE`, `CALL_ANSWER`. |
 | D-24 | Credential status cache 60 s (§13.2) vs ≤ 5 s (§4.7) | ≤ 5 s (stricter), plus push invalidation. |
 | D-25 | Grace assertion rows in `action_assertions` (§5.6.4) vs message rows moved (§17) | `message_assertions`, 35-day retention, never in the WORM archive. |
 | D-26 | §7.5 evidence tuple omits `K_c` | Use the §17.9 tuple, which includes `K_c`. |

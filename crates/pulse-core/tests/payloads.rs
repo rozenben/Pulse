@@ -39,15 +39,15 @@ fn batch_size_limits_at_construction() {
 
 #[test]
 fn batch_rejects_grace_object_and_bad_items() {
-    let mut v = reparse_ok(&reaction_batch(2)).to_value();
+    let mut v = reparse_ok(&message_batch(2)).to_value();
     v["grace"] = json!({"gk_pub": "AA", "x_s": 60, "y_max": 5, "policy_version": 7});
     assert!(matches!(reparse(&v), Err(CoreError::InvalidBatch(_))));
 
     // 0 and 11 items via the wire too.
-    let mut v0 = reaction_batch(1).to_value();
+    let mut v0 = message_batch(1).to_value();
     v0["actions"] = json!([]);
     assert!(matches!(reparse(&v0), Err(CoreError::InvalidBatch(_))));
-    let mut v11 = reaction_batch(10).to_value();
+    let mut v11 = message_batch(10).to_value();
     let extra = batch_items(11)[10].clone();
     v11["actions"]
         .as_array_mut()
@@ -57,18 +57,11 @@ fn batch_rejects_grace_object_and_bad_items() {
 
     // Non-batchable type, grace type, mixed types, duplicate nonce.
     let mut items = batch_items(2);
-    items[0].action_type = ActionType::PostCreate;
+    items[0].action_type = ActionType::CallPlace;
     assert!(BatchPayload::new(common(5, Some(1)), items).is_err());
     let mut items = batch_items(2);
     items[1].action_type = ActionType::MessageSendGrace;
     assert!(BatchPayload::new(common(5, Some(1)), items).is_err());
-    let mut items = batch_items(2);
-    items[1].action_type = ActionType::MessageSend;
-    items[1].target = Target::new(TargetType::Conversation, id(IdKind::Conversation, 4)).unwrap();
-    assert!(
-        BatchPayload::new(common(5, Some(1)), items).is_err(),
-        "mixed types"
-    );
     let mut items = batch_items(2);
     items[1].nonce = items[0].nonce.clone();
     assert!(
@@ -86,16 +79,16 @@ fn reparse_ok(p: &SignedPayload) -> SignedPayload {
 #[test]
 fn all_shapes_roundtrip() {
     for p in [
-        comment_single(),
+        call_place_single(),
         message_anchor(),
-        webauthn_post(),
+        webauthn_message(),
         mgmt_revoke(),
-        reaction_batch(4),
+        message_batch(4),
     ] {
         reparse_ok(&p);
     }
     assert_eq!(mgmt_revoke().bound_type(), "DEVICE_REVOKE");
-    assert_eq!(reaction_batch(2).bound_type(), "REACTION_SET");
+    assert_eq!(message_batch(2).bound_type(), "MESSAGE_SEND");
 }
 
 /// Every top-level and nested field, when changed, changes the digest and
@@ -130,10 +123,9 @@ fn any_field_change_breaks_digest_and_signature() {
             ],
         ),
         (
-            comment_single(),
+            call_place_single(),
             vec![
-                ("/action_type", json!("REACTION_SET")),
-                ("/target/type", json!("comment")),
+                ("/action_type", json!("MESSAGE_SEND")),
             ],
         ),
         (
@@ -144,12 +136,11 @@ fn any_field_change_breaks_digest_and_signature() {
             ],
         ),
         (
-            reaction_batch(3),
+            message_batch(3),
             vec![
                 ("/actions/1/content_hash", json!(alt_hash)),
-                ("/actions/2/target/id", json!(id(IdKind::Post, 9))),
+                ("/actions/2/target/id", json!(id(IdKind::Conversation, 9))),
                 ("/actions/0/nonce", json!(cai(98))),
-                ("/actions/0/target/type", json!("comment")),
                 ("/seq", json!(1)),
             ],
         ),
@@ -171,7 +162,7 @@ fn any_field_change_breaks_digest_and_signature() {
         }
     }
     // Reordering batch items changes the digest.
-    let b = reaction_batch(3);
+    let b = message_batch(3);
     let mut v = b.to_value();
     v["actions"].as_array_mut().unwrap().swap(0, 1);
     assert_ne!(
@@ -231,7 +222,7 @@ fn grace_payload_shape_rules() {
     bad("/grace_index", json!(0));
     bad("/grace_index", json!(11));
     bad("/action_type", json!("MESSAGE_SEND"));
-    bad("/target/type", json!("post"));
+    bad("/target/type", json!("call"));
     bad("/v", json!(2));
     let mut extra = base.clone();
     extra["challenge"] = json!(b64url_encode(&[1u8; 32]));
@@ -243,7 +234,7 @@ fn grace_payload_shape_rules() {
 
 #[test]
 fn single_payload_negative_cases() {
-    let base = comment_single().to_value();
+    let base = call_place_single().to_value();
     let bad = |label: &str, f: &dyn Fn(&mut Value)| {
         let mut v = base.clone();
         f(&mut v);
@@ -261,12 +252,12 @@ fn single_payload_negative_cases() {
     bad("grace action type", &|v| {
         v["action_type"] = json!("MESSAGE_SEND_GRACE")
     });
-    bad("unknown action", &|v| {
-        v["action_type"] = json!("POST_DELETE")
-    });
+    for removed in ["POST_DELETE", "POST_CREATE", "POST_EDIT", "COMMENT_CREATE", "REACTION_SET"] {
+        bad(removed, &|v| v["action_type"] = json!(removed));
+    }
     bad(
         "target type mismatch",
-        &|v| v["target"] = json!({"type": "conversation", "id": id(IdKind::Conversation, 4)}),
+        &|v| v["target"] = json!({"type": "call", "id": id(IdKind::Call, 4)}),
     );
     bad("target prefix mismatch", &|v| {
         v["target"]["id"] = json!(id(IdKind::Comment, 3))
@@ -343,7 +334,7 @@ fn envelope_for(p: &SignedPayload, format: &str) -> Value {
 
 #[test]
 fn envelope_rules() {
-    let env = envelope_for(&comment_single(), "pulse-native-v1");
+    let env = envelope_for(&call_place_single(), "pulse-native-v1");
     let parsed = Envelope::parse_json(&env.to_string()).unwrap();
     verify_native_assertion(ask().verifying_key(), &parsed.payload, &parsed.signature).unwrap();
 
@@ -370,11 +361,11 @@ fn envelope_rules() {
     );
 
     // Native without seq; WebAuthn with seq or without its fields.
-    let no_seq = envelope_for(&webauthn_post(), "pulse-native-v1");
+    let no_seq = envelope_for(&webauthn_message(), "pulse-native-v1");
     assert!(Envelope::parse_json(&no_seq.to_string()).is_err());
-    let wa_seq = envelope_for(&comment_single(), "webauthn");
+    let wa_seq = envelope_for(&call_place_single(), "webauthn");
     assert!(Envelope::parse_json(&wa_seq.to_string()).is_err());
-    let mut wa = envelope_for(&webauthn_post(), "webauthn");
+    let mut wa = envelope_for(&webauthn_message(), "webauthn");
     assert!(
         Envelope::parse_json(&wa.to_string()).is_err(),
         "missing authenticator_data"

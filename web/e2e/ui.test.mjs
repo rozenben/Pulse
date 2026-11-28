@@ -5,13 +5,12 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { WEB, startStack, stopStack, newPrimary, newBrowser, latestOtp, gotoFeed, startChat } from "./harness.mjs";
+import { WEB, startStack, stopStack, newPrimary, newBrowser, latestOtp, startChat } from "./harness.mjs";
 
 const SHOTS = join(dirname(fileURLToPath(import.meta.url)), "screenshots");
 mkdirSync(SHOTS, { recursive: true });
 const TABS = [
   ["chats", "nav-chat", "chat"],
-  ["feed", "nav-feed", "screen-feed"],
   ["friends", "nav-friends", "screen-friends"],
   ["settings", "nav-settings", "settings"],
 ];
@@ -135,34 +134,18 @@ for (const [label, vp] of [["phone", { width: 390, height: 844 }], ["desktop", {
   });
 }
 
-test("phone: feed with a post, a comment and the edit form", async () => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await gotoFeed(page);
-  await page.getByTestId("post-draft").fill("Hello from the UI suite — a reasonably long post to check wrapping on small screens.");
-  await page.getByTestId("post-submit").click();
-  const post = page.getByTestId("post").first();
-  await post.waitFor({ timeout: 30_000 });
-  await post.getByTestId("comment-draft").fill("first comment");
-  await post.getByTestId("comment-submit").click();
-  await post.getByTestId("comment").first().waitFor({ timeout: 30_000 });
-  await shot("phone-feed-post");
-  await post.getByTestId("edit").click();
-  await post.getByTestId("edit-text").waitFor();
-  await shot("phone-feed-edit");
-});
-
 test("phone: conversation deep link opens the chat and Back returns to the list", async () => {
   const conv = await startChat(page, peer.phone);
   await peer.cli("accept", "--conversation", conv);
-  await page.getByTestId("nav-feed").click();
-  await page.getByTestId("screen-feed").waitFor();
+  await page.getByTestId("nav-friends").click();
+  await page.getByTestId("screen-friends").waitFor();
   await page.goto(WEB + `/#/chats/${conv}`);
   await page.getByTestId("chat").waitFor({ timeout: 20_000 });
   assert.match(page.url(), new RegExp(`#/chats/${conv}$`));
   await shot("phone-conversation");
   await page.goBack();
-  await page.waitForFunction(() => location.hash === "#/feed");
-  await page.getByTestId("screen-feed").waitFor();
+  await page.waitForFunction(() => location.hash === "#/friends");
+  await page.getByTestId("screen-friends").waitFor();
   // Open from the list, then Back returns to the list.
   await page.getByTestId("nav-chat").click();
   await page.locator(`[data-testid="conv"][data-conversation-id="${conv}"] [data-testid="open-conv"]`).click();
@@ -175,27 +158,14 @@ test("phone: conversation deep link opens the chat and Back returns to the list"
 });
 
 test("deep links and the legacy route resolve", async () => {
+  await page.goto(WEB + "/#/friends");
+  await page.getByTestId("screen-friends").waitFor();
+  assert.equal(await route(), "friends");
+  // The removed Feed route is not a screen any more.
   await page.goto(WEB + "/#/feed");
-  await page.getByTestId("screen-feed").waitFor();
-  assert.equal(await route(), "feed");
+  await page.getByText("Page not found").waitFor();
   await page.goto(WEB + "/#/");
   await page.waitForFunction(() => location.hash === "#/chats");
   assert.equal(await route(), "chats");
 });
 
-test("a cancelled biometric prompt keeps the feed draft", async () => {
-  await page.getByTestId("nav-feed").click();
-  await page.getByTestId("post-draft").fill("draft survives cancel");
-  await b.setUV(false);
-  try {
-    await page.getByTestId("post-submit").click();
-    await page.getByTestId("post-error").waitFor({ timeout: 20_000 });
-  } finally {
-    await b.setUV(true);
-  }
-  assert.equal(await page.getByTestId("post-draft").inputValue(), "draft survives cancel");
-  await page.getByTestId("nav-chat").click();
-  await page.getByTestId("nav-feed").click();
-  assert.equal(await page.getByTestId("post-draft").inputValue(), "draft survives cancel");
-  await page.getByTestId("post-draft").fill("");
-});

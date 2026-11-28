@@ -150,7 +150,7 @@ func TestWrongDPoPProofRejected(t *testing.T) {
 	cases := map[string]string{
 		"other key":      f.proof(other, "GET", htu, at),
 		"wrong method":   f.proof(key, "POST", htu, at),
-		"wrong htu":      f.proof(key, "GET", "https://api.pulse.test/v1/feed", at),
+		"wrong htu":      f.proof(key, "GET", "https://api.pulse.test/v1/conversations", at),
 		"wrong host":     f.proof(key, "GET", "https://evil.test/v1/sessions/current", at),
 		"no ath":         f.proof(key, "GET", htu, ""),
 		"ath other tok":  f.proof(key, "GET", htu, at+"x"),

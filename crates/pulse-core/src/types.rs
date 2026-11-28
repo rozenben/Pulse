@@ -34,14 +34,10 @@ macro_rules! string_enum {
 }
 
 string_enum!(
-    /// The eight gated action types (D-23).
+    /// The four gated action types (DESIGN Revision 3 removed the social feed).
     ActionType {
         MessageSend => "MESSAGE_SEND",
         MessageSendGrace => "MESSAGE_SEND_GRACE",
-        PostCreate => "POST_CREATE",
-        PostEdit => "POST_EDIT",
-        CommentCreate => "COMMENT_CREATE",
-        ReactionSet => "REACTION_SET",
         CallPlace => "CALL_PLACE",
         CallAnswer => "CALL_ANSWER",
     }
@@ -68,15 +64,11 @@ string_enum!(
 );
 
 string_enum!(
-    /// Target types. The first seven are the action targets of digest §3.2;
+    /// Target types. The first three are the action targets;
     /// the remainder are used only by management assertions.
     TargetType {
         Conversation => "conversation",
-        Timeline => "timeline",
         Group => "group",
-        Page => "page",
-        Post => "post",
-        Comment => "comment",
         Call => "call",
         User => "user",
         Credential => "credential",
@@ -87,16 +79,12 @@ string_enum!(
 );
 
 impl TargetType {
-    /// The id prefix a target of this type must carry. A timeline is a
-    /// user's own timeline, so its id is a `usr_` id.
+    /// The id prefix a target of this type must carry.
     pub fn id_kind(self) -> IdKind {
         match self {
             TargetType::Conversation => IdKind::Conversation,
-            TargetType::Timeline | TargetType::User => IdKind::User,
+            TargetType::User => IdKind::User,
             TargetType::Group => IdKind::Group,
-            TargetType::Page => IdKind::Page,
-            TargetType::Post => IdKind::Post,
-            TargetType::Comment => IdKind::Comment,
             TargetType::Call => IdKind::Call,
             TargetType::Credential => IdKind::Credential,
             TargetType::Device => IdKind::Device,
@@ -114,16 +102,13 @@ impl ActionType {
             ActionType::MessageSend | ActionType::MessageSendGrace | ActionType::CallPlace => {
                 &[Conversation]
             }
-            ActionType::PostCreate => &[Timeline, Group, Page],
-            ActionType::PostEdit => &[Post],
-            ActionType::CommentCreate | ActionType::ReactionSet => &[Post, Comment],
             ActionType::CallAnswer => &[Call],
         }
     }
 
     /// Whether this type may appear as a batch item (§5.4).
     pub fn batchable(self) -> bool {
-        matches!(self, ActionType::ReactionSet | ActionType::MessageSend)
+        matches!(self, ActionType::MessageSend)
     }
 }
 

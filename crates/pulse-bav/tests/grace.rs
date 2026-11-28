@@ -83,13 +83,13 @@ fn conv_target(conv: Uuid) -> Target {
 /// Set a policy row for `owner` (scope) at a bumped head version. The
 /// backing assertion row comes from a real BAV-verified action.
 fn set_policy(app: &App, owner: &mut Dev, scope: &str, x: i32, y: i32) -> i64 {
-    let (p, t, h) = comment(owner, app);
+    let (p, t, h) = call_place(owner, app);
     let out = app
         .verify_and_consume(
             "test",
             &req(
                 sign(owner, &p),
-                expected_for(owner, "COMMENT_CREATE", &t, &h),
+                expected_for(owner, "CALL_PLACE", &t, &h),
             ),
         )
         .unwrap();

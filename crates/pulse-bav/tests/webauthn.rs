@@ -357,7 +357,7 @@ struct WebSigned {
     digest: Sha256Hash,
 }
 
-/// A COMMENT_CREATE signed through WebAuthn (no `seq`, D-5).
+/// A CALL_PLACE signed through WebAuthn (no `seq`, D-5).
 fn web_comment(app: &App, d: &mut WebDev) -> WebSigned {
     let ch = app
         .issue_challenges(&pulse_bav::verify::ChallengeRequest {
@@ -365,13 +365,13 @@ fn web_comment(app: &App, d: &mut WebDev) -> WebSigned {
             credential_id: d.cred_id(),
             device_id: Some(d.device_id()),
             session_id: None,
-            action_type: "COMMENT_CREATE".into(),
+            action_type: "CALL_PLACE".into(),
             count: Some(1),
         })
         .unwrap()
         .pop()
         .unwrap();
-    let target = post_target();
+    let target = conv_target();
     let h = content_hash(b"{\"media\":[],\"text\":\"web\"}");
     let common = CommonFields {
         actor_id: d.user_id(),
@@ -384,7 +384,7 @@ fn web_comment(app: &App, d: &mut WebDev) -> WebSigned {
     };
     let p = SignedPayload::Single(
         ActionPayload::new(
-            AssertionKind::Action(ActionType::CommentCreate),
+            AssertionKind::Action(ActionType::CallPlace),
             common,
             target.clone(),
             &h,
@@ -403,7 +403,7 @@ fn web_comment(app: &App, d: &mut WebDev) -> WebSigned {
         "client_data_json": b64url_encode(&r.client_data_json),
     });
     let expected = serde_json::from_value(json!({
-        "user_id": d.user_id(), "device_id": d.device_id(), "action_type": "COMMENT_CREATE",
+        "user_id": d.user_id(), "device_id": d.device_id(), "action_type": "CALL_PLACE",
         "target": target, "content_hash": h,
     }))
     .unwrap();
@@ -580,14 +580,14 @@ fn format_must_match_credential_kind() {
     assert_eq!(code_of(submit(&app, &s)), Code::AssertionMalformed);
     // And a WebAuthn envelope for a native credential.
     let mut n = enroll("ACTIVE", "PRIMARY");
-    let (p, t, h) = comment(&mut n, &app);
+    let (p, t, h) = call_place(&mut n, &app);
     let mut env: serde_json::Value = serde_json::from_str(&sign(&n, &p)).unwrap();
     env["format"] = json!("webauthn");
     env["authenticator_data"] = json!(b64url_encode(&[0u8; 37]));
     env["client_data_json"] = json!(b64url_encode(b"{}"));
     let r = app.verify_and_consume(
         "test",
-        &req(env.to_string(), expected_for(&n, "COMMENT_CREATE", &t, &h)),
+        &req(env.to_string(), expected_for(&n, "CALL_PLACE", &t, &h)),
     );
     assert_eq!(code_of(r), Code::AssertionMalformed);
 }
@@ -646,7 +646,7 @@ fn request_bodies_with_pin_or_otp_fields_are_refused() {
     for extra in FORBIDDEN {
         // /verify with an extra knowledge factor next to the assertion.
         let mut body = json!({"assertion": s.envelope.to_string(), "expected": serde_json::to_value(
-            json!({"user_id": d.user_id(), "device_id": d.device_id(), "action_type": "COMMENT_CREATE",
+            json!({"user_id": d.user_id(), "device_id": d.device_id(), "action_type": "CALL_PLACE",
                    "target": s.envelope["signed_payload"]["target"],
                    "content_hash": s.envelope["signed_payload"]["content_hash"]})).unwrap()});
         body[extra] = json!("123456");

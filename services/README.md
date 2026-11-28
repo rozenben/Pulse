@@ -17,7 +17,7 @@ as a separate package behind an interface. In dev they run in one process tree
 | `internal/gateway` | API + WebSocket gateway, assertion-presence check | M09 |
 | `internal/keydir` | E2EE Key Directory | M10 |
 | `internal/messaging` | Messaging Service, store-and-forward queue | M11 |
-| `internal/posts`, `internal/graph`, `internal/feed`, `internal/media`, `internal/notify` | Domain services | M16–M17 |
+| `internal/graph`, `internal/media` | Blocks and chat requests; E2EE message blob store | M16–M17 |
 | `internal/calls` | Call Service (signaling, TURN creds) | M26 |
 | `internal/audit`, `internal/kt` | Audit pipeline, key-transparency log | M28–M29 |
 

@@ -36,11 +36,6 @@ type Route struct {
 // service can only mount a gated handler on a pattern listed here.
 var GatedRoutes = []Route{
 	{Pattern: "POST /v1/messages", ActionTypes: []string{"MESSAGE_SEND"}},
-	{Pattern: "POST /v1/posts", ActionTypes: []string{"POST_CREATE"}},
-	{Pattern: "PATCH /v1/posts/{id}", ActionTypes: []string{"POST_EDIT"}},
-	{Pattern: "POST /v1/comments", ActionTypes: []string{"COMMENT_CREATE"}},
-	{Pattern: "POST /v1/reactions", ActionTypes: []string{"REACTION_SET"}},
-	{Pattern: "POST /v1/reactions/batch", ActionTypes: []string{"REACTION_SET", "MESSAGE_SEND"}},
 	{Pattern: "POST /v1/calls", ActionTypes: []string{"CALL_PLACE"}},
 	{Pattern: "POST /v1/calls/{id}/answer", ActionTypes: []string{"CALL_ANSWER"}},
 	{Pattern: "POST /v1/calls/{id}/modify", ActionTypes: []string{"CALL_MODIFY"}},

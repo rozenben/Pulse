@@ -48,10 +48,24 @@ func TestEveryGatedRouteDeclaresTypes(t *testing.T) {
 			t.Errorf("only the veto may skip the session: %s", r.Pattern)
 		}
 	}
-	for _, p := range []string{"POST /v1/messages", "POST /v1/posts", "PATCH /v1/posts/{id}", "POST /v1/comments",
-		"POST /v1/reactions", "POST /v1/reactions/batch", "POST /v1/calls", "POST /v1/calls/{id}/answer"} {
+	for _, p := range []string{"POST /v1/messages", "POST /v1/calls", "POST /v1/calls/{id}/answer"} {
 		if !seen[p] {
 			t.Errorf("gated route %s missing", p)
+		}
+	}
+	// DESIGN Revision 3 removed the social feed: no gated route may remain
+	// for it, nor bind one of its former action types.
+	for _, r := range GatedRoutes {
+		for _, gone := range []string{"/v1/" + "posts", "/v1/" + "comments", "/v1/" + "reactions", "/v1/" + "feed", "/v1/" + "follows", "/v1/" + "friends"} {
+			if strings.Contains(r.Pattern, gone) {
+				t.Errorf("removed social route still gated: %s", r.Pattern)
+			}
+		}
+		for _, at := range r.ActionTypes {
+			switch at {
+			case "POST_" + "CREATE", "POST_" + "EDIT", "COMMENT_" + "CREATE", "REACTION_" + "SET":
+				t.Errorf("route %s binds removed action type %s", r.Pattern, at)
+			}
 		}
 	}
 }

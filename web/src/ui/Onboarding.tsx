@@ -8,7 +8,7 @@ const STEPS: Step[] = ["handle", "otp", "enroll", "approve"];
 const TITLES: Record<Step, [string, string]> = {
   handle: ["Welcome to Pulse", "Enter the phone number (or email) of your Pulse account. We'll send you a one-time code."],
   otp: ["Enter your code", "We sent a 6-digit code. It expires in 5 minutes."],
-  enroll: ["Create a passkey", "Your browser will ask for your fingerprint, face or screen lock. Every post and message you send is confirmed this way."],
+  enroll: ["Create a passkey", "Your browser will ask for your fingerprint, face or screen lock. Every message you send and call you place is confirmed this way."],
   approve: ["Approve on your phone", "For your safety, a new browser must be approved from your phone (your primary device)."],
 };
 
@@ -58,7 +58,7 @@ export function Onboarding({ onDone, onStartOver }: { onDone: () => void; onStar
       <div className="panel">
         <div className="hero">
           <span className="brandmark"><span className="dot">P</span>Pulse</span>
-          <p className="muted small">Every message and post, confirmed by you.</p>
+          <p className="muted small">Every message and call, confirmed by you.</p>
         </div>
         <Card>
           <div className="steps" aria-label={`Step ${idx + 1} of ${STEPS.length}`} data-testid="progress">

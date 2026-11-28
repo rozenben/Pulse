@@ -2,11 +2,11 @@
 // filesystem directory standing in for S3/CDN (docs/DEVIATIONS.md). Media
 // upload is session-only (digest §2.3). E2EE blobs are opaque ciphertext
 // that the client encrypted; they expire 30 days after upload and the
-// reaper deletes both the bytes and the metadata row. PUBLIC blobs (post
-// media) have no expiry.
+// reaper deletes both the bytes and the metadata row. Only E2EE message
+// blobs exist (DESIGN Revision 3 removed public post media).
 //
 // Blobs are content-addressed by their server-computed SHA-256, which the
-// client then signs inside POST_CREATE / MESSAGE_SEND content.
+// client then signs inside MESSAGE_SEND sealed content.
 package media
 
 import (
@@ -38,7 +38,6 @@ const (
 	E2EETTL      = 30 * 24 * time.Hour
 	MaxBlobBytes = 8 << 20
 	KindE2EE     = "E2EE"
-	KindPublic   = "PUBLIC"
 )
 
 // Upload is the per-user upload limit.
@@ -90,8 +89,11 @@ func (s *Service) HasFile(id ids.UUID) bool {
 
 // Put stores data for owner and returns its metadata.
 func (s *Service) Put(ctx context.Context, owner ids.UUID, kind string, data []byte) (*Blob, error) {
-	if kind != KindE2EE && kind != KindPublic {
-		return nil, problem.New(problem.BadRequest, "kind must be E2EE or PUBLIC")
+	if kind == "" {
+		kind = KindE2EE
+	}
+	if kind != KindE2EE {
+		return nil, problem.New(problem.BadRequest, "kind must be E2EE")
 	}
 	if len(data) == 0 || len(data) > MaxBlobBytes {
 		return nil, problem.New(problem.PayloadTooLarge, "blob must be 1..%d bytes", MaxBlobBytes)

@@ -1,6 +1,6 @@
 # Pulse review guide (checkpoint after UI2)
 
-This build has the full backend for 1:1 messaging and the social feed, plus a **web app** you can use in your browser. Every post, comment, like, edit and message needs a fresh biometric check: the browser asks for your fingerprint or face before it signs the action, and the server refuses anything that isn't signed.
+Pulse is a biometric-signed, end-to-end encrypted messenger. This build has the full backend for 1:1 messaging, plus a **web app** you can use in your browser. Every message needs a fresh biometric check: the browser asks for your fingerprint or face before it signs it, and the server refuses anything that isn't signed.
 
 The build is paused here so you can try it. Send your feedback in the chat, then say **continue** to build the rest.
 
@@ -9,7 +9,7 @@ The build is paused here so you can try it. Send your feedback in the chat, then
 | Area | Status |
 |---|---|
 | Sign-up with a one-time code, biometric passkey, linking the browser to your phone | Built (M08, M18, M23) |
-| Posts, edits, comments, likes, feed, each signed with a biometric | Built (M16, M17, M23) |
+| Social feed (posts, comments, likes) | Removed in Design Revision 3 (RM1) |
 | 1:1 end-to-end encrypted chat with "Biometrically verified" badges | Built (M10–M13, M24) |
 | Chat grace period ("quick send") with server-enforced limits | Built (M14, M15, M24) |
 | Delete-after-delivery message storage | Built (M11, M12) |
@@ -19,11 +19,11 @@ The build is paused here so you can try it. Send your feedback in the chat, then
 | Group chats (M25) and audio/video calls (M26, M27) | Not yet |
 | Key-transparency log, audit pipeline (M28, M29), final end-to-end suite | Not yet |
 
-**What changed since the first review (UI1, UI2):** a new mobile-first design with light and dark themes; Chats, Feed, Friends and Settings tabs that work from every screen (bottom bar on a phone, sidebar on a desktop); the app opens on Chats; start a chat or add a friend by **phone number or @username**; plain-language error messages.
+**What changed since the first review (UI1, UI2):** a new mobile-first design with light and dark themes; Chats, Friends and Settings tabs that work from every screen (bottom bar on a phone, sidebar on a desktop); the app opens on Chats; start a chat or add a friend by **phone number or @username**; plain-language error messages.
 
-| Chats | Conversation | Feed | Friends | Settings |
-|---|---|---|---|---|
-| ![Chats](review/ui2-phone-chats.png) | ![Conversation](review/ui2-phone-conversation.png) | ![Feed](review/ui2-phone-feed.png) | ![Friends](review/ui2-phone-friends.png) | ![Settings](review/ui2-phone-settings.png) |
+| Chats | Conversation | Friends | Settings |
+|---|---|---|---|
+| ![Chats](review/ui2-phone-chats.png) | ![Conversation](review/ui2-phone-conversation.png) | ![Friends](review/ui2-phone-friends.png) | ![Settings](review/ui2-phone-settings.png) |
 
 ![Desktop conversation](review/ui2-desktop-conversation.png)
 
@@ -87,23 +87,15 @@ make review
 
    ![Create passkey](review/03-create-passkey.png)
 
-4. **Wait a few seconds.** The page shows "Waiting for your primary device", and the simulated phone approves your browser by itself. Nothing to copy. Then the Home feed opens.
+4. **Wait a few seconds.** The page shows "Waiting for your primary device", and the simulated phone approves your browser by itself. Nothing to copy. Then Chats opens.
 
    ![Approve on phone](review/04-approve-on-phone.png)
 
-5. **Post, comment and like.** Each one asks for your biometric first and then shows "✔ verified".
-
-   ![Feed](review/05-feed-post-comment-like.png)
-
-6. **Cancel the biometric prompt** (or fail it). Nothing is sent and your draft is kept.
-
-   ![Blocked post](review/06-biometric-failed-post-blocked.png)
-
-7. **Chat.** The terminal prints a demo partner's phone number. In Chats press **New chat**, type it and press Start chat. Every message, yours and its replies, shows "Biometrically verified"; tap the shield to see what it means.
+5. **Chat.** The terminal prints a demo partner's phone number. In Chats press **New chat**, type it and press Start chat. Every message, yours and its replies, asks for your biometric first and shows "Biometrically verified"; tap the shield to see what it means.
 
    ![Chat](review/07-chat-verified-badges.png)
 
-8. **Security page:** your devices, the quick-send (grace period) setting, and the verified activity list.
+6. **Security page:** your devices, the quick-send (grace period) setting, and the verified activity list.
 
    ![Security](review/08-security-settings.png)
 
@@ -113,7 +105,6 @@ Press Enter in the terminal when you are done; it stops everything. Your data st
 
 | Try this | Expected |
 |---|---|
-| Post, comment, like, edit | A biometric prompt every time, then the item appears marked verified |
 | Cancel the prompt | "Verification cancelled — nothing was sent; your draft is kept" |
 | Send a chat message | A prompt, then the 🛡 badge on both sides |
 | Quick send: set **Off** on the Security page and save | A prompt to sign the change. Afterwards every incoming message must be individually verified |
@@ -132,7 +123,7 @@ The same flows also run as automated browser tests: `make test-web` and `make te
 
 ## Giving feedback
 
-Write it in the chat in any form, for example "the chat should look like WhatsApp", "posts need photos", or "this step was confusing". For each item, tell me whether it should be fixed **before** continuing or added to the plan for later. Then say **continue** and the build resumes with M19.
+Write it in the chat in any form, for example "the chat should look like WhatsApp", "chats need photos", or "this step was confusing". For each item, tell me whether it should be fixed **before** continuing or added to the plan for later. Then say **continue** and the build resumes with M19.
 
 ## Use it from your phone and a friend's phone
 
@@ -141,7 +132,7 @@ Write it in the chat in any form, for example "the chat should look like WhatsAp
 3. Scan the QR code with your phone. The browser asks for a user name and password: any user name works, and the password is the one printed. Send the URL and password to a friend.
 4. Sign up with your real phone number. There is no SMS, so the code appears on the **Dev outbox** page, and that page only shows codes for the number you are signing up with in that browser.
 5. Native apps are not part of this build, so the review helper creates a simulated primary device for any new number and approves your browser's link automatically. Your phone browser still signs every action with its own passkey, unlocked by your fingerprint or face.
-6. Find your friend by phone number, chat (messages show the verified badge) and post.
+6. Find your friend by phone number, save them to Friends and chat (messages show the verified badge).
 7. Press Enter in the terminal to shut everything down.
 
 **Install as an app:** in Settings, the "Install Pulse" card has these steps. On Android (Chrome), open the browser menu and choose *Install app*. On iPhone (Safari), tap Share, then *Add to Home Screen*. The app opens full-screen at Chats. Its service worker caches only the app shell, never API responses, keys or messages.

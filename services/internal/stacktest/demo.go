@@ -1,10 +1,13 @@
 package stacktest
 
 import (
+	"time"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"pulse/simdriver"
 	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
@@ -17,9 +20,15 @@ import (
 	"pulse/services/internal/ratelimit"
 )
 
-// DemoRoute is a demo gated endpoint (POST_CREATE on the caller's own
-// timeline) used to exercise the §8.4 contract without a real domain.
-var DemoRoute = gateway.Route{Pattern: "POST /v1/demo/notes", ActionTypes: []string{"POST_CREATE"}}
+// DemoRoute is a demo gated endpoint (a CALL_PLACE-typed "note" on a
+// conversation derived from the caller's id) used to exercise the §8.4 contract without a real domain.
+var DemoRoute = gateway.Route{Pattern: "POST /v1/demo/notes", ActionTypes: []string{DemoActionType}}
+
+// DemoActionType is the gated action type the demo route binds.
+const DemoActionType = "CALL_PLACE"
+
+// DemoLimit is the demo route's rate limit (applied when RateLimited).
+var DemoLimit = ratelimit.Limit{Name: "DEMO_NOTE", Capacity: 30, Window: time.Hour}
 
 // DemoSchema is the demo action table: assertion_id NOT NULL with a foreign
 // key to the BAV's assertion row (INV-1).
@@ -40,7 +49,7 @@ type Demo struct {
 	HandlerRuns atomic.Int64
 	// FailPersist makes Persist fail after the BAV accepted.
 	FailPersist atomic.Bool
-	// RateLimited applies the POST_CREATE bucket before the BAV.
+	// RateLimited applies DemoLimit before the BAV.
 	RateLimited atomic.Bool
 	// LastVerified is the Verified seen by the last Persist call.
 	LastVerified atomic.Pointer[gated.Verified]
@@ -74,9 +83,19 @@ func (d *Demo) Mount(s *Stack, mux *http.ServeMux, gw *gateway.Gateway) {
 // DemoHash is the demo content hash: JCS({"text": text}).
 func DemoHash(s *Stack, text string) string { return ContentHash(s.T, map[string]any{"text": text}) }
 
-// DemoTarget is the caller's own timeline.
+// DemoTarget is a conversation id derived from the caller's user id.
 func DemoTarget(userID string) bavclient.Target {
-	return bavclient.Target{Type: "timeline", ID: userID}
+	t := DemoSimTarget(userID)
+	return bavclient.Target{Type: t.Type, ID: t.ID}
+}
+
+// DemoSimTarget is DemoTarget in the simulator's target type.
+func DemoSimTarget(userID string) simdriver.Target {
+	_, u, err := ids.Parse(userID)
+	if err != nil {
+		return simdriver.Target{Type: "conversation", ID: userID}
+	}
+	return simdriver.Target{Type: "conversation", ID: ids.Wire(ids.Conversation, u)}
 }
 
 // Action builds the gated action for a demo request.
@@ -86,7 +105,7 @@ func (d *Demo) Action(g *gateway.GatedRequest, b DemoBody) gated.Action {
 	uw := ids.Wire(ids.User, p.UserID)
 	tgt := DemoTarget(uw)
 	a := gated.Action{
-		Principal: p, ActionType: "POST_CREATE", Envelope: g.Assertion,
+		Principal: p, ActionType: DemoActionType, Envelope: g.Assertion,
 		Target: &tgt, ContentHash: DemoHash(s, b.Text),
 		Persist: func(ctx context.Context, tx pgx.Tx, v *gated.Verified) (*gated.Result, error) {
 			cp := *v
@@ -105,14 +124,14 @@ func (d *Demo) Action(g *gateway.GatedRequest, b DemoBody) gated.Action {
 			if err != nil {
 				return nil, false, err
 			}
-			return &gated.Result{Status: 201, Body: map[string]any{"note_id": ids.Wire(ids.Post, id)}}, true, nil
+			return &gated.Result{Status: 201, Body: map[string]any{"note_id": ids.Wire(ids.Message, id)}}, true, nil
 		},
 		Event: func(v *gated.Verified, r *gated.Result) *gated.Event {
 			return &gated.Event{Stream: "demo", Type: "demo.note_created", Data: map[string]any{"note_id": r.ResourceID}}
 		},
 	}
 	if d.RateLimited.Load() {
-		a.RateLimits = []gated.RateRule{{Limit: ratelimit.PostCreate, Subject: uw, Cost: 1}}
+		a.RateLimits = []gated.RateRule{{Limit: DemoLimit, Subject: uw, Cost: 1}}
 	}
 	return a
 }
@@ -128,6 +147,6 @@ func (d *Demo) Insert(ctx context.Context, tx pgx.Tx, v *gated.Verified, text st
 		nid, uid, text, v.AssertionUUID); err != nil {
 		return nil, err
 	}
-	w := ids.Wire(ids.Post, nid)
+	w := ids.Wire(ids.Message, nid)
 	return &gated.Result{Status: 201, ResourceID: w, Body: map[string]any{"note_id": w}}, nil
 }

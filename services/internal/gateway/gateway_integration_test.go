@@ -28,20 +28,20 @@ func newStack(t *testing.T, o stacktest.Options) (*stacktest.Stack, *stacktest.D
 }
 
 func simTarget(a *stacktest.Account) simdriver.Target {
-	return simdriver.Target{Type: "timeline", ID: a.UserID}
+	return stacktest.DemoSimTarget(a.UserID)
 }
 
 // postNote signs text on ch and posts it to the demo route.
 func postNote(s *stacktest.Stack, a *stacktest.Account, ch bavclient.Challenge, text string) stacktest.Resp {
 	s.T.Helper()
-	env := s.Sign(a, ch, "POST_CREATE", simTarget(a), stacktest.DemoHash(s, text))
+	env := s.Sign(a, ch, "CALL_PLACE", simTarget(a), stacktest.DemoHash(s, text))
 	return s.Do(a.Dev, "POST", "/v1/demo/notes", map[string]any{"text": text, "action_assertion": env}, a.AT)
 }
 
 func TestDemoGatedWriteCommitsWithAssertion(t *testing.T) {
 	s, demo := newStack(t, stacktest.Options{})
 	a := s.FirstDevice("android")
-	r := postNote(s, a, s.MustChallenge(a, "POST_CREATE"), "hello")
+	r := postNote(s, a, s.MustChallenge(a, "CALL_PLACE"), "hello")
 	s.Want(r, 201, "")
 	aid, _ := r.Body["assertion_id"].(string)
 	if !strings.HasPrefix(aid, "aa_") || r.Body["next_challenge"] == nil || r.Body["note_id"] == nil {
@@ -66,7 +66,7 @@ func TestDemoGatedWriteCommitsWithAssertion(t *testing.T) {
 func TestGatedRoutesWithoutAssertionAre428BeforeHandler(t *testing.T) {
 	s, demo := newStack(t, stacktest.Options{})
 	a := s.FirstDevice("ios")
-	someID := ids.Wire(ids.Post, ids.NewV7(time.Now()))
+	someID := ids.Wire(ids.Call, ids.NewV7(time.Now()))
 	routes := append(append([]gateway.Route{}, gateway.GatedRoutes...), stacktest.DemoRoute)
 	for _, rt := range routes {
 		method, path, _ := strings.Cut(rt.Pattern, " ")
@@ -202,7 +202,7 @@ func TestWebSocketPoolAndGatedFrameDrop(t *testing.T) {
 	if f := readFrame(t, c); f.Op != "error" {
 		t.Fatalf("unknown op -> %s", f.Op)
 	}
-	sendFrame(t, c, "challenge.request", "c", `{"action_type":"POST_CREATE","count":2}`)
+	sendFrame(t, c, "challenge.request", "c", `{"action_type":"CALL_PLACE","count":2}`)
 	f := readFrame(t, c)
 	_ = json.Unmarshal(f.D, &cr)
 	if f.Op != "challenge.issued" || len(cr.Challenges) != 2 {
@@ -227,14 +227,14 @@ func TestWebSocketPoolAndGatedFrameDrop(t *testing.T) {
 func TestBAVStoppedWritesFailClosedReadsContinue(t *testing.T) {
 	s, demo := newStack(t, stacktest.Options{})
 	a := s.FirstDevice("android")
-	ch := s.MustChallenge(a, "POST_CREATE")
-	env := s.Sign(a, ch, "POST_CREATE", simTarget(a), stacktest.DemoHash(s, "x"))
+	ch := s.MustChallenge(a, "CALL_PLACE")
+	env := s.Sign(a, ch, "CALL_PLACE", simTarget(a), stacktest.DemoHash(s, "x"))
 
 	s.BAV.Stop()
 	r := s.Do(a.Dev, "POST", "/v1/demo/notes", map[string]any{"text": "x", "action_assertion": env}, a.AT)
 	s.Want(r, 503, "BAV_UNAVAILABLE")
 	s.Want(s.Do(a.Dev, "GET", "/v1/sessions/current", nil, a.AT), 200, "")
-	s.Want(s.Do(a.Dev, "POST", "/v1/actions/challenge", map[string]any{"action_type": "POST_CREATE"}, a.AT),
+	s.Want(s.Do(a.Dev, "POST", "/v1/actions/challenge", map[string]any{"action_type": "CALL_PLACE"}, a.AT),
 		503, "BAV_UNAVAILABLE")
 	if n := s.Count(`SELECT count(*) FROM demo_notes`); n != 0 {
 		t.Fatal("row committed without the BAV")
@@ -251,7 +251,7 @@ func TestBAVStoppedWritesFailClosedReadsContinue(t *testing.T) {
 func TestRedisStoppedWritesRejected(t *testing.T) {
 	s, demo := newStack(t, stacktest.Options{})
 	a := s.FirstDevice("ios")
-	chs := []bavclient.Challenge{s.MustChallenge(a, "POST_CREATE"), s.MustChallenge(a, "POST_CREATE")}
+	chs := []bavclient.Challenge{s.MustChallenge(a, "CALL_PLACE"), s.MustChallenge(a, "CALL_PLACE")}
 
 	s.Redis.Stop()
 	for i, limited := range []bool{false, true} {
@@ -263,7 +263,7 @@ func TestRedisStoppedWritesRejected(t *testing.T) {
 		s.Want(r, 503, "BAV_UNAVAILABLE")
 	}
 	s.Want(s.Do(a.Dev, "GET", "/v1/sessions/current", nil, a.AT), 200, "")
-	s.Want(s.Do(a.Dev, "POST", "/v1/actions/challenge", map[string]any{"action_type": "POST_CREATE"}, a.AT),
+	s.Want(s.Do(a.Dev, "POST", "/v1/actions/challenge", map[string]any{"action_type": "CALL_PLACE"}, a.AT),
 		503, "BAV_UNAVAILABLE")
 
 	// Redis comes back empty: the old challenges are gone, never honoured.
@@ -276,14 +276,14 @@ func TestRedisStoppedWritesRejected(t *testing.T) {
 	if n := s.Count(`SELECT count(*) FROM demo_notes`); n != 0 {
 		t.Fatal("row committed while Redis was down")
 	}
-	s.Want(postNote(s, a, s.MustChallenge(a, "POST_CREATE"), "y"), 201, "")
+	s.Want(postNote(s, a, s.MustChallenge(a, "CALL_PLACE"), "y"), 201, "")
 }
 
 func TestPersistFailureBurnsChallenge(t *testing.T) {
 	s, demo := newStack(t, stacktest.Options{})
 	a := s.FirstDevice("android")
-	ch := s.MustChallenge(a, "POST_CREATE")
-	env := s.Sign(a, ch, "POST_CREATE", simTarget(a), stacktest.DemoHash(s, "first"))
+	ch := s.MustChallenge(a, "CALL_PLACE")
+	env := s.Sign(a, ch, "CALL_PLACE", simTarget(a), stacktest.DemoHash(s, "first"))
 	body := map[string]any{"text": "first", "action_assertion": env}
 
 	demo.FailPersist.Store(true)
@@ -305,7 +305,7 @@ func TestPersistFailureBurnsChallenge(t *testing.T) {
 		t.Fatal("row committed")
 	}
 	// A fresh challenge works.
-	s.Want(postNote(s, a, s.MustChallenge(a, "POST_CREATE"), "second"), 201, "")
+	s.Want(postNote(s, a, s.MustChallenge(a, "CALL_PLACE"), "second"), 201, "")
 }
 
 func TestChallengeEndpointLimits(t *testing.T) {
@@ -315,25 +315,25 @@ func TestChallengeEndpointLimits(t *testing.T) {
 	b := s.FirstDevice("ios")
 
 	for _, n := range []int{6, -1, 100} {
-		r, _ := s.Challenge(a, "POST_CREATE", n)
+		r, _ := s.Challenge(a, "CALL_PLACE", n)
 		s.Want(r, 400, "ASSERTION_MALFORMED")
 	}
 	s.Want(s.Do(a.Dev, "POST", "/v1/actions/challenge", map[string]any{}, a.AT), 400, "ASSERTION_MALFORMED")
 	s.Want(s.Do(a.Dev, "POST", "/v1/actions/challenge",
-		map[string]any{"action_type": "POST_CREATE", "credential_id": b.CredentialID}, a.AT), 403, "FORBIDDEN_TARGET")
+		map[string]any{"action_type": "CALL_PLACE", "credential_id": b.CredentialID}, a.AT), 403, "FORBIDDEN_TARGET")
 	s.Want(s.Do(a.Dev, "POST", "/v1/actions/challenge",
-		map[string]any{"action_type": "POST_CREATE", "credential_id": a.CredentialID}, a.AT), 201, "")
-	s.Want(s.Do(a.Dev, "POST", "/v1/actions/challenge", map[string]any{"action_type": "POST_CREATE", "x": 1}, a.AT),
+		map[string]any{"action_type": "CALL_PLACE", "credential_id": a.CredentialID}, a.AT), 201, "")
+	s.Want(s.Do(a.Dev, "POST", "/v1/actions/challenge", map[string]any{"action_type": "CALL_PLACE", "x": 1}, a.AT),
 		400, "BAD_REQUEST")
-	s.Want(s.Do(nil, "POST", "/v1/actions/challenge", map[string]any{"action_type": "POST_CREATE"}, ""),
+	s.Want(s.Do(nil, "POST", "/v1/actions/challenge", map[string]any{"action_type": "CALL_PLACE"}, ""),
 		401, "SESSION_INVALID")
 
 	// Outstanding cap: at most 5 per credential; a sixth evicts the oldest.
-	_, first := s.Challenge(b, "POST_CREATE", 5)
+	_, first := s.Challenge(b, "CALL_PLACE", 5)
 	if len(first) != 5 {
 		t.Fatal("could not issue 5")
 	}
-	sixth := s.MustChallenge(b, "POST_CREATE")
+	sixth := s.MustChallenge(b, "CALL_PLACE")
 	r := postNote(s, b, first[0], "evicted")
 	if r.Status < 400 {
 		t.Fatalf("challenge beyond the outstanding cap still valid: %s", r.Raw)
@@ -344,18 +344,18 @@ func TestChallengeEndpointLimits(t *testing.T) {
 	// Issuance rate: 120 per minute per credential.
 	c := s.FirstDevice("android")
 	for i := 0; i < 24; i++ {
-		r, chs := s.Challenge(c, "POST_CREATE", 5)
+		r, chs := s.Challenge(c, "CALL_PLACE", 5)
 		if len(chs) != 5 {
 			t.Fatalf("batch %d: %d %s", i, r.Status, r.Raw)
 		}
 	}
-	r, _ = s.Challenge(c, "POST_CREATE", 1)
+	r, _ = s.Challenge(c, "CALL_PLACE", 1)
 	s.Want(r, 429, "RATE_LIMITED")
 	if r.Header.Get("Retry-After") == "" {
 		t.Fatal("429 without Retry-After")
 	}
 	// Another credential is unaffected.
-	r, _ = s.Challenge(a, "POST_CREATE", 1)
+	r, _ = s.Challenge(a, "CALL_PLACE", 1)
 	s.Want(r, 201, "")
 	_ = http.StatusOK
 }
@@ -389,5 +389,32 @@ func TestWebSocketClosesOnRevokedSession(t *testing.T) {
 	}
 	if opRuns.Load() != 0 {
 		t.Fatal("handler ran on a revoked session")
+	}
+}
+
+// DESIGN Revision 3 removed the social feed: every former social route is
+// gone (404), even with a valid session and a body that carries an
+// assertion field, and the challenge endpoint refuses the former types.
+func TestRemovedSocialRoutesAre404(t *testing.T) {
+	s, _ := newStack(t, stacktest.Options{})
+	a := s.FirstDevice("ios")
+	someID := ids.Wire(ids.Call, ids.NewV7(time.Now()))
+	body := map[string]any{"action_assertion": map[string]any{"version": 1}}
+	for _, rt := range []string{
+		"POST /v1/" + "posts", "PATCH /v1/" + "posts/" + someID, "GET /v1/" + "posts/" + someID, "DELETE /v1/" + "posts/" + someID,
+		"GET /v1/" + "posts/" + someID + "/comments", "POST /v1/" + "comments", "DELETE /v1/" + "comments/" + someID,
+		"POST /v1/" + "reactions", "POST /v1/" + "reactions/batch", "GET /v1/" + "reactions", "GET /v1/" + "feed",
+		"POST /v1/" + "follows", "GET /v1/" + "follows", "DELETE /v1/" + "follows/" + someID,
+		"GET /v1/" + "friends", "POST /v1/" + "friends/requests", "POST /v1/groups", "POST /v1/pages",
+	} {
+		method, path, _ := strings.Cut(rt, " ")
+		if r := s.Do(a.Dev, method, path, body, a.AT); r.Status != 404 {
+			t.Errorf("%s: status %d, want 404", rt, r.Status)
+		}
+	}
+	for _, at := range []string{"POST_" + "CREATE", "POST_" + "EDIT", "COMMENT_" + "CREATE", "REACTION_" + "SET"} {
+		if r := s.Do(a.Dev, "POST", "/v1/actions/challenge", map[string]any{"action_type": at}, a.AT); r.Status < 400 {
+			t.Errorf("challenge for removed type %s issued (status %d)", at, r.Status)
+		}
 	}
 }

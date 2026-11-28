@@ -205,26 +205,26 @@ func signEnvelope(t *testing.T, d *simDev, p map[string]any, highS bool) []byte 
 	return env
 }
 
-func (e *bavEnv) commentPayload(t *testing.T, d *simDev, post, hash string) map[string]any {
+func (e *bavEnv) callPayload(t *testing.T, d *simDev, conv, hash string) map[string]any {
 	t.Helper()
 	chs, err := e.client.IssueChallenges(context.Background(), ChallengeRequest{
-		UserID: d.user, CredentialID: d.cred, DeviceID: d.device, ActionType: "COMMENT_CREATE", Count: 1})
+		UserID: d.user, CredentialID: d.cred, DeviceID: d.device, ActionType: "CALL_PLACE", Count: 1})
 	if err != nil || len(chs) != 1 {
 		t.Fatalf("challenge: %v %v", chs, err)
 	}
 	d.seq++
 	return map[string]any{
-		"v": 1, "action_type": "COMMENT_CREATE", "actor_id": d.user, "credential_id": d.cred,
-		"target":       map[string]any{"type": "post", "id": post},
+		"v": 1, "action_type": "CALL_PLACE", "actor_id": d.user, "credential_id": d.cred,
+		"target":       map[string]any{"type": "conversation", "id": conv},
 		"content_hash": hash, "challenge_id": chs[0].ChallengeID, "challenge": chs[0].Challenge,
 		"client_action_id": ids.NewV7(time.Now()).String(),
 		"client_ts":        time.Now().UnixMilli(), "seq": d.seq,
 	}
 }
 
-func expectComment(d *simDev, post, hash string) Expected {
-	return Expected{UserID: d.user, DeviceID: d.device, ActionType: "COMMENT_CREATE",
-		Target: &Target{Type: "post", ID: post}, ContentHash: hash}
+func expectCall(d *simDev, conv, hash string) Expected {
+	return Expected{UserID: d.user, DeviceID: d.device, ActionType: "CALL_PLACE",
+		Target: &Target{Type: "conversation", ID: conv}, ContentHash: hash}
 }
 
 func wantCode(t *testing.T, err error, code string) {
@@ -240,16 +240,16 @@ func newHash(s string) string {
 	return "sha256:" + hex.EncodeToString(h[:])
 }
 
-func newPost() string { s, _ := ids.New(ids.Post, time.Now()); return s }
+func newConv() string { s, _ := ids.New(ids.Conversation, time.Now()); return s }
 
 func TestBAVIntegrationAcceptReplayAndToken(t *testing.T) {
 	e := startBAV(t)
 	ctx := context.Background()
 	d := e.enroll(t, "ACTIVE")
-	post, hash := newPost(), newHash("hello")
-	p := e.commentPayload(t, d, post, hash)
+	conv, hash := newConv(), newHash("hello")
+	p := e.callPayload(t, d, conv, hash)
 	env := signEnvelope(t, d, p, false)
-	out, err := e.client.VerifyAndConsume(ctx, env, expectComment(d, post, hash))
+	out, err := e.client.VerifyAndConsume(ctx, env, expectCall(d, conv, hash))
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
@@ -261,12 +261,12 @@ func TestBAVIntegrationAcceptReplayAndToken(t *testing.T) {
 	}
 	var n int
 	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM action_assertions WHERE bav_receipt_sig IS NOT NULL
-	      AND action_type = 'COMMENT_CREATE' AND target_id = $1`, post).Scan(&n); err != nil || n != 1 {
+	      AND action_type = 'CALL_PLACE' AND target_id = $1`, conv).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("persisted rows = %d (%v)", n, err)
 	}
 
 	// Identical retry returns the original result (INV-10, D-7).
-	again, err := e.client.VerifyAndConsume(ctx, env, expectComment(d, post, hash))
+	again, err := e.client.VerifyAndConsume(ctx, env, expectCall(d, conv, hash))
 	if err != nil || !again.Replayed || again.Result.AssertionID != out.Result.AssertionID {
 		t.Fatalf("retry: %+v %v", again, err)
 	}
@@ -278,20 +278,20 @@ func TestBAVIntegrationAcceptReplayAndToken(t *testing.T) {
 	p2["client_action_id"] = ids.NewV7(time.Now()).String()
 	d.seq++
 	p2["seq"] = d.seq
-	_, err = e.client.VerifyAndConsume(ctx, signEnvelope(t, d, p2, false), expectComment(d, post, hash))
+	_, err = e.client.VerifyAndConsume(ctx, signEnvelope(t, d, p2, false), expectCall(d, conv, hash))
 	wantCode(t, err, "CHALLENGE_ALREADY_USED")
 
 	// Token minted by the real BAV is refused once older than 5 s.
 	late, _ := New(Options{BaseURL: e.url, Caller: "pulsed", Key: e.key, VTokenKey: e.vtoken,
 		Clock: &manualClock{t: time.Now().Add(6 * time.Second)}})
-	p3 := e.commentPayload(t, d, post, hash)
-	_, err = late.VerifyAndConsume(ctx, signEnvelope(t, d, p3, false), expectComment(d, post, hash))
+	p3 := e.callPayload(t, d, conv, hash)
+	_, err = late.VerifyAndConsume(ctx, signEnvelope(t, d, p3, false), expectCall(d, conv, hash))
 	wantUnavailable(t, err)
 	if !strings.Contains(err.Error(), "expired") {
 		t.Fatalf("want expired token, got %v", err)
 	}
 	if _, err := VerifyToken(e.vtoken, out.Token, Binding{Digest: out.Result.Digest, Aud: "pulsed",
-		UserID: d.user, ActionType: "COMMENT_CREATE"}, time.Now().Add(5*time.Second)); err == nil {
+		UserID: d.user, ActionType: "CALL_PLACE"}, time.Now().Add(5*time.Second)); err == nil {
 		t.Fatal("token accepted at exactly 5 s")
 	}
 }
@@ -300,7 +300,7 @@ func TestBAVIntegrationRejections(t *testing.T) {
 	e := startBAV(t)
 	ctx := context.Background()
 	d := e.enroll(t, "ACTIVE")
-	post, hash := newPost(), newHash("x")
+	conv, hash := newConv(), newHash("x")
 	count := func() int {
 		var n int
 		_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM action_assertions`).Scan(&n)
@@ -308,28 +308,28 @@ func TestBAVIntegrationRejections(t *testing.T) {
 	}
 
 	// High-S signature.
-	_, err := e.client.VerifyAndConsume(ctx, signEnvelope(t, d, e.commentPayload(t, d, post, hash), true),
-		expectComment(d, post, hash))
+	_, err := e.client.VerifyAndConsume(ctx, signEnvelope(t, d, e.callPayload(t, d, conv, hash), true),
+		expectCall(d, conv, hash))
 	wantCode(t, err, "ASSERTION_SIGNATURE_INVALID")
 	// content_hash differs from what the server recomputed.
-	_, err = e.client.VerifyAndConsume(ctx, signEnvelope(t, d, e.commentPayload(t, d, post, hash), false),
-		expectComment(d, post, newHash("other")))
+	_, err = e.client.VerifyAndConsume(ctx, signEnvelope(t, d, e.callPayload(t, d, conv, hash), false),
+		expectCall(d, conv, newHash("other")))
 	wantCode(t, err, "ASSERTION_PAYLOAD_MISMATCH")
 	// Endpoint action type differs.
-	exp := expectComment(d, post, hash)
-	exp.ActionType = "POST_CREATE"
-	_, err = e.client.VerifyAndConsume(ctx, signEnvelope(t, d, e.commentPayload(t, d, post, hash), false), exp)
+	exp := expectCall(d, conv, hash)
+	exp.ActionType = "MESSAGE_SEND"
+	_, err = e.client.VerifyAndConsume(ctx, signEnvelope(t, d, e.callPayload(t, d, conv, hash), false), exp)
 	wantCode(t, err, "ASSERTION_ACTION_MISMATCH")
 	// Clock skew.
-	p := e.commentPayload(t, d, post, hash)
+	p := e.callPayload(t, d, conv, hash)
 	p["client_ts"] = time.Now().Add(-2 * time.Minute).UnixMilli()
-	_, err = e.client.VerifyAndConsume(ctx, signEnvelope(t, d, p, false), expectComment(d, post, hash))
+	_, err = e.client.VerifyAndConsume(ctx, signEnvelope(t, d, p, false), expectCall(d, conv, hash))
 	wantCode(t, err, "ASSERTION_CLOCK_SKEW")
 	// Ineligible credentials.
 	for _, st := range []string{"PENDING", "FROZEN", "INVALIDATED", "REVOKED"} {
 		x := e.enroll(t, st)
 		_, err := e.client.IssueChallenges(ctx, ChallengeRequest{UserID: x.user, CredentialID: x.cred,
-			ActionType: "COMMENT_CREATE", Count: 1})
+			ActionType: "CALL_PLACE", Count: 1})
 		if err == nil {
 			t.Fatalf("%s credential got a challenge", st)
 		}
@@ -354,33 +354,33 @@ func TestBAVIntegrationCacheInvalidation(t *testing.T) {
 	ctx := context.Background()
 	for _, st := range []string{"REVOKED", "FROZEN"} {
 		d := e.enroll(t, "ACTIVE")
-		post, hash := newPost(), newHash("cache")
-		first := e.commentPayload(t, d, post, hash)
-		second := e.commentPayload(t, d, post, hash)
-		if _, err := e.client.VerifyAndConsume(ctx, signEnvelope(t, d, first, false), expectComment(d, post, hash)); err != nil {
+		conv, hash := newConv(), newHash("cache")
+		first := e.callPayload(t, d, conv, hash)
+		second := e.callPayload(t, d, conv, hash)
+		if _, err := e.client.VerifyAndConsume(ctx, signEnvelope(t, d, first, false), expectCall(d, conv, hash)); err != nil {
 			t.Fatalf("%s: first verify: %v", st, err)
 		}
 		if _, err := e.pool.Exec(ctx, `UPDATE credentials SET status = $2,
 		        revoked_at = CASE WHEN $2 = 'REVOKED' THEN now() END
 		      WHERE id = (SELECT credential_id FROM action_assertions WHERE target_id = $1)`,
-			post, st); err != nil {
+			conv, st); err != nil {
 			t.Fatal(err)
 		}
 		// Cache is on: the stale ACTIVE status is still served.
 		if _, err := e.client.IssueChallenges(ctx, ChallengeRequest{UserID: d.user, CredentialID: d.cred,
-			ActionType: "COMMENT_CREATE", Count: 1}); err != nil {
+			ActionType: "CALL_PLACE", Count: 1}); err != nil {
 			t.Fatalf("%s: expected cached status before invalidation, got %v", st, err)
 		}
 		if err := e.client.InvalidateCredential(ctx, d.cred); err != nil {
 			t.Fatalf("invalidate: %v", err)
 		}
 		_, err := e.client.IssueChallenges(ctx, ChallengeRequest{UserID: d.user, CredentialID: d.cred,
-			ActionType: "COMMENT_CREATE", Count: 1})
+			ActionType: "CALL_PLACE", Count: 1})
 		wantCode(t, err, "CREDENTIAL_REVOKED")
-		_, err = e.client.VerifyAndConsume(ctx, signEnvelope(t, d, second, false), expectComment(d, post, hash))
+		_, err = e.client.VerifyAndConsume(ctx, signEnvelope(t, d, second, false), expectCall(d, conv, hash))
 		wantCode(t, err, "CREDENTIAL_REVOKED")
 		var n int
-		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM action_assertions WHERE target_id = $1`, post).Scan(&n); err != nil || n != 1 {
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM action_assertions WHERE target_id = $1`, conv).Scan(&n); err != nil || n != 1 {
 			t.Fatalf("%s: rows = %d (%v)", st, n, err)
 		}
 	}
