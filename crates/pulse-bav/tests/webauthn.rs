@@ -818,3 +818,213 @@ fn webauthn_credential_never_anchors_grace() {
         "no chain state"
     );
 }
+
+// ------------------------------------------- dev platform authenticator policy
+
+/// Dev profile with `dev_platform_authenticators` switched on (as
+/// `PULSE_WEBAUTHN_DEV_PLATFORM=1` does for `make run`).
+fn dev_platform_app() -> App {
+    let mut app = dev_app();
+    let mut t = (*app.trust).clone();
+    t.webauthn.dev_platform_authenticators = true;
+    app.trust = Arc::new(t);
+    app
+}
+
+/// Register with `none` attestation, then rewrite the fmt string to `fmt4`
+/// (exactly four ASCII characters).
+fn register_with_fmt(
+    app: &App,
+    auth: &mut SoftAuthenticator,
+    fmt4: &[u8; 4],
+) -> Result<pulse_bav::attest::EnrollmentVerified, BavError> {
+    let reg = begin(app);
+    let mut req = register_req(&reg, auth, AttestationMode::None);
+    let mut ao = pulse_core::encoding::b64url_decode(&req.attestation_object).unwrap();
+    let pos = ao
+        .windows(5)
+        .position(|w| w == b"\x64none")
+        .expect("fmt none");
+    ao[pos + 1..pos + 5].copy_from_slice(fmt4);
+    req.attestation_object = b64url_encode(&ao);
+    app.verify_webauthn_enrollment(&req)
+}
+
+#[test]
+fn dev_platform_accepts_none_and_unlisted_aaguid_labelled_dev() {
+    let app = dev_platform_app();
+    let mut auth = SoftAuthenticator::new(RP, ORIGIN);
+    auth.aaguid = *b"real-touch-id-ok";
+    let out = try_register(&app, &mut auth, AttestationMode::None).unwrap();
+    assert_eq!(out.attestation_strength, "DEV_TEST_ATTESTED");
+    assert_eq!(out.trust_root, "dev-platform-authenticator");
+    assert!(!out.uv_biometric_assured);
+    assert!(!out.biometric_bound);
+    assert!(!out.backup_eligible);
+    let mut auth = SoftAuthenticator::new(RP, ORIGIN);
+    auth.aaguid = *b"not-allow-listed";
+    let out = try_register(&app, &mut auth, AttestationMode::PackedSelf).unwrap();
+    assert_eq!(out.trust_root, "dev-platform-authenticator");
+    assert!(!out.uv_biometric_assured);
+    // A format outside DEV_PLATFORM_FORMATS is refused.
+    let mut auth = SoftAuthenticator::new(RP, ORIGIN);
+    assert_eq!(
+        code_of(register_with_fmt(&app, &mut auth, b"fake")),
+        Code::AttestationRejected
+    );
+}
+
+#[test]
+fn dev_platform_still_refuses_uv_up_backup_origin_rp() {
+    let app = dev_platform_app();
+    type Tweak = fn(&mut SoftAuthenticator);
+    let cases: [Tweak; 4] = [
+        |a| a.uv = false,
+        |a| a.up = false,
+        |a| a.backup_eligible = true,
+        |a| {
+            a.backup_eligible = true;
+            a.backup_state = true;
+        },
+    ];
+    for c in cases {
+        let mut auth = SoftAuthenticator::new(RP, ORIGIN);
+        auth.aaguid = *b"real-touch-id-ok";
+        c(&mut auth);
+        assert_eq!(
+            code_of(try_register(&app, &mut auth, AttestationMode::None)),
+            Code::AttestationRejected
+        );
+    }
+    let mut auth = SoftAuthenticator::new(RP, "https://evil.example");
+    assert_eq!(
+        code_of(try_register(&app, &mut auth, AttestationMode::None)),
+        Code::AttestationRejected
+    );
+    let mut auth = SoftAuthenticator::new("evil.example", ORIGIN);
+    assert_eq!(
+        code_of(try_register(&app, &mut auth, AttestationMode::None)),
+        Code::AttestationRejected
+    );
+}
+
+#[test]
+fn dev_platform_flag_is_ignored_in_production_env() {
+    let mut app = dev_platform_app();
+    app.config.env = pulse_bav::config::Env::Production;
+    let mut auth = SoftAuthenticator::new(RP, ORIGIN);
+    auth.aaguid = *b"real-touch-id-ok";
+    assert_eq!(
+        code_of(try_register(&app, &mut auth, AttestationMode::None)),
+        Code::AttestationRejected
+    );
+    let mut auth = SoftAuthenticator::new(RP, ORIGIN);
+    auth.aaguid = *b"not-allow-listed";
+    assert_eq!(
+        code_of(try_register(&app, &mut auth, AttestationMode::PackedSelf)),
+        Code::AttestationRejected
+    );
+}
+
+// ------------------------------------------- identical retry (D-7, INV-7/8/10)
+
+fn stored_sign_count(d: &WebDev) -> i64 {
+    db().query_one(
+        "SELECT sign_count FROM credentials WHERE id = $1",
+        &[&d.cred],
+    )
+    .unwrap()
+    .get(0)
+}
+
+fn env_bytes(s: &WebSigned, field: &str) -> Vec<u8> {
+    pulse_core::encoding::b64url_decode(s.envelope[field].as_str().unwrap()).unwrap()
+}
+
+/// Accept one WebAuthn comment and return it with the accepted outcome.
+fn accepted_comment(app: &App, d: &mut WebDev) -> (WebSigned, pulse_bav::verify::VerifyOutcome) {
+    let s = web_comment(app, d);
+    let out = submit(app, &s).unwrap();
+    assert!(!out.replayed);
+    assert_eq!(rows(d), 1);
+    (s, out)
+}
+
+#[test]
+fn identical_webauthn_retry_returns_original_result_without_side_effects() {
+    let app = dev_app();
+    let mut d = web_enroll(SoftAuthenticator::new(RP, ORIGIN));
+    let (s, first) = accepted_comment(&app, &mut d);
+    let sc = stored_sign_count(&d);
+    assert_eq!(sc, 1);
+
+    let again = submit(&app, &s).unwrap();
+    assert!(again.replayed, "identical retry is flagged as a replay");
+    assert_eq!(again.result["assertion_id"], first.result["assertion_id"]);
+    assert_eq!(again.result["digest"], s.digest.to_wire());
+    assert_eq!(rows(&d), 1, "a retry never writes a second assertion row");
+    assert_eq!(
+        stored_sign_count(&d),
+        sc,
+        "sign_count not advanced by a retry"
+    );
+    let flagged: bool = db()
+        .query_one(
+            "SELECT flagged_at IS NOT NULL FROM credentials WHERE id = $1",
+            &[&d.cred],
+        )
+        .unwrap()
+        .get(0);
+    assert!(!flagged, "a retry is not a counter regression");
+}
+
+#[test]
+fn webauthn_retry_with_corrupted_signature_is_rejected() {
+    let app = dev_app();
+    let mut d = web_enroll(SoftAuthenticator::new(RP, ORIGIN));
+    let (mut s, _) = accepted_comment(&app, &mut d);
+    // A valid DER signature by the right key over a *different* message.
+    let other = d
+        .auth
+        .sign_raw(env_bytes(&s, "authenticator_data"), b"{}".to_vec());
+    s.envelope["signature"] = json!(b64url_encode(&other.signature));
+    assert_eq!(code_of(submit(&app, &s)), Code::AssertionSignatureInvalid);
+    // Garbage bytes are refused as well (never honoured as a retry).
+    s.envelope["signature"] = json!(b64url_encode(&[0x30, 0x02, 0x01, 0x01]));
+    assert!(submit(&app, &s).is_err());
+    assert_eq!(rows(&d), 1);
+    assert_eq!(stored_sign_count(&d), 1);
+}
+
+#[test]
+fn webauthn_retry_without_uv_is_rejected() {
+    let app = dev_app();
+    let mut d = web_enroll(SoftAuthenticator::new(RP, ORIGIN));
+    let (mut s, _) = accepted_comment(&app, &mut d);
+    // Same digest, validly re-signed, but authenticatorData has UV = 0.
+    let mut ad = env_bytes(&s, "authenticator_data");
+    ad[32] &= !0x04;
+    let r = d.auth.sign_raw(ad, env_bytes(&s, "client_data_json"));
+    s.envelope["authenticator_data"] = json!(b64url_encode(&r.authenticator_data));
+    s.envelope["signature"] = json!(b64url_encode(&r.signature));
+    assert_eq!(code_of(submit(&app, &s)), Code::AssertionUvMissing);
+    assert_eq!(rows(&d), 1);
+    assert_eq!(stored_sign_count(&d), 1);
+}
+
+#[test]
+fn webauthn_retry_from_unlisted_origin_is_rejected() {
+    let app = dev_app();
+    let mut d = web_enroll(SoftAuthenticator::new(RP, ORIGIN));
+    let (mut s, _) = accepted_comment(&app, &mut d);
+    let cdj = json!({"type":"webauthn.get","challenge":b64url_encode(s.digest.as_bytes()),
+                     "origin":"https://phish.example","crossOrigin":false})
+    .to_string()
+    .into_bytes();
+    let r = d.auth.sign_raw(env_bytes(&s, "authenticator_data"), cdj);
+    s.envelope["client_data_json"] = json!(b64url_encode(&r.client_data_json));
+    s.envelope["signature"] = json!(b64url_encode(&r.signature));
+    assert_eq!(code_of(submit(&app, &s)), Code::AssertionPayloadMismatch);
+    assert_eq!(rows(&d), 1);
+    assert_eq!(stored_sign_count(&d), 1);
+}

@@ -117,3 +117,71 @@ pub fn evidence_rebuild(evidence_json: &str) -> Result<String, JsError> {
     let (c, b) = ev.rebuild().map_err(err)?;
     Ok(json!({"c": b64url_encode(&c), "content_hash": b.content_hash.to_wire()}).to_string())
 }
+
+// ---------- Web enrollment (M23) ----------
+
+use pulse_core::enrollment::{
+    identity_xsig_message, signed_prekey_message, tagged_key, WebEnrollmentBinding,
+};
+
+fn random32() -> [u8; 32] {
+    use rand_core::{OsRng, RngCore};
+    let mut b = [0u8; 32];
+    OsRng.fill_bytes(&mut b);
+    b
+}
+
+/// Generate the web device's E2EE key set. Returns JSON
+/// `{public: E2eeKeys, secrets: {identity_seed, mls_seed, spk_private}}`
+/// (secrets b64url; the caller keeps them in device-local storage).
+#[wasm_bindgen(js_name = webE2eeKeys)]
+pub fn web_e2ee_keys() -> String {
+    let id_seed = random32();
+    let mls_seed = random32();
+    let spk_priv = random32();
+    let id = ed25519_dalek::SigningKey::from_bytes(&id_seed);
+    let mls = ed25519_dalek::SigningKey::from_bytes(&mls_seed);
+    let spk = x25519_dalek::StaticSecret::from(spk_priv);
+    let spk_pub = x25519_dalek::PublicKey::from(&spk).to_bytes();
+    use ed25519_dalek::Signer;
+    let spk_sig = id.sign(&signed_prekey_message(1, &spk_pub));
+    json!({
+        "public": {
+            "identity_key": tagged_key("ed25519", &id.verifying_key().to_bytes()),
+            "signed_prekey": {
+                "key_id": 1,
+                "public": tagged_key("x25519", &spk_pub),
+                "signature": b64url_encode(&spk_sig.to_bytes()),
+            },
+            "mls_signature_key": tagged_key("ed25519", &mls.verifying_key().to_bytes()),
+        },
+        "secrets": {
+            "identity_seed": b64url_encode(&id_seed),
+            "mls_seed": b64url_encode(&mls_seed),
+            "spk_private": b64url_encode(&spk_priv),
+        }
+    })
+    .to_string()
+}
+
+/// `PULSE-ENROLL-WEB-v1` digest of a web enrollment binding, as b64url (the
+/// WebAuthn `create()` challenge). Validates the binding structurally.
+#[wasm_bindgen(js_name = webBindingChallenge)]
+pub fn web_binding_challenge(binding_json: &str) -> Result<String, JsError> {
+    let b: WebEnrollmentBinding = serde_json::from_str(binding_json)
+        .map_err(|e| JsError::new(&format!("ASSERTION_MALFORMED: binding: {e}")))?;
+    b.validate().map_err(err)?;
+    Ok(b64url_encode(b.digest().as_bytes()))
+}
+
+/// Ed25519 identity counter-signature over the credential SPKI (b64url).
+#[wasm_bindgen(js_name = identityXsig)]
+pub fn identity_xsig(identity_seed_b64: &str, spki_b64: &str) -> Result<String, JsError> {
+    use ed25519_dalek::Signer;
+    let seed = b64url_decode_fixed::<32>(identity_seed_b64).map_err(err)?;
+    let spki = b64url_decode(spki_b64).map_err(err)?;
+    let k = ed25519_dalek::SigningKey::from_bytes(&seed);
+    Ok(b64url_encode(
+        &k.sign(&identity_xsig_message(&spki)).to_bytes(),
+    ))
+}

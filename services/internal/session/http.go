@@ -67,8 +67,27 @@ func credentials(r *http.Request) (token, proof string, ok bool) {
 // onboarding token on a session route (or vice versa) gets 403
 // ONBOARDING_SCOPE (INV-3).
 func (h *HTTP) Require(scope Scope, next http.Handler) http.Handler {
+	return h.require(scope, false, next)
+}
+
+// RequireWS is Require for the WebSocket upgrade (GET /v1/ws). Browsers
+// cannot set headers on a WebSocket handshake, so the access token and
+// the DPoP proof may instead arrive as the `access_token` and `dpop` query
+// parameters. The proof is still bound to GET, the /v1/ws htu (without the
+// query), the token hash (ath) and a single-use jti, and is made with the
+// client's non-extractable DPoP key.
+func (h *HTTP) RequireWS(scope Scope, next http.Handler) http.Handler {
+	return h.require(scope, true, next)
+}
+
+func (h *HTTP) require(scope Scope, allowQuery bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tok, proof, ok := credentials(r)
+		if !ok && allowQuery && r.Method == http.MethodGet && r.Header.Get("Authorization") == "" {
+			q := r.URL.Query()
+			tok, proof = q.Get("access_token"), q.Get("dpop")
+			ok = tok != "" && proof != "" && len(q["access_token"]) == 1 && len(q["dpop"]) == 1
+		}
 		if !ok {
 			problem.Write(w, r, invalid("missing access token or DPoP proof"))
 			return

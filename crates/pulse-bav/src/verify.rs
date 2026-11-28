@@ -769,9 +769,27 @@ impl App {
                 // Identical retry: only honoured for a genuinely signed payload.
                 let vk = cose::decode_p256(&cred.public_key_cose)
                     .map_err(|_| BavError::unavailable("stored key undecodable"))?;
-                verify_native_assertion(&vk, rebuilt, &parsed.signature).map_err(|_| {
-                    err(Code::AssertionSignatureInvalid, "signature does not verify")
-                })?;
+                if parsed.envelope.format == Format::WebAuthn {
+                    // Same signature and client-data checks as a first
+                    // submission (the counter already advanced for it).
+                    let ad = parsed.authenticator_data.as_deref().unwrap_or_default();
+                    let cdj = parsed.client_data_json.as_deref().unwrap_or_default();
+                    let msg = [ad, &pulse_core::encoding::sha256(cdj)].concat();
+                    pulse_core::sig::verify_message_normalizing(&vk, &msg, &parsed.signature)
+                        .map_err(|_| {
+                            err(Code::AssertionSignatureInvalid, "signature does not verify")
+                        })?;
+                    crate::webauthn::check_assertion(
+                        &self.trust.webauthn,
+                        ad,
+                        cdj,
+                        digest.as_bytes(),
+                    )?;
+                } else {
+                    verify_native_assertion(&vk, rebuilt, &parsed.signature).map_err(|_| {
+                        err(Code::AssertionSignatureInvalid, "signature does not verify")
+                    })?;
+                }
                 return self.outcome(caller, session, cred, c.result, true);
             }
             return Err(err(

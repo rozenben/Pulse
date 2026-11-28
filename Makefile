@@ -17,7 +17,7 @@ GO_MODULES := ./services/... ./tests/acceptance/... ./tests/simdriver/...
 .PHONY: help setup dev-up dev-down keys build test acceptance lint secret-scan test-devices-a \
         build-rust test-rust lint-rust test-core test-sealed build-wasm test-wasm \
         build-go test-go lint-go \
-        build-web test-web lint-web \
+        build-web test-web lint-web run stop \
         test-sim test-scripts test-platform test-bav test-bav-attest test-auth test-gateway test-e2ee test-messaging test-grace test-queue-lifecycle test-client-messaging test-grace-client test-social test-reactions-feed build-client build-bav clean
 
 help: ## List targets
@@ -198,13 +198,28 @@ lint-go:
 web/node_modules: web/package-lock.json
 	cd web && npm ci --no-audit --no-fund --silent
 	@touch web/node_modules
-build-web: web/node_modules
+# web/src/core/wasm.ts imports ../../pkg/pulse_wasm.js. web/pkg is a gitignored
+# build output, so every target that typechecks or bundles the app builds the
+# WASM package first (a clean checkout after `make setup` has no web/pkg).
+build-web: web/node_modules build-wasm
 	cd web && npm run --silent build
-test-web: web/node_modules ## Web client unit tests
+test-web: web/node_modules build-wasm ## Web client unit tests + Playwright e2e (virtual authenticator)
 	cd web && npm test --silent
-lint-web: web/node_modules
+	cd web && npx tsc -p tsconfig.app.json
+	PULSE_RUN_BUILD_ONLY=1 scripts/run.sh
+	scripts/dev-up.sh && scripts/gen-dev-keys.sh
+	cargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet
+	cargo test -p pulse-bav --quiet --test webauthn
+	cd services && PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=$(CURDIR)/target/debug/pulse-bav \
+		go test -count=1 -run 'WebEnroll' ./internal/auth/
+	cd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/*.test.mjs
+run: ## Start Postgres/Redis, BAV, pulsed and the web dev server; prints the URL
+	@scripts/run.sh
+stop: ## Stop what `make run` started
+	@scripts/stop.sh
+lint-web: web/node_modules build-wasm
 	cd web && npm run --silent typecheck
 
 clean: ## Remove build outputs (not .dev data)
 	cargo clean
-	rm -rf web/dist
+	rm -rf web/dist web/pkg crates/pulse-wasm/pkg-node

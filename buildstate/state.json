@@ -295,6 +295,46 @@
     {
       "e": "M18: done (spend so far $152.75)",
       "t": "2026-11-28T00:07:17Z"
+    },
+    {
+      "e": "M19: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-28T00:07:20Z"
+    },
+    {
+      "e": "M23: implement, attempt 1/4 with claude-opus-5.5",
+      "t": "2026-11-28T00:07:43Z"
+    },
+    {
+      "e": "M23: attempt 1 stopped before finishing (turn limit (140) reached)",
+      "t": "2026-11-28T00:32:58Z"
+    },
+    {
+      "e": "M23: reviewer requested 2 change(s)",
+      "t": "2026-11-28T00:37:44Z"
+    },
+    {
+      "e": "M23: implement, attempt 2/4 with claude-opus-5.5",
+      "t": "2026-11-28T00:37:44Z"
+    },
+    {
+      "e": "M23: reviewer requested 1 change(s)",
+      "t": "2026-11-28T00:45:36Z"
+    },
+    {
+      "e": "M23: implement, attempt 3/4 with claude-fable-5.2",
+      "t": "2026-11-28T00:45:36Z"
+    },
+    {
+      "e": "M23: reviewer requested 1 change(s)",
+      "t": "2026-11-28T00:55:58Z"
+    },
+    {
+      "e": "M23: implement, attempt 4/4 with claude-fable-5.2",
+      "t": "2026-11-28T00:55:58Z"
+    },
+    {
+      "e": "M23: done (spend so far $179.85)",
+      "t": "2026-11-28T01:01:28Z"
     }
   ],
   "fixups": 0,
@@ -650,6 +690,7 @@
     "M18": {
       "attempts": 3,
       "base_commit": "2a2fce9b3e8925d9cdc8e37f65721260f1e8545f",
+      "commit": "dd19111c1c3992ef38ad767e561f80049f7dcd2c",
       "feedback": null,
       "finished_at": "2026-11-28T00:07:17Z",
       "last_review": {
@@ -667,16 +708,43 @@
       "spend_usd": 17.478832,
       "stage": null,
       "status": "done"
+    },
+    "M19": {
+      "attempts": 0,
+      "spend_usd": 0.135338,
+      "status": "pending"
+    },
+    "M23": {
+      "attempts": 4,
+      "base_commit": "dd19111c1c3992ef38ad767e561f80049f7dcd2c",
+      "feedback": null,
+      "finished_at": "2026-11-28T01:01:28Z",
+      "last_review": {
+        "blocking_issues": [],
+        "notes": "Approved. I read the web client sources, the WebAuthn enrollment handler, the BAV changes and the tests against each acceptance criterion; I did not re-run anything beyond the supplied verify results.\n\nWhat I checked:\n- **UV required client-side.** `web/src/webauthn.ts` pins `userVerification: \"required\"` for `get()`, and `enroll.ts` sets it for `create()`.\n- **UV required server-side.** `check_assertion` rejects UV=0 with `ASSERTION_UV_MISSING` on first submission and, new in this milestone, on the identical-retry path in `challenge_miss`. `webauthn_retry_without_uv_is_rejected` covers the retry case.\n- **Web enrollment has no authority until linked.** `enrollmentVerifyWebAuthn` always yields `PENDING`/`LINKED`, refuses `PRIMARY`, refuses account creation, and refuses a public key that is already enrolled. Each has a negative Go test asserting row counts are unchanged; `TestWebEnrollKnownKeyNeverReLogsIn` would fail if the known-key check were removed.\n- **Dev platform-authenticator policy cannot reach production.** The production profile loader refuses the flag, the env switch is only read in dev/test, and the verifier has a second `is_dev_or_test()` guard. All three are tested, including `dev_platform_flag_is_ignored_in_production_env`.\n- **Replay and tamper.** The e2e suite asserts the byte-identical replay gets 401, the identical retry returns the original `assertion_id`/`post_id` with no new post, a corrupted signature gets `ASSERTION_SIGNATURE_INVALID`, and changed text gets `ASSERTION_PAYLOAD_MISMATCH`.\n- **Grace e2e is a real negative test.** The policy head defaults to 1, the conversation is DIRECT and accepted, and the anchor goes over the WebSocket, so `grace: null` is attributable to the credential kind.\n- **Digest parity.** The vector file has six `PULSE-AA-v1` and two `PULSE-GA-v1` entries, so the filtered comparison is not vacuous.\n- **Housekeeping.** No secrets committed; `web/pkg`, `web/build` and `.dev` are gitignored. The `ledger.rs` change is a semantics-preserving refactor.\n\nNon-blocking suggestions:\n1. `Feed.tsx` reads only `/v1/users/{me}/posts` (own timeline), not `GET /v1/feed`. This meets the acceptance criteria but is not a real feed; wire `/v1/feed` in a later web milestone.\n2. `TestWebEnrollPendingUntilDeviceLink` declares `uvAssured` but never reads `uv_biometric_assured` from the row. Add the column to the SELECT and assert it is false; today the label is only asserted at the BAV level.\n3. `RequireWS` accepts `access_token`/`dpop` query parameters in every environment. The DPoP proof is still verified (htm, htu, ath, single-use jti), but access tokens can end up in proxy and access logs. Consider a short-lived WS ticket or `Sec-WebSocket-Protocol` transport before production, and make sure request logging redacts the query on `/v1/ws`.\n4. `pulse-devprimary create` skips the 7-day first-device probation with a direct `UPDATE credentials SET status='ACTIVE'`. That is acceptable as dev tooling with DB credentials (it is not an API), but consider using the dev clock advance instead so the real PROBATION\u2192ACTIVE job is exercised, and have the binary refuse outright when `PULSE_ENV` is not dev/test.\n5. The module doc comment at the top of `crates/pulse-bav/src/webauthn.rs` still says \"`none` is always refused\"; update it to mention the dev platform policy.\n6. Under the dev platform policy, `packed` statements for non-allow-listed AAGUIDs are not signature-checked at all. This is dev-only and documented; verifying self-attestation when present would be cheap.\n7. `window.pulseCore` is exposed in production builds as well. It is pure crypto and harmless, but could sit behind `import.meta.env.DEV` like `pulseDev`.\n8. There is no e2e assertion that the \"Awaiting verification\u2026\" state actually renders. It is not an acceptance criterion, but it is cheap to add.\n9. `webauthn_credential_never_anchors_grace` has no native-credential control in the same fixture showing a grant would otherwise be issued; adding one would make it more robust.",
+        "verdict": "approve"
+      },
+      "last_summary": "The reviewer's clean-checkout failure is fixed: `make test-web`, `make lint-web` and `make build-web` now build the WASM package (`web/pkg`) before any app typecheck or bundle.\n\nTo confirm it, I deleted `web/pkg`, `web/dist`, `web/build`, `web/node_modules`, `crates/pulse-wasm/pkg-node` and `.dev/bin` in the repo, then ran `make setup` followed by `make test-web`. Setup left no `web/pkg`, and `make test-web` exited 0 with all 8 Playwright e2e tests passing. `make lint` and `make test-scripts` also exit 0 with `web/pkg` removed. Separately, in a copy of only the tracked and non-ignored files, `make lint-web`, `make build-web` and a bare `npm run build` all exited 0.\n\nWhat changed:\n- **Makefile:** `build-wasm` is now a prerequisite of `test-web`, `lint-web` and `build-web`. `make clean` also removes `web/pkg` and `crates/pulse-wasm/pkg-node`.\n- **`web/package.json`:** `predev`, `prebuild` and `pretypecheck` hooks run a new `web/scripts/ensure-wasm.mjs`, which builds `web/pkg` only when it is missing. This goes beyond the reviewer's request, so that the npm scripts also work when called outside the Makefile.\n- **README:** one line noting that `web/pkg` is a gitignored build output and which targets build it.\n\nNo security behaviour, server code or tests were changed in this attempt. The stack started by the e2e run was stopped afterwards.",
+      "last_verify": "$ make test-web\nexit 0 (24s)\nscripts/build-wasm.sh\nwasm: built crates/pulse-wasm/pkg-node and web/pkg\ncd web && npm test --silent\nTAP version 13\n# Subtest: user verification is always required\nok 1 - user verification is always required\n  ---\n  duration_ms: 0.703553\n  type: 'test'\n  ...\n# Subtest: rejects a digest that is not 32 bytes\nok 2 - rejects a digest that is not 32 bytes\n  ---\n  duration_ms: 0.225334\n  type: 'test'\n  ...\n# Subtest: rejects an empty allow-list\nok 3 - rejects an empty allow-list\n  ---\n  duration_ms: 0.104089\n  type: 'test'\n  ...\n1..3\n# tests 3\n# suites 0\n# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 55.935181\ncd web && npx tsc -p tsconfig.app.json\nPULSE_RUN_BUILD_ONLY=1 scripts/run.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\n[pulse] building BAV, simulator, pulsed, pulse-devprimary, WASM and web deps\nscripts/dev-up.sh && scripts/gen-dev-keys.sh\n[pulse] PostgreSQL already running on port 54329\n[pulse] Redis already running on port 63799\n[pulse] dev data plane up (env: /home/user/Pulse/.dev/env)\n[pulse] dev keys present in /home/user/Pulse/.dev/keys\ncargo build -p pulse-bav -p pulse-sim -p pulse-cli --quiet\ncargo test -p pulse-bav --quiet --test webauthn\n\nrunning 26 tests\n..........................\ntest result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s\n\ncd services && PULSE_REQUIRE_INFRA=1 PULSE_REQUIRE_BAV=1 PULSE_BAV_BIN=/home/user/Pulse/target/debug/pulse-bav \\\n\tgo test -count=1 -run 'WebEnroll' ./internal/auth/\nok  \tpulse/services/internal/auth\t2.870s\ncd web && PULSE_RUN_SKIP_BUILD=1 node --test --test-concurrency=1 e2e/*.test.mjs\nTAP version 13\n# Subtest: the digest computed in the browser equals the Rust test vectors\nok 1 - the digest computed in the browser equals the Rust test vectors\n  ---\n  duration_ms: 8205.406391\n  type: 'test'\n  ...\n# Subtest: UV=true: enrolled browser posts, comments, reacts and edits after server acceptance\nok 2 - UV=true: enrolled browser posts, comments, reacts and edits after server acceptance\n  ---\n  duration_ms: 930.703736\n  type: 'test'\n  ...\n# Subtest: UV=false: the write is rejected and nothing is persisted\nok 3 - UV=false: the write is rejected and nothing is persisted\n  ---\n  duration_ms: 115.620782\n  type: 'test'\n  ...\n# Subtest: a replayed captured request is rejected and creates nothing\nok 4 - a replayed captured request is rejected and creates nothing\n  ---\n  duration_ms: 319.743116\n  type: 'test'\n  ...\n# Subtest: a body tampered via route interception is rejected with ASSERTION_PAYLOAD_MISMATCH\nok 5 - a body tampered via route interception is rejected with ASSERTION_PAYLOAD_MISMATCH\n  ---\n  duration_ms: 103.046211\n  type: 'test'\n  ...\n# Subtest: a cancelled prompt keeps the draft and sends nothing\nok 6 - a cancelled prompt keeps the draft and sends nothing\n  ---\n  duration_ms: 150.754788\n  type: 'test'\n  ...\n# Subtest: a WebAuthn credential cannot anchor grace (ack grace:null)\nok 7 - a WebAuthn credential cannot anchor grace (ack grace:null)\n  ---\n  duration_ms: 5534.015885\n  type: 'test'\n  ...\n# Subtest: make stop stops the web server, pulsed and the BAV\nok 8 - make stop stops the web server, pulsed and the BAV\n  ---\n  duration_ms: 102.792545\n  type: 'test'\n  ...\n1..8\n# tests 8\n# suites 0\n# pass 8\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 15750.314619\n",
+      "models": {
+        "1": "claude-opus-5.5",
+        "2": "claude-opus-5.5",
+        "3": "claude-fable-5.2",
+        "4": "claude-fable-5.2"
+      },
+      "spend_usd": 26.964104,
+      "stage": null,
+      "status": "done"
     }
   },
   "paused": null,
   "phase": "building",
   "plan_committed": true,
   "spend_by_role": {
-    "implementer": 108.286069,
+    "implementer": 123.081396,
     "planner": 5.460783,
-    "reviewer": 39.008093
+    "reviewer": 51.312206
   },
-  "spend_usd": 152.754947,
+  "spend_usd": 179.854388,
   "version": 1
 }

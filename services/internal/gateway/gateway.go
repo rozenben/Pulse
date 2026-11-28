@@ -93,7 +93,7 @@ func (g *Gateway) Registry() *Registry { return g.reg }
 //	GET  /v1/ws                  session (WebSocket upgrade)
 func (g *Gateway) Mount(mux *http.ServeMux) {
 	mux.Handle("POST /v1/actions/challenge", g.d.HTTP.Require(session.ScopeSession, http.HandlerFunc(g.challenge)))
-	mux.Handle("GET /v1/ws", g.d.HTTP.Require(session.ScopeSession, http.HandlerFunc(g.serveWS)))
+	mux.Handle("GET /v1/ws", g.d.HTTP.RequireWS(session.ScopeSession, http.HandlerFunc(g.serveWS)))
 }
 
 // GatedRequest is what a gated domain handler receives.

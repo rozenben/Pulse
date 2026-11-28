@@ -62,6 +62,9 @@ type Options struct {
 	ExtraRoutes []gateway.Route
 	// Mounts register domain handlers.
 	Mounts []func(s *Stack, mux *http.ServeMux, gw *gateway.Gateway)
+	// BAVEnv are extra KEY=VALUE environment entries for the BAV process
+	// (e.g. PULSE_WEBAUTHN_DEV_PLATFORM=1, as `make run` sets).
+	BAVEnv []string
 }
 
 // Stack is a running test deployment.
@@ -134,7 +137,7 @@ func New(t testing.TB, o Options) *Stack {
 		t.Fatal(err)
 	}
 	ob := outbox.NewPG(pool)
-	bav := bavtest.StartProc(t, pool, rds.URL(0))
+	bav := bavtest.StartProc(t, pool, rds.URL(0), o.BAVEnv...)
 	authSvc, err := auth.New(auth.Deps{Pool: pool, Clock: clk, Sessions: sessions, OTP: otp, Outbox: ob, BAV: bav.Client})
 	if err != nil {
 		t.Fatal(err)

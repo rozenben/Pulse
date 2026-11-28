@@ -135,14 +135,22 @@ impl Builder {
             LedgerEvent::Add | LedgerEvent::Promote => {
                 let pk = e.public_key.clone().unwrap_or_else(|| {
                     let it = self.items.iter().find(|i| {
-                        i.entry["credential_id"] == json!(e.credential_id) && i.entry.get("public_key").is_some()
+                        i.entry["credential_id"] == json!(e.credential_id)
+                            && i.entry.get("public_key").is_some()
                     });
-                    it.unwrap().entry["public_key"].as_str().unwrap().to_string()
+                    it.unwrap().entry["public_key"]
+                        .as_str()
+                        .unwrap()
+                        .to_string()
                 });
                 let spki = b64url_decode(&pk).unwrap();
-                (json!({"type":"link_session","id":link}),
-                 h(json!({"link_session_id":link,"kind":"SIGNING","role":serde_json::to_value(e.role.unwrap()).unwrap(),
-                          "key_hash":Sha256Hash::of(&spki).to_wire()})))
+                (
+                    json!({"type":"link_session","id":link}),
+                    h(
+                        json!({"link_session_id":link,"kind":"SIGNING","role":serde_json::to_value(e.role.unwrap()).unwrap(),
+                          "key_hash":Sha256Hash::of(&spki).to_wire()}),
+                    ),
+                )
             }
             _ => {
                 let d = e.device_id.clone().unwrap_or_default();
@@ -345,7 +353,10 @@ fn approval_bound_to_key_and_single_use() {
     let l = key(2);
     let m = key(3);
     // Swap the public key: the approval covered l's key, entry carries m's.
-    let mut b = Builder { items: b0.items.clone(), prev: b0.prev };
+    let mut b = Builder {
+        items: b0.items.clone(),
+        prev: b0.prev,
+    };
     let good = b.introduce(LedgerEvent::Add, &l, 2, Role::Linked);
     let doc = b.approval_doc(&good, &p, "DEVICE_LINK", "lnk_a");
     let mut swapped = good.clone();
@@ -353,13 +364,19 @@ fn approval_bound_to_key_and_single_use() {
     b.mgmt_signed_doc(swapped, &p, doc.clone());
     assert!(verify_ledger(&USER, &b.items).is_err());
     // Role tampering is caught the same way.
-    let mut b = Builder { items: b0.items.clone(), prev: b0.prev };
+    let mut b = Builder {
+        items: b0.items.clone(),
+        prev: b0.prev,
+    };
     let mut prim = good.clone();
     prim.role = Some(Role::Primary);
     b.mgmt_signed_doc(prim, &p, doc.clone());
     assert!(verify_ledger(&USER, &b.items).is_err());
     // Reusing one link approval for a second ADD fails.
-    let mut b = Builder { items: b0.items.clone(), prev: b0.prev };
+    let mut b = Builder {
+        items: b0.items.clone(),
+        prev: b0.prev,
+    };
     b.mgmt_signed_doc(good.clone(), &p, doc.clone());
     assert!(verify_ledger(&USER, &b.items).is_ok());
     let mut again = b.introduce(LedgerEvent::Add, &l, 4, Role::Linked);
@@ -379,7 +396,10 @@ fn revoke_bound_to_device() {
     let mut wrong = r.clone();
     wrong.device_id = Some(dev_id(7));
     let doc = b.approval_doc(&wrong, &p, "DEVICE_REVOKE", "");
-    let mut bad = Builder { items: b.items.clone(), prev: b.prev };
+    let mut bad = Builder {
+        items: b.items.clone(),
+        prev: b.prev,
+    };
     bad.mgmt_signed_doc(r.clone(), &p, doc);
     assert!(verify_ledger(&USER, &bad.items).is_err());
     b.mgmt_signed(r, &p, "DEVICE_REVOKE");

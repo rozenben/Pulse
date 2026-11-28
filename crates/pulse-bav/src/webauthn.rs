@@ -37,6 +37,16 @@ pub const FLAG_BS: u8 = 0x10;
 pub const FLAG_AT: u8 = 0x40;
 pub const FLAG_ED: u8 = 0x80;
 
+/// Attestation formats the dev platform-authenticator policy accepts
+/// without anchoring (statement not verified; dev only).
+const DEV_PLATFORM_FORMATS: [&str; 6] = [
+    "none",
+    "packed",
+    "apple",
+    "tpm",
+    "android-key",
+    "android-safetynet",
+];
 /// FIDO AAGUID certificate extension.
 pub const OID_FIDO_AAGUID: &str = "1.3.6.1.4.1.45724.1.1.4";
 /// Bounds on untrusted input.
@@ -384,14 +394,24 @@ impl App {
         if b64url_decode(&req.credential_id).ok().as_deref() != Some(cred_id.as_slice()) {
             return Err(reject("credential id differs from authenticator data"));
         }
-        let entry = policy
-            .aaguid(&aaguid)
-            .ok_or_else(|| reject("authenticator AAGUID not on the allow-list"))?;
         let signed = [ad_bytes.as_slice(), &sha256(&cdj)].concat();
-        let (root_label, strength) = match fmt {
-            "packed" => verify_packed(self, stmt, &signed, &key, &aaguid, entry.attestation)?,
+        let entry = policy.aaguid(&aaguid);
+        let (root_label, strength) = match (entry, fmt) {
+            (Some(e), "packed") => {
+                verify_packed(self, stmt, &signed, &key, &aaguid, e.attestation)?
+            }
+            // Dev-only policy for real platform authenticators on localhost
+            // (production loader refuses the flag).
+            _ if policy.dev_platform_authenticators && self.config.env.is_dev_or_test() => {
+                if !DEV_PLATFORM_FORMATS.contains(&fmt) {
+                    return Err(reject(format!("attestation format {fmt:?} refused")));
+                }
+                ("dev-platform-authenticator".into(), STRENGTH_DEV.into())
+            }
+            (None, _) => return Err(reject("authenticator AAGUID not on the allow-list")),
             _ => return Err(reject(format!("attestation format {fmt:?} refused"))),
         };
+        let aaguid_label = uuid::Uuid::from_bytes(aaguid).hyphenated().to_string();
         let spki = sig::public_key_to_spki(&key);
         let xsig = b64url_decode(&req.identity_xsig)
             .map_err(|_| reject("bad identity counter-signature"))?;
@@ -410,7 +430,7 @@ impl App {
             biometric_bound: false,
             // UV on a platform authenticator may be a device PIN (D-15).
             uv_biometric_assured: false,
-            aaguid: Some(entry.aaguid.hyphenated().to_string()),
+            aaguid: Some(aaguid_label),
             webauthn_cred_id: Some(b64url_encode(&cred_id)),
             sign_count: ad.sign_count,
             app_attest_counter: None,

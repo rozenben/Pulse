@@ -88,6 +88,14 @@ pub struct WebAuthnPolicy {
     pub origins: Vec<String>,
     pub allow_env_override: bool,
     pub aaguids: Vec<AaguidEntry>,
+    /// Dev only: accept real platform authenticators (Touch ID, Windows
+    /// Hello, Android) whose AAGUID is not allow-listed or whose attestation
+    /// cannot be anchored (`none`, `apple`, `tpm`, ...). UV, UP, a P-256 key
+    /// and BE = 0 are still required; the credential is labelled
+    /// `DEV_TEST_ATTESTED` and `uv_biometric_assured = false`. Refused by the
+    /// production profile loader.
+    #[serde(default)]
+    pub dev_platform_authenticators: bool,
 }
 
 impl WebAuthnPolicy {
@@ -169,6 +177,9 @@ impl TrustProfile {
             }
             if spec.webauthn.allow_env_override {
                 return Err("production profile may not allow RP overrides".into());
+            }
+            if spec.webauthn.dev_platform_authenticators {
+                return Err("production profile may not accept dev platform authenticators".into());
             }
             if spec
                 .webauthn
@@ -257,6 +268,9 @@ impl TrustProfile {
         if p.webauthn.allow_env_override && env.is_dev_or_test() {
             if let Some(rp) = lookup("PULSE_WEBAUTHN_RP_ID").filter(|v| !v.is_empty()) {
                 p.webauthn.rp_id = rp;
+            }
+            if lookup("PULSE_WEBAUTHN_DEV_PLATFORM").as_deref() == Some("1") {
+                p.webauthn.dev_platform_authenticators = true;
             }
             if let Some(o) = lookup("PULSE_WEBAUTHN_ORIGINS").filter(|v| !v.is_empty()) {
                 p.webauthn.origins = o.split(',').map(|s| s.trim().to_string()).collect();

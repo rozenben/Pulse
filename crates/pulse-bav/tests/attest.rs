@@ -358,3 +358,30 @@ fn pinned_root_mode_accepts_chain_ending_in_pinned_root() {
     app2.trust = Arc::new(trust);
     rejected(&app2, &req);
 }
+
+#[test]
+fn dev_platform_authenticators_only_in_dev_and_test() {
+    let dir = key_dir_with(shared_root());
+    let on = |k: &str| (k == "PULSE_WEBAUTHN_DEV_PLATFORM").then(|| "1".to_string());
+    // Production ignores the env switch entirely.
+    let p = TrustProfile::for_env(Env::Production, &dir, &on).unwrap();
+    assert!(!p.webauthn.dev_platform_authenticators);
+    // Dev/test: off by default, on only with the explicit switch.
+    assert!(
+        !TrustProfile::for_env(Env::Test, &dir, &|_| None)
+            .unwrap()
+            .webauthn
+            .dev_platform_authenticators
+    );
+    assert!(
+        TrustProfile::for_env(Env::Dev, &dir, &on)
+            .unwrap()
+            .webauthn
+            .dev_platform_authenticators
+    );
+    // A production profile that turns it on is refused at load.
+    let v: serde_json::Value = serde_json::from_str(PRODUCTION_PROFILE_JSON).unwrap();
+    let mut v = v;
+    v["webauthn"]["dev_platform_authenticators"] = serde_json::Value::Bool(true);
+    assert!(TrustProfile::parse(&v.to_string(), &dir, true).is_err());
+}

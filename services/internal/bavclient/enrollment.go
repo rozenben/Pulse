@@ -130,3 +130,35 @@ func VerifyEnrollmentReceipt(pub *ecdsa.PublicKey, verdict []byte) error {
 	}
 	return nil
 }
+
+// WebAuthnEnrollmentRequest is a browser registration (§4.3 "Web"): the
+// binding digest was the create() challenge.
+type WebAuthnEnrollmentRequest struct {
+	ChallengeID       string          `json:"challenge_id"`
+	OnboardingID      string          `json:"onboarding_id,omitempty"`
+	Binding           json.RawMessage `json:"binding"`
+	CredentialID      string          `json:"credential_id"`
+	AttestationObject string          `json:"attestation_object"`
+	ClientDataJSON    string          `json:"client_data_json"`
+	IdentityXsig      string          `json:"identity_xsig"`
+}
+
+// VerifyWebAuthnEnrollment submits a WebAuthn registration; like the native
+// path, the verdict is used only if its receipt verifies.
+func (c *Client) VerifyWebAuthnEnrollment(ctx context.Context, r WebAuthnEnrollmentRequest) (*EnrollmentVerified, error) {
+	var raw json.RawMessage
+	if err := c.call(ctx, http.MethodPost, "/internal/v1/enrollment/webauthn/verify", r, &raw); err != nil {
+		return nil, err
+	}
+	if err := VerifyEnrollmentReceipt(c.o.VTokenKey, raw); err != nil {
+		return nil, Unavailable(err.Error())
+	}
+	var out EnrollmentVerified
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, Unavailable("decode enrollment verdict: " + err.Error())
+	}
+	if !out.AttestationVerified || out.BackupEligible || out.Kind != "WEBAUTHN" || out.WebAuthnCredID == nil {
+		return nil, &Error{Status: 403, Code: "ATTESTATION_REJECTED", Detail: "unattested, backup-eligible or non-WebAuthn key"}
+	}
+	return &out, nil
+}

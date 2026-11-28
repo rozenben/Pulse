@@ -59,8 +59,8 @@ func (s *Service) enrollmentOptions(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if _, ok := platformDevice[req.Platform]; !ok {
-		problem.Write(w, r, problem.New(problem.BadRequest, "platform must be android_keystore or ios_se"))
+	if _, ok := platformDevice[req.Platform]; !ok && req.Platform != "webauthn" {
+		problem.Write(w, r, problem.New(problem.BadRequest, "platform must be android_keystore, ios_se or webauthn"))
 		return
 	}
 	if _, err := s.principalOnboarding(ctx, s.d.Pool.QueryRow(ctx,
@@ -203,6 +203,7 @@ type material struct {
 	identityKey []byte
 	xsig        []byte
 	attestation []byte
+	webauthnID  []byte // raw WebAuthn credential id (WEBAUTHN only)
 }
 
 func (s *Service) material(req enrollVerifyRequest, v *bavclient.EnrollmentVerified) (*material, error) {
@@ -253,11 +254,12 @@ func insertDeviceCredential(ctx context.Context, tx pgx.Tx, now time.Time, user 
 	if _, err := tx.Exec(ctx, `INSERT INTO credentials (id, user_id, device_id, kind, public_key_cose, key_security_level,
 		biometric_bound, uv_biometric_assured, attestation_format, attestation_verified, attestation_strength,
 		attestation_blob, attested_at, backup_eligible, sign_count, status, role, onboarding_flow,
-		public_key_spki, enrollment_binding, binding_signature, enrollment_receipt, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'PENDING',$16,$17,$18,$19,$20,$21,$13)`,
+		public_key_spki, enrollment_binding, binding_signature, enrollment_receipt, created_at, webauthn_cred_id, aaguid)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'PENDING',$16,$17,$18,$19,$20,$21,$13,$22,$23::uuid)`,
 		cred, user, dev, v.Kind, m.cose, v.KeySecurityLevel, v.BiometricBound, v.UVBiometricAssured,
 		v.AttestationFormat, v.AttestationVerified, v.AttestationStrength, m.attestation, now, v.BackupEligible,
-		int64(v.SignCount), role, nullStr(flow), m.spki, m.bindingJCS, m.bindingSig, v.Receipt); err != nil {
+		int64(v.SignCount), role, nullStr(flow), m.spki, m.bindingJCS, m.bindingSig, v.Receipt,
+		m.webauthnID, v.AAGUID); err != nil {
 		return dev, cred, err
 	}
 	return dev, cred, nil

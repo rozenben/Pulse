@@ -1,0 +1,105 @@
+// Web onboarding (D-15): OTP → WebAuthn registration bound to the E2EE keys
+// and the DPoP key → PENDING LINKED credential → QR → primary DEVICE_LINK
+// approval → session.
+import { call } from "./api.js";
+import { b64url, unb64url } from "./b64.js";
+import { dpopKey } from "./dpop.js";
+import { loadState, patchState } from "./state.js";
+import { pulseCore } from "./wasm.js";
+
+export async function startOnboarding(handle: string): Promise<string> {
+  const r = await call<{ onboarding_id: string }>("POST", "/v1/onboarding/sessions", { handle });
+  patchState({ handle, onboardingId: r.onboarding_id });
+  return r.onboarding_id;
+}
+
+export async function verifyOtp(code: string): Promise<void> {
+  const st = loadState();
+  const r = await call<{ tokens: { access_token: string } }>(
+    "POST",
+    `/v1/onboarding/${st.onboardingId}/otp/verify`,
+    { code },
+  );
+  patchState({ onboardingToken: r.tokens.access_token });
+}
+
+/** Register the WebAuthn credential (UV required) and enroll it PENDING. */
+export async function enrollWebAuthn(name: string): Promise<{ credential_id: string; qr: string }> {
+  const st = loadState();
+  const tok = st.onboardingToken;
+  const core = await pulseCore();
+  const opts = await call<{ challenge_id: string; challenge: string }>(
+    "POST",
+    "/v1/devices/enrollment/options",
+    { platform: "webauthn" },
+    tok,
+  );
+  const keys = JSON.parse(core.webE2eeKeys()) as { public: unknown; secrets: Record<string, string> };
+  const binding = {
+    v: 1,
+    enrollment_challenge: opts.challenge,
+    platform: "webauthn",
+    e2ee: keys.public,
+    device: { model: "Web browser", os_version: navigator.platform || "web", app_version: "pulse-web/0.1", name },
+    dpop_jkt: (await dpopKey()).jkt,
+  };
+  const challenge = unb64url(core.webBindingChallenge(JSON.stringify(binding)));
+  const userId = new Uint8Array(16);
+  crypto.getRandomValues(userId);
+  const cred = (await navigator.credentials.create({
+    publicKey: {
+      rp: { id: location.hostname, name: "Pulse" },
+      user: { id: userId, name: st.handle ?? "pulse", displayName: name },
+      challenge: challenge as BufferSource,
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      authenticatorSelection: { userVerification: "required", residentKey: "discouraged" },
+      attestation: "direct",
+      timeout: 120_000,
+    },
+  })) as PublicKeyCredential | null;
+  if (!cred) throw new Error("registration cancelled");
+  const att = cred.response as AuthenticatorAttestationResponse;
+  const spki = att.getPublicKey();
+  if (!spki) throw new Error("authenticator returned no public key");
+  const xsig = core.identityXsig(keys.secrets.identity_seed!, b64url(spki));
+  const v = await call<{ credential_id: string }>(
+    "POST",
+    "/v1/devices/enrollment/webauthn/verify",
+    {
+      challenge_id: opts.challenge_id,
+      binding,
+      credential_id: b64url(cred.rawId),
+      attestation_object: b64url(att.attestationObject),
+      client_data_json: b64url(att.clientDataJSON),
+      identity_xsig: xsig,
+    },
+    tok,
+  );
+  const link = await call<{ qr: string }>("POST", "/v1/devices/link-sessions", { kind: "SIGNING" }, tok);
+  patchState({ credentialId: v.credential_id, webauthnId: b64url(cred.rawId), qr: link.qr, e2eeSecrets: keys.secrets });
+  return { credential_id: v.credential_id, qr: link.qr };
+}
+
+/** Poll once: returns true when the primary approved and a session exists. */
+export async function tryComplete(): Promise<boolean> {
+  const st = loadState();
+  try {
+    const r = await call<{ user_id: string; device_id: string; tokens: { access_token: string; refresh_token: string } }>(
+      "POST",
+      `/v1/onboarding/${st.onboardingId}/complete`,
+      {},
+      st.onboardingToken,
+    );
+    patchState({
+      userId: r.user_id,
+      deviceId: r.device_id,
+      accessToken: r.tokens.access_token,
+      refreshToken: r.tokens.refresh_token,
+      onboardingToken: undefined,
+    });
+    return true;
+  } catch (e: any) {
+    if (e?.code === "CREDENTIAL_ON_HOLD") return false;
+    throw e;
+  }
+}

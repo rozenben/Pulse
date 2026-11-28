@@ -2,18 +2,32 @@
   "name": "pulse-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Pulse TypeScript web client (WebAuthn, UV required). Skeleton until M23.",
+  "description": "Pulse TypeScript web client (Vite + React, WebAuthn with UV required).",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsc -p tsconfig.json && node --test dist/test/*.test.js"
+    "wasm": "node scripts/ensure-wasm.mjs",
+    "predev": "node scripts/ensure-wasm.mjs",
+    "dev": "vite",
+    "prebuild": "node scripts/ensure-wasm.mjs",
+    "build": "tsc -p tsconfig.app.json && vite build",
+    "pretypecheck": "node scripts/ensure-wasm.mjs",
+    "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test dist/test/*.test.js",
+    "e2e": "node --test --test-concurrency=1 e2e/*.test.mjs"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "typescript": "5.6"
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "typescript": "5.6",
+    "vite": "^5.4.21"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   }
 }

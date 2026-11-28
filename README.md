@@ -44,6 +44,27 @@ make help         # all targets
 Per-component targets follow `test-<name>` / `build-<name>` / `lint-<name>`:
 `test-rust`, `test-core`, `test-sealed`, `test-wasm`, `test-sim`, `test-platform`, `test-bav`, `test-bav-attest`, `test-auth`, `test-devices-a`, `test-gateway`, `test-e2ee`, `test-go`, `test-web`, `test-scripts`.
 
+### Web client (M23: `web/`)
+- `make run` starts Postgres/Redis, the BAV, `pulsed` and the Vite dev server in one step and prints the URLs: the web app at http://localhost:5173 and OTP codes on the dev outbox page at http://localhost:5173/#/outbox. `make stop` stops the stack. Ports can be overridden with `PULSE_RUN_{WEB,API,BAV}_PORT`; logs go to `.dev/run-stack/`. `make run` refuses to start if one of its ports is already taken (it never adopts a server it did not start), and `make stop` takes down the web server, `pulsed` and the BAV; the e2e suite's last test asserts all three ports are closed afterwards.
+- A browser is a LINKED WebAuthn signing device. To link one:
+  1. Create a phone primary with `set -a; . .dev/env; set +a; .dev/bin/pulse-devprimary create` (a `pulse-sim` device). It prints the phone number.
+  2. Enter that number in the web app, then enter the OTP from the outbox page.
+  3. Create the passkey. User verification is required, and real Touch ID / Windows Hello work on localhost in dev.
+  4. Approve the QR payload with `.dev/bin/pulse-devprimary approve --qr '<qr>'`.
+- Posts, edits, comments and reactions each fetch a challenge, build the canonical payload, and compute the `PULSE-AA-v1` digest with the Rust core (WASM, `web/pkg`). They then call `navigator.credentials.get({challenge: digest, userVerification: "required"})` and submit the envelope. The UI shows "Awaiting verification…" until the server accepts. A cancelled prompt keeps the draft and sends nothing.
+- `web/pkg` (the WASM core) is a gitignored build output. `make test-web`, `make lint-web` and `make build-web` depend on `build-wasm`, so they work on a clean checkout after `make setup`; bare `npm run build|typecheck|dev` in `web/` build it on demand if it is missing (`web/scripts/ensure-wasm.mjs`).
+- `make test-web` runs the TS unit tests and then `web/e2e/*.test.mjs`. The e2e suite brings the stack up with `make run` on test ports, uses Chromium with a CDP virtual authenticator (`ctap2`, `internal`, UV on or off) and uses `pulse-devprimary` as the approving phone. It covers:
+  - enrollment, then a post, comment, reaction and edit;
+  - UV=false rejected, with nothing persisted;
+  - an exact replay rejected (401 `SESSION_INVALID`, spent DPoP proof); the identical body under a fresh proof returns the stored original result (`replayed: true`, same `assertion_id` and `post_id`, no new post); the same spent challenge with a corrupted signature gets `ASSERTION_SIGNATURE_INVALID`, and with different text `ASSERTION_PAYLOAD_MISMATCH`;
+  - a body tampered via route interception rejected with `ASSERTION_PAYLOAD_MISMATCH`;
+  - a cancelled prompt that keeps the draft;
+  - a WebAuthn anchor that gets `grace: null`;
+  - browser digests equal to the Rust test vectors;
+  - `make stop` leaves none of the three ports listening.
+
+  The BAV side of the identical-retry path (D-7) is tested deterministically in `crates/pulse-bav/tests/webauthn.rs`: an identical WebAuthn retry returns the original result without a new row or `sign_count` advance, while a retry with a bad signature, UV=0 or a non-allow-listed origin is rejected.
+
 ### Go platform and `pulsed`
 
 ```sh

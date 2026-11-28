@@ -49,6 +49,7 @@ const (
 type Enroller interface {
 	IssueEnrollmentChallenge(ctx context.Context, r bavclient.EnrollmentChallengeRequest) (*bavclient.EnrollmentChallenge, error)
 	VerifyNativeEnrollment(ctx context.Context, r bavclient.NativeEnrollmentRequest) (*bavclient.EnrollmentVerified, error)
+	VerifyWebAuthnEnrollment(ctx context.Context, r bavclient.WebAuthnEnrollmentRequest) (*bavclient.EnrollmentVerified, error)
 }
 
 // Deps wires a Service.
@@ -102,6 +103,7 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("DELETE /v1/onboarding/{id}", onb(s.cancelOnboarding))
 	mux.Handle("POST /v1/devices/enrollment/options", onb(s.enrollmentOptions))
 	mux.Handle("POST /v1/devices/enrollment/verify", onb(s.enrollmentVerify))
+	mux.Handle("POST /v1/devices/enrollment/webauthn/verify", onb(s.enrollmentVerifyWebAuthn))
 	mux.Handle("GET /v1/users/{id}/credentials", sess(s.userCredentials))
 	mux.Handle("POST /v1/devices/link-sessions", onb(s.createLinkSession))
 	mux.Handle("POST /v1/onboarding/{id}/complete", onb(s.completeOnboarding))
@@ -131,7 +133,8 @@ func onboardingRoute(method, path string) bool {
 			return method == http.MethodPost // session hand-off after approval
 		}
 		return len(parts) == 3 && parts[1] == "otp" && parts[2] == "verify" && method == http.MethodPost
-	case path == "/v1/devices/enrollment/options" || path == "/v1/devices/enrollment/verify":
+	case path == "/v1/devices/enrollment/options" || path == "/v1/devices/enrollment/verify" ||
+		path == "/v1/devices/enrollment/webauthn/verify":
 		return method == http.MethodPost
 	case path == "/v1/devices/link-sessions" && method == http.MethodPost:
 		return true // QR payload (flow A, M18)

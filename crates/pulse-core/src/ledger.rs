@@ -343,7 +343,8 @@ fn bind_mgmt_to_entry(
         .and_then(|t| t.get("id"))
         .and_then(Value::as_str);
     let content_hash = doc.get("content_hash").and_then(Value::as_str);
-    let hash_of = |v: Value| -> Result<String> { Ok(Sha256Hash::of(&jcs::canonicalize(&v)?).to_wire()) };
+    let hash_of =
+        |v: Value| -> Result<String> { Ok(Sha256Hash::of(&jcs::canonicalize(&v)?).to_wire()) };
     match (e.event, mgmt) {
         (LedgerEvent::Add, "DEVICE_LINK") | (LedgerEvent::Promote, "PRIMARY_TRANSFER") => {
             let pk = match &e.public_key {
@@ -382,10 +383,8 @@ fn bind_mgmt_to_entry(
                 return invalid(seq, "revocation content_hash mismatch");
             }
         }
-        (LedgerEvent::Revoke, "PRIMARY_TRANSFER") => {
-            if e.credential_id != signer {
-                return invalid(seq, "a transfer may only revoke the outgoing primary");
-            }
+        (LedgerEvent::Revoke, "PRIMARY_TRANSFER") if e.credential_id != signer => {
+            return invalid(seq, "a transfer may only revoke the outgoing primary");
         }
         _ => {}
     }
