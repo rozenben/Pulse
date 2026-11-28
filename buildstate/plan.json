@@ -750,7 +750,8 @@
       ],
       "depends_on": [
         "UI1"
-      ]
+      ],
+      "checkpoint": true
     },
     {
       "id": "PUB1",
